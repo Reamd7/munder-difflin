@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   RemoteBootstrapInfo,
+  RemoteEncryptionMode,
   RemoteGatewayStatus,
   RemoteMachineInput,
   RemoteMachineMode,
@@ -64,7 +65,9 @@ export function RemoteMachinesPanel() {
   const [gateway, setGateway] = useState<RemoteGatewayStatus | null>(null);
   const [gwPort, setGwPort] = useState('17891');
   const [gwPublicHost, setGwPublicHost] = useState('');
+  const [gwEncryption, setGwEncryption] = useState<RemoteEncryptionMode>('auto');
   const [gwBusy, setGwBusy] = useState(false);
+  const [confirmResetId, setConfirmResetId] = useState(false);
 
   // Add / Edit form
   const [formOpen, setFormOpen] = useState(false);
@@ -99,6 +102,7 @@ export function RemoteMachinesPanel() {
       if (gw) {
         setGateway(gw);
         setGwPort((cur) => (cur ? cur : String(gw.port)));
+        setGwEncryption(gw.encryption ?? 'auto');
       }
     } catch { /* main not ready */ }
   }, []);
@@ -113,7 +117,9 @@ export function RemoteMachinesPanel() {
     });
     const off = window.cth.onRemoteUpdated?.(() => { void refresh(); });
     const timer = setInterval(() => { void refresh(); }, 4000);
-    return () => {
+    const plaintextOnlineCount = machines.filter((m) => m.mode === 'agent' && m.status === 'online' && !m.encrypted).length;
+
+  return () => {
       if (typeof off === 'function') off();
       clearInterval(timer);
     };
@@ -125,16 +131,39 @@ export function RemoteMachinesPanel() {
     setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1800);
   };
 
-  const applyGateway = async (overrideEnabled?: boolean) => {
+  const applyGateway = async (overrideEnabled?: boolean, overrideEncryption?: RemoteEncryptionMode) => {
     setGwBusy(true);
     try {
       const parsedPort = Number(gwPort);
+      const nextEnc = overrideEncryption ?? gwEncryption;
       const res = await window.cth.remoteSaveGatewayConfig({
         enabled: overrideEnabled ?? gateway?.enabled ?? true,
         port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 17891,
-        publicHost: gwPublicHost.trim()
+        publicHost: gwPublicHost.trim(),
+        encryption: nextEnc
       });
+      if (res.ok && res.status) {
+        setGateway(res.status);
+        setGwEncryption(res.status.encryption ?? 'auto');
+      }
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  const resetGatewayIdentity = async () => {
+    if (!confirmResetId) {
+      setConfirmResetId(true);
+      setTimeout(() => setConfirmResetId(false), 5000);
+      return;
+    }
+    setConfirmResetId(false);
+    setGwBusy(true);
+    try {
+      const res = await window.cth.remoteResetGatewayIdentity();
       if (res.ok && res.status) setGateway(res.status);
+      setBootstrap(null);
+      await refresh();
     } finally {
       setGwBusy(false);
     }
@@ -236,6 +265,8 @@ export function RemoteMachinesPanel() {
     await refresh();
   };
 
+  const plaintextOnlineCount = machines.filter((m) => m.mode === 'agent' && m.status === 'online' && !m.encrypted).length;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px 14px 18px', overflow: 'auto', flex: 1 }}>
       {/* Header & quick add */}
@@ -285,7 +316,7 @@ export function RemoteMachinesPanel() {
           </PixelButton>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr auto', gap: 8, alignItems: 'end' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '100px 1fr 150px auto', gap: 8, alignItems: 'end' }}>
           <div>
             <label style={labelStyle}>{t('remoteMachines.gatewayPort')}</label>
             <input value={gwPort} onChange={(e) => setGwPort(e.target.value)} style={inputStyle} />
@@ -299,10 +330,74 @@ export function RemoteMachinesPanel() {
               style={inputStyle}
             />
           </div>
+          <div>
+            <label style={labelStyle}>{t('remoteMachines.encryptionMode')}</label>
+            <select
+              value={gwEncryption}
+              disabled={gwBusy}
+              onChange={(e) => {
+                const nextEnc = e.target.value as RemoteEncryptionMode;
+                setGwEncryption(nextEnc);
+                void applyGateway(undefined, nextEnc);
+              }}
+              style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)' }}
+            >
+              <option value="auto">{t('remoteMachines.encryptionAuto')}</option>
+              <option value="require">{t('remoteMachines.encryptionRequire')}</option>
+              <option value="off">{t('remoteMachines.encryptionOff')}</option>
+            </select>
+          </div>
           <PixelButton size="sm" variant="secondary" disabled={gwBusy} onClick={() => void applyGateway()}>
             {t('remoteMachines.apply')}
           </PixelButton>
         </div>
+
+        {gateway?.fingerprint && (
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            gap: 8, flexWrap: 'wrap', padding: '6px 8px',
+            background: 'var(--cth-cream-50)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-150)'
+          }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
+              <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-600)' }}>
+                🔒 {t('remoteMachines.gatewayFingerprint')}
+              </span>
+              <span
+                title={gateway.fingerprintHex}
+                style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', wordBreak: 'break-all' }}
+              >
+                {gateway.fingerprint}
+              </span>
+              {gateway.fingerprintHex && (
+                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
+                  {gateway.fingerprintHex}
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => copyText('gw-fp', gateway.fingerprint)}
+                style={{ ...chipStyle, border: 'none', cursor: 'pointer' }}
+              >
+                {copiedKey === 'gw-fp' ? t('remoteMachines.copied') : t('remoteMachines.copy')}
+              </button>
+              <PixelButton size="sm" variant="secondary" disabled={gwBusy} onClick={() => void resetGatewayIdentity()}>
+                {confirmResetId ? t('remoteMachines.resetIdentityConfirm') : t('remoteMachines.resetIdentity')}
+              </PixelButton>
+            </div>
+          </div>
+        )}
+
+        {plaintextOnlineCount > 0 && (
+          <div style={{
+            padding: '6px 8px', background: 'var(--cth-coral-light)',
+            boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
+            fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
+          }}>
+            ⚠ {t('remoteMachines.plaintextUpgradeBanner', { count: plaintextOnlineCount })}
+          </div>
+        )}
 
         {gateway && gateway.candidateHosts.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-600)' }}>
@@ -457,6 +552,24 @@ export function RemoteMachinesPanel() {
           <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
             {t('remoteMachines.bootstrapHint')}
           </div>
+          <div style={{
+            padding: '5px 8px', background: 'var(--cth-mint-light)',
+            boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+            fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)',
+            display: 'flex', flexDirection: 'column', gap: 2
+          }}>
+            <span>🔒 {t('remoteMachines.bootstrapSecurityNotice')}</span>
+            {bootstrap.pin && (
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>
+                {t('remoteMachines.gatewayFingerprint')}: {bootstrap.pin}
+              </span>
+            )}
+            {bootstrap.workerSha256 && (
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>
+                {t('remoteMachines.workerShaLabel')}: {bootstrap.workerSha256.slice(0, 24)}…
+              </span>
+            )}
+          </div>
 
           {([
             ['ps', 'Windows PowerShell (No SSH)', bootstrap.powershellCommand],
@@ -494,7 +607,9 @@ export function RemoteMachinesPanel() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {machines.map((m) => {
             const tone = statusTone(m.status);
-            return (
+            const plaintextOnlineCount = machines.filter((m) => m.mode === 'agent' && m.status === 'online' && !m.encrypted).length;
+
+  return (
               <div key={m.id} style={cardStyle}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -508,6 +623,23 @@ export function RemoteMachinesPanel() {
                     <span style={chipStyle}>
                       {m.mode === 'agent' ? t('remoteMachines.badgeAgent') : t('remoteMachines.badgeSsh')}
                     </span>
+                    {m.mode === 'agent' && m.status === 'online' && (
+                      <span
+                        title={m.securityMode}
+                        style={{
+                          ...chipStyle,
+                          background: m.encrypted ? 'var(--cth-mint-light)' : 'var(--cth-coral-light)',
+                          color: 'var(--cth-ink-900)'
+                        }}
+                      >
+                        {m.encrypted ? `🔒 ${t('remoteMachines.badgeEncrypted')}` : `⚠ ${t('remoteMachines.badgePlaintext')}`}
+                      </span>
+                    )}
+                    {m.mode === 'agent' && m.status === 'online' && m.encrypted && m.sasCode && (
+                      <span style={{ ...chipStyle, background: 'var(--cth-cream-50)' }}>
+                        {t('remoteMachines.badgeSas', { code: m.sasCode })}
+                      </span>
+                    )}
                     {m.activeSessionCount > 0 && (
                       <span style={{ ...chipStyle, background: 'var(--cth-mint-light)' }}>
                         {t('remoteMachines.activeSessions', { count: m.activeSessionCount })}

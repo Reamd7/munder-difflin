@@ -10,6 +10,16 @@ export type RemoteMachineStatus = 'online' | 'offline' | 'unknown' | 'error';
 
 export type SshKeepaliveMode = 'none' | 'tmux';
 
+export type RemoteEncryptionMode = 'auto' | 'require' | 'off';
+
+export type RemoteSecurityMode =
+  | 'none'
+  | 'plaintext'
+  | 'psk-static'
+  | 'device-enrolled'
+  | 'device-bound'
+  | 'ssh';
+
 export const KNOWN_REMOTE_CLIS = [
   'claude',
   'codex',
@@ -82,6 +92,9 @@ export interface RemoteMachineView {
   detectedClis: string[];
   activeSessionCount: number;
   latencyMs: number | null;
+  encrypted: boolean;
+  securityMode: RemoteSecurityMode;
+  sasCode: string | null;
   lastSeenAt: number | null;
   lastError: string | null;
   createdAt: number;
@@ -93,13 +106,15 @@ export interface RemoteGatewayConfig {
   port: number;
   bindHost: string;
   publicHost?: string;
+  encryption?: RemoteEncryptionMode;
 }
 
 export const DEFAULT_REMOTE_GATEWAY_CONFIG: RemoteGatewayConfig = {
   enabled: true,
   port: 17891,
   bindHost: '0.0.0.0',
-  publicHost: ''
+  publicHost: '',
+  encryption: 'auto'
 };
 
 export interface RemoteGatewayStatus {
@@ -112,6 +127,10 @@ export interface RemoteGatewayStatus {
   wsUrl: string;
   scriptUrl: string;
   connectedMachines: number;
+  encryption: RemoteEncryptionMode;
+  fingerprint: string;
+  fingerprintHex: string;
+  workerSha256: string;
   lastError: string | null;
 }
 
@@ -121,6 +140,8 @@ export interface RemoteBootstrapInfo {
   wsUrl: string;
   scriptUrl: string;
   token: string;
+  pin: string;
+  workerSha256: string;
   powershellCommand: string;
   bashCommand: string;
   localNodeCommand: string;

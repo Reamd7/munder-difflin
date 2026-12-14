@@ -47,6 +47,7 @@ export interface RemoteExecutionManagerDeps {
   getDb: () => SqliteDatabase | null;
   getKv?: <T = unknown>(key: string) => T | undefined;
   setKv?: (key: string, value: unknown) => void;
+  getDataDir?: () => string | null;
   getHive: () => HiveManager;
   getPtyManager: () => PtyManager;
   getLocalAnchorCwd: () => string;
@@ -201,6 +202,7 @@ export class RemoteExecutionManager {
       getDb: deps.getDb,
       getKv: deps.getKv,
       setKv: deps.setKv,
+      getDataDir: deps.getDataDir,
       now: deps.now
     });
     this.gateway = new RemoteWorkerGateway({
@@ -247,18 +249,31 @@ export class RemoteExecutionManager {
     return this.gateway.configure(next);
   }
 
+  resetGatewayIdentity(): RemoteGatewayStatus {
+    return this.gateway.resetIdentity();
+  }
+
   private toView(row: RemoteMachineRow): RemoteMachineView {
     let status: RemoteMachineStatus = 'unknown';
     let activeSessionCount = 0;
     let latencyMs: number | null = null;
+    let encrypted = false;
+    let securityMode: RemoteMachineView['securityMode'] = 'none';
+    let sasCode: string | null = null;
     if (row.mode === 'agent') {
       const online = this.gateway.isMachineOnline(row.id);
       status = online ? 'online' : (row.lastError ? 'error' : 'offline');
       activeSessionCount = this.gateway.activeSessionCount(row.id);
       latencyMs = this.gateway.latencyFor(row.id);
+      const sec = this.gateway.securityFor(row.id);
+      encrypted = sec.encrypted;
+      securityMode = sec.securityMode;
+      sasCode = sec.sasCode;
     } else {
       activeSessionCount = this.sshSessionCounts.get(row.id) ?? 0;
       latencyMs = this.sshLatency.get(row.id) ?? null;
+      encrypted = true;
+      securityMode = 'ssh';
       if (row.lastError) status = 'error';
       else if (row.lastSeenAt) status = 'online';
       else status = 'unknown';
@@ -282,6 +297,9 @@ export class RemoteExecutionManager {
       detectedClis: row.detectedClis,
       activeSessionCount,
       latencyMs,
+      encrypted,
+      securityMode,
+      sasCode,
       lastSeenAt: row.lastSeenAt,
       lastError: row.lastError,
       createdAt: row.createdAt,
@@ -329,8 +347,17 @@ export class RemoteExecutionManager {
     if (!machine) throw new Error(`Remote machine not found: ${id}`);
     const token = this.store.getToken(id);
     const gw = this.gateway.status();
+    const pin = gw.fingerprint;
+    const workerSha256 = gw.workerSha256;
     const cwdFlag = machine.defaultCwd && machine.defaultCwd !== '~'
       ? ` --cwd "${machine.defaultCwd}"`
+      : '';
+    const pinFlag = pin ? ` --pin "${pin}"` : '';
+    const bashVerify = workerSha256
+      ? ` && node -e 'const c=require("crypto"),f=require("fs"),p=require("path").join(require("os").homedir(),".munder-worker.cjs");if(c.createHash("sha256").update(f.readFileSync(p)).digest("hex")!=="${workerSha256}"){console.error("worker.cjs integrity check failed");process.exit(1)}'`
+      : '';
+    const psVerify = workerSha256
+      ? ` if ((Get-FileHash "$HOME\\.munder-worker.cjs" -Algorithm SHA256).Hash.ToLower() -ne "${workerSha256}") { throw "worker.cjs integrity check failed" };`
       : '';
     return {
       machineId: machine.id,
@@ -338,9 +365,11 @@ export class RemoteExecutionManager {
       wsUrl: gw.wsUrl,
       scriptUrl: gw.scriptUrl,
       token,
-      powershellCommand: `irm "${gw.scriptUrl}" -OutFile "$HOME\\.munder-worker.cjs"; node "$HOME\\.munder-worker.cjs" --url "${gw.wsUrl}" --token "${token}"${cwdFlag}`,
-      bashCommand: `curl -fsSL "${gw.scriptUrl}" -o ~/.munder-worker.cjs && node ~/.munder-worker.cjs --url "${gw.wsUrl}" --token "${token}"${cwdFlag}`,
-      localNodeCommand: `node md-remote-worker.cjs --url "${gw.wsUrl}" --token "${token}"${cwdFlag}`
+      pin,
+      workerSha256,
+      powershellCommand: `irm "${gw.scriptUrl}" -OutFile "$HOME\\.munder-worker.cjs";${psVerify} node "$HOME\\.munder-worker.cjs" --url "${gw.wsUrl}" --token "${token}"${pinFlag}${cwdFlag}`,
+      bashCommand: `curl -fsSL "${gw.scriptUrl}" -o ~/.munder-worker.cjs${bashVerify} && node ~/.munder-worker.cjs --url "${gw.wsUrl}" --token "${token}"${pinFlag}${cwdFlag}`,
+      localNodeCommand: `node md-remote-worker.cjs --url "${gw.wsUrl}" --token "${token}"${pinFlag}${cwdFlag}`
     };
   }
 

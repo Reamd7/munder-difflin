@@ -11,22 +11,39 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   DEFAULT_REMOTE_GATEWAY_CONFIG,
   type RemoteDirEntry,
+  type RemoteEncryptionMode,
   type RemoteGatewayConfig,
   type RemoteGatewayStatus,
   type RemoteListDirResult,
   type RemoteMkdirResult,
-  type RemoteProbeResult
+  type RemoteProbeResult,
+  type RemoteSecurityMode
 } from '../../shared/remoteMachines';
 import type { TicketDeliverySnapshot, VerificationCommandResult } from '../../shared/superagent';
 import type { VirtualPtyProcess } from '../pty';
 import type { RemoteMachineStore } from './store';
 import type { RemoteHookFile } from './sshDriver';
+import {
+  MAX_HELLO_BYTES,
+  SECURE_LINK_PROTOCOL_VERSION,
+  SecureChannel,
+  computeX25519Shared,
+  deriveSessionKeys,
+  generateEphemeralX25519,
+  generateNonceB64,
+  importX25519PublicKey,
+  isValidNonceB64,
+  sha256HexBytes,
+  type ClientEncHello,
+  type GatewayIdentityRuntime,
+  type ServerEncHello
+} from './crypto';
 
 export interface RemotePtySpawnRequest {
   ptyId: string;
@@ -62,6 +79,10 @@ interface ConnectedNode {
   ws: WebSocket;
   connectedAt: number;
   latencyMs: number | null;
+  encrypted: boolean;
+  securityMode: RemoteSecurityMode;
+  sasCode: string | null;
+  channel: SecureChannel | null;
   ptys: Map<string, ActiveVirtualPty>;
   pendingRpc: Map<string, PendingRpc>;
 }
@@ -71,6 +92,7 @@ export interface RemoteWorkerGatewayDeps {
   getWorkerScriptPath: () => string;
   handleWorkRpc: (method: string, pathname: string, body: unknown) => Promise<{ status: number; body: unknown }>;
   onChanged?: () => void;
+  handshakeTimeoutMs?: number;
 }
 
 export function detectCandidateHosts(): string[] {
@@ -105,6 +127,19 @@ function extractBearer(req: IncomingMessage): string {
   return '';
 }
 
+function normalizeEncryptionMode(mode: unknown, fallback: RemoteEncryptionMode = 'auto'): RemoteEncryptionMode {
+  if (mode === 'require' || mode === 'off' || mode === 'auto') return mode;
+  return fallback;
+}
+
+function remoteIpOf(req: IncomingMessage): string {
+  const addr = req.socket?.remoteAddress || 'unknown';
+  return addr.replace(/^::ffff:/, '');
+}
+
+const MAX_PENDING_PER_IP = 8;
+const MAX_PENDING_GLOBAL = 64;
+
 export class RemoteWorkerGateway {
   private config: RemoteGatewayConfig = { ...DEFAULT_REMOTE_GATEWAY_CONFIG };
   private httpServer: Server | null = null;
@@ -112,11 +147,43 @@ export class RemoteWorkerGateway {
   private boundPort = DEFAULT_REMOTE_GATEWAY_CONFIG.port;
   private lastError: string | null = null;
   private readonly nodes = new Map<string, ConnectedNode>();
+  private readonly pendingByIp = new Map<string, number>();
+  private pendingGlobal = 0;
+  private workerHashCache: { path: string; mtimeMs: number; size: number; sha256: string } | null = null;
 
   constructor(private readonly deps: RemoteWorkerGatewayDeps) {}
 
+  getIdentity(): GatewayIdentityRuntime {
+    return this.deps.store.getOrCreateGatewayIdentity();
+  }
+
+  encryptionMode(): RemoteEncryptionMode {
+    return normalizeEncryptionMode(this.config.encryption, 'auto');
+  }
+
+  workerSha256(): string {
+    try {
+      const scriptPath = this.deps.getWorkerScriptPath();
+      const st = statSync(scriptPath);
+      if (
+        this.workerHashCache
+        && this.workerHashCache.path === scriptPath
+        && this.workerHashCache.mtimeMs === st.mtimeMs
+        && this.workerHashCache.size === st.size
+      ) {
+        return this.workerHashCache.sha256;
+      }
+      const buf = readFileSync(scriptPath);
+      const sha256 = sha256HexBytes(buf);
+      this.workerHashCache = { path: scriptPath, mtimeMs: st.mtimeMs, size: st.size, sha256 };
+      return sha256;
+    } catch {
+      return '';
+    }
+  }
+
   getConfig(): RemoteGatewayConfig {
-    return { ...this.config };
+    return { ...this.config, encryption: this.encryptionMode() };
   }
 
   isMachineOnline(machineId: string): boolean {
@@ -132,6 +199,27 @@ export class RemoteWorkerGateway {
     return this.nodes.get(machineId)?.latencyMs ?? null;
   }
 
+  securityFor(machineId: string): { encrypted: boolean; securityMode: RemoteSecurityMode; sasCode: string | null } {
+    const n = this.nodes.get(machineId);
+    if (!n || n.ws.readyState !== 1) {
+      return { encrypted: false, securityMode: 'none', sasCode: null };
+    }
+    return {
+      encrypted: n.encrypted,
+      securityMode: n.securityMode,
+      sasCode: n.sasCode
+    };
+  }
+
+  resetIdentity(): RemoteGatewayStatus {
+    this.deps.store.resetGatewayIdentity();
+    for (const machineId of [...this.nodes.keys()]) {
+      this.disconnectMachine(machineId, 'Gateway identity rotated');
+    }
+    this.deps.onChanged?.();
+    return this.status();
+  }
+
   status(): RemoteGatewayStatus {
     const candidates = detectCandidateHosts();
     const publicHost = (this.config.publicHost ?? '').trim() || candidates[0] || '127.0.0.1';
@@ -140,6 +228,7 @@ export class RemoteWorkerGateway {
     const cleanHost = publicHost.replace(/^https?:\/\//, '').replace(/\/+$/, '');
     const hostPort = cleanHost.includes(':') ? cleanHost : `${cleanHost}:${port}`;
     const wsScheme = scheme === 'https' ? 'wss' : 'ws';
+    const identity = this.getIdentity();
     return {
       enabled: this.config.enabled,
       running: Boolean(this.httpServer),
@@ -150,11 +239,17 @@ export class RemoteWorkerGateway {
       wsUrl: `${wsScheme}://${hostPort}/remote/ws`,
       scriptUrl: `${scheme}://${hostPort}/remote/worker.cjs`,
       connectedMachines: this.nodes.size,
+      encryption: this.encryptionMode(),
+      fingerprint: identity.fingerprint,
+      fingerprintHex: identity.fingerprintHex,
+      workerSha256: this.workerSha256(),
       lastError: this.lastError
     };
   }
 
   async configure(next: Partial<RemoteGatewayConfig>): Promise<RemoteGatewayStatus> {
+    const prevEncryption = this.encryptionMode();
+    const nextEncryption = normalizeEncryptionMode(next.encryption, prevEncryption);
     const merged: RemoteGatewayConfig = {
       enabled: next.enabled ?? this.config.enabled,
       port: typeof next.port === 'number' && Number.isFinite(next.port) && next.port >= 0 && next.port <= 65535
@@ -163,7 +258,8 @@ export class RemoteWorkerGateway {
       bindHost: typeof next.bindHost === 'string' && next.bindHost.trim()
         ? next.bindHost.trim()
         : this.config.bindHost,
-      publicHost: typeof next.publicHost === 'string' ? next.publicHost.trim() : this.config.publicHost
+      publicHost: typeof next.publicHost === 'string' ? next.publicHost.trim() : this.config.publicHost,
+      encryption: nextEncryption
     };
     const needRestart = this.httpServer !== null && (
       !merged.enabled || merged.port !== this.config.port || merged.bindHost !== this.config.bindHost
@@ -172,6 +268,14 @@ export class RemoteWorkerGateway {
     if (needRestart) await this.stop();
     if (merged.enabled && !this.httpServer) {
       await this.start();
+    }
+    // Switching to `require` immediately disconnects any active plaintext connections.
+    if (nextEncryption === 'require') {
+      for (const [machineId, node] of [...this.nodes.entries()]) {
+        if (!node.encrypted) {
+          this.disconnectMachine(machineId, 'Encryption required');
+        }
+      }
     }
     this.deps.onChanged?.();
     return this.status();
@@ -192,15 +296,40 @@ export class RemoteWorkerGateway {
           socket.destroy();
           return;
         }
+        const remoteIp = remoteIpOf(req);
         const token = extractBearer(req);
-        const machine = this.deps.store.verifyToken(token);
-        if (!machine) {
-          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        if (token) {
+          if (this.encryptionMode() === 'require') {
+            socket.write('HTTP/1.1 426 Upgrade Required\r\nContent-Type: text/plain\r\n\r\nEncryption required\r\n');
+            socket.destroy();
+            return;
+          }
+          const machine = this.deps.store.verifyToken(token);
+          if (!machine) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+          wss.handleUpgrade(req, socket, head, (ws) => {
+            this.onNodeConnected(machine.id, ws, {
+              encrypted: false,
+              securityMode: 'plaintext',
+              channel: null,
+              sasCode: null
+            });
+          });
+          return;
+        }
+
+        // Encrypted Noise-lite handshake path (no plaintext Bearer/query token on wire)
+        const ipPending = this.pendingByIp.get(remoteIp) ?? 0;
+        if (this.pendingGlobal >= MAX_PENDING_GLOBAL || ipPending >= MAX_PENDING_PER_IP) {
+          socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
           socket.destroy();
           return;
         }
         wss.handleUpgrade(req, socket, head, (ws) => {
-          this.onNodeConnected(machine.id, ws);
+          this.handleEncryptedHandshake(ws, remoteIp);
         });
       });
 
@@ -249,12 +378,12 @@ export class RemoteWorkerGateway {
     this.deps.onChanged?.();
   }
 
-  disconnectMachine(machineId: string): void {
+  disconnectMachine(machineId: string, reason = 'Disconnected by host'): void {
     const node = this.nodes.get(machineId);
     if (!node) return;
     this.nodes.delete(machineId);
     this.emitAllPtyExit(node, 1);
-    try { node.ws.close(1000, 'Disconnected by host'); } catch { /* ignore */ }
+    try { node.ws.close(1000, reason); } catch { /* ignore */ }
     this.deps.onChanged?.();
   }
 
@@ -286,7 +415,201 @@ export class RemoteWorkerGateway {
     res.end(JSON.stringify({ ok: false, error: 'Not found' }));
   }
 
-  private onNodeConnected(machineId: string, ws: WebSocket): void {
+  private handleEncryptedHandshake(ws: WebSocket, remoteIp: string): void {
+    this.pendingGlobal += 1;
+    this.pendingByIp.set(remoteIp, (this.pendingByIp.get(remoteIp) ?? 0) + 1);
+    let pendingReleased = false;
+    const releasePending = () => {
+      if (pendingReleased) return;
+      pendingReleased = true;
+      this.pendingGlobal = Math.max(0, this.pendingGlobal - 1);
+      const cur = (this.pendingByIp.get(remoteIp) ?? 1) - 1;
+      if (cur <= 0) this.pendingByIp.delete(remoteIp);
+      else this.pendingByIp.set(remoteIp, cur);
+    };
+
+    let state: 'await_hello' | 'await_auth' | 'done' = 'await_hello';
+    let machineId = '';
+    let channel: SecureChannel | null = null;
+    let securityMode: RemoteSecurityMode = 'psk-static';
+
+    const timeoutMs = this.deps.handshakeTimeoutMs ?? 10_000;
+    const refuse = (reason: string, closeCode = 4401) => {
+      if (state === 'done') return;
+      state = 'done';
+      clearTimeout(timer);
+      releasePending();
+      try {
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'enc.refuse', reason }));
+        }
+      } catch { /* ignore */ }
+      try { ws.close(closeCode, reason); } catch { /* ignore */ }
+    };
+
+    const timer = setTimeout(() => refuse('handshake-timeout', 4408), timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    const onHandshakeClose = () => {
+      clearTimeout(timer);
+      releasePending();
+    };
+    const onHandshakeError = () => {
+      clearTimeout(timer);
+      releasePending();
+    };
+
+    const onHandshakeMessage = (raw: unknown) => {
+      if (state === 'done') return;
+      const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+      if (state === 'await_hello' && Buffer.byteLength(text, 'utf8') > MAX_HELLO_BYTES) {
+        refuse('protocol-error', 4400);
+        return;
+      }
+      let msg: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          refuse('protocol-error', 4400);
+          return;
+        }
+        msg = parsed as Record<string, unknown>;
+      } catch {
+        refuse('protocol-error', 4400);
+        return;
+      }
+
+      if (state === 'await_hello') {
+        if (
+          msg.type !== 'enc.hello'
+          || msg.v !== SECURE_LINK_PROTOCOL_VERSION
+          || typeof msg.keyId !== 'string'
+          || msg.keyId.length < 8
+          || msg.keyId.length > 64
+          || typeof msg.eph !== 'string'
+          || !isValidNonceB64(msg.nonce)
+        ) {
+          refuse('protocol-error', 4400);
+          return;
+        }
+        const authKind = msg.authKind === 'device' || msg.authKind === 'bootstrap' ? msg.authKind : 'static';
+        const wHello: ClientEncHello = {
+          type: 'enc.hello',
+          v: 1,
+          authKind,
+          keyId: msg.keyId,
+          ...(typeof msg.machine === 'string' && msg.machine ? { machine: msg.machine } : {}),
+          ...(typeof msg.deviceId === 'string' && msg.deviceId ? { deviceId: msg.deviceId } : {}),
+          eph: msg.eph,
+          nonce: msg.nonce
+        };
+
+        let peerEph;
+        try {
+          peerEph = importX25519PublicKey(wHello.eph);
+        } catch {
+          refuse('protocol-error', 4400);
+          return;
+        }
+
+        const machine = this.deps.store.findMachineByStaticKeyId(wHello.keyId, wHello.machine);
+        if (!machine || !machine.tokenHash) {
+          refuse('auth-failed', 4401);
+          return;
+        }
+
+        try {
+          const identity = this.getIdentity();
+          const gwEph = generateEphemeralX25519();
+          const gHello: ServerEncHello = {
+            type: 'enc.hello',
+            v: 1,
+            eph: gwEph.publicKeyB64,
+            static: identity.publicKeyDerB64,
+            nonce: generateNonceB64()
+          };
+          const dh1 = computeX25519Shared(identity.privateKey, peerEph.publicKey);
+          const dh2 = computeX25519Shared(gwEph.privateKey, peerEph.publicKey);
+          const keys = deriveSessionKeys({
+            role: 'gateway',
+            wHello,
+            gHello,
+            tokenHashHex: machine.tokenHash,
+            dh1,
+            dh2
+          });
+          channel = new SecureChannel(keys);
+          machineId = machine.id;
+          securityMode = 'psk-static';
+          state = 'await_auth';
+          ws.send(JSON.stringify(gHello));
+          ws.send(JSON.stringify(channel.seal({
+            type: 'enc.ready',
+            machineId: machine.id,
+            sas: channel.sasCode,
+            authKind
+          })));
+        } catch {
+          refuse('auth-failed', 4401);
+        }
+        return;
+      }
+
+      if (state === 'await_auth' && channel) {
+        if (msg.type !== 'enc') {
+          refuse('protocol-error', 4402);
+          return;
+        }
+        let authMsg: Record<string, unknown>;
+        try {
+          authMsg = channel.open(msg);
+        } catch {
+          refuse('auth-failed', 4401);
+          return;
+        }
+        if (authMsg.type !== 'enc.auth') {
+          refuse('protocol-error', 4400);
+          return;
+        }
+
+        state = 'done';
+        clearTimeout(timer);
+        releasePending();
+        ws.removeListener('message', onHandshakeMessage);
+        ws.removeListener('close', onHandshakeClose);
+        ws.removeListener('error', onHandshakeError);
+
+        const node = this.onNodeConnected(machineId, ws, {
+          encrypted: true,
+          securityMode,
+          channel,
+          sasCode: channel.sasCode
+        });
+
+        this.deps.store.recordProbe(node.machineId, {
+          ok: true,
+          platform: typeof authMsg.platform === 'string' ? authMsg.platform : null,
+          arch: typeof authMsg.arch === 'string' ? authMsg.arch : null,
+          hostname: typeof authMsg.hostname === 'string' ? authMsg.hostname : null,
+          defaultCwd: typeof authMsg.defaultCwd === 'string' ? authMsg.defaultCwd : undefined,
+          detectedClis: Array.isArray(authMsg.detectedClis)
+            ? authMsg.detectedClis.filter((x): x is string => typeof x === 'string')
+            : []
+        });
+        this.deps.onChanged?.();
+      }
+    };
+
+    ws.on('message', onHandshakeMessage);
+    ws.once('close', onHandshakeClose);
+    ws.once('error', onHandshakeError);
+  }
+
+  private onNodeConnected(
+    machineId: string,
+    ws: WebSocket,
+    sec: { encrypted: boolean; securityMode: RemoteSecurityMode; channel: SecureChannel | null; sasCode: string | null }
+  ): ConnectedNode {
     const prior = this.nodes.get(machineId);
     if (prior) {
       this.nodes.delete(machineId);
@@ -298,6 +621,10 @@ export class RemoteWorkerGateway {
       ws,
       connectedAt: Date.now(),
       latencyMs: null,
+      encrypted: sec.encrypted,
+      securityMode: sec.securityMode,
+      sasCode: sec.sasCode,
+      channel: sec.channel,
       ptys: new Map(),
       pendingRpc: new Map()
     };
@@ -307,9 +634,23 @@ export class RemoteWorkerGateway {
     ws.on('message', (raw) => {
       let msg: Record<string, unknown>;
       try {
-        msg = JSON.parse(String(raw)) as Record<string, unknown>;
+        const parsed = JSON.parse(String(raw)) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        msg = parsed as Record<string, unknown>;
       } catch {
         return;
+      }
+      if (node.channel) {
+        if (msg.type !== 'enc') {
+          try { ws.close(4402, 'Plaintext rejected on encrypted channel'); } catch { /* ignore */ }
+          return;
+        }
+        try {
+          msg = node.channel.open(msg);
+        } catch {
+          try { ws.close(4402, 'Encrypted frame verification failed'); } catch { /* ignore */ }
+          return;
+        }
       }
       void this.handleNodeMessage(node, msg);
     });
@@ -327,6 +668,7 @@ export class RemoteWorkerGateway {
     });
 
     ws.on('error', () => { /* close fires next */ });
+    return node;
   }
 
   private emitAllPtyExit(node: ConnectedNode, exitCode: number): void {
@@ -415,7 +757,8 @@ export class RemoteWorkerGateway {
   private sendJson(node: ConnectedNode, obj: Record<string, unknown>): boolean {
     if (node.ws.readyState !== 1) return false;
     try {
-      node.ws.send(JSON.stringify(obj));
+      const wire = node.channel ? node.channel.seal(obj) : obj;
+      node.ws.send(JSON.stringify(wire));
       return true;
     } catch {
       return false;

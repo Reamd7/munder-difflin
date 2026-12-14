@@ -1537,6 +1537,7 @@ const remoteManager = new RemoteExecutionManager({
   getDb: () => persist.driver,
   getKv: <T = unknown>(key: string) => persist.getKv<T>(key),
   setKv: (key: string, value: unknown) => persist.setKv(key, value),
+  getDataDir: () => officePaths().userData(),
   getHive: () => hive,
   getPtyManager: () => ptyManager,
   getLocalAnchorCwd: () => readConfig().harnessHome || homedir(),
@@ -6593,6 +6594,14 @@ ipcMain.handle('remote:gatewayStatus', () => remoteManager.gatewayStatus());
 ipcMain.handle('remote:saveGatewayConfig', async (_evt, cfg: unknown) => {
   try {
     const status = await remoteManager.saveGatewayConfig((cfg && typeof cfg === 'object' ? cfg : {}) as Partial<RemoteGatewayConfig>);
+    return { ok: true, status };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('remote:resetGatewayIdentity', () => {
+  try {
+    const status = remoteManager.resetGatewayIdentity();
     return { ok: true, status };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

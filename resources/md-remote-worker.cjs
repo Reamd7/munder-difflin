@@ -115,6 +115,174 @@ function detectInstalledClis() {
   return found;
 }
 
+// ─── MD-SecureLink v1 (Zero-Dependency Noise-Lite E2E Encryption) ───────────
+const WORKER_VERSION = '1.0.0';
+
+function slSha256Hex(input) {
+  return crypto.createHash('sha256').update(input).digest('hex');
+}
+
+function slFormatFingerprint(spkiDer) {
+  return 'SHA256:' + crypto.createHash('sha256').update(spkiDer).digest('base64url');
+}
+
+function slNormalizePin(pin) {
+  const s = String(pin || '').trim();
+  if (!s) return '';
+  if (/^sha256:/i.test(s)) return 'SHA256:' + s.slice(7).trim();
+  return 'SHA256:' + s;
+}
+
+function slVerifyPin(spkiDer, expectedPin) {
+  const norm = slNormalizePin(expectedPin);
+  if (!norm) return false;
+  const actual = slFormatFingerprint(spkiDer);
+  const a = Buffer.from(actual, 'utf8');
+  const b = Buffer.from(norm, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function slCredentialKeyId(tokenHashHex) {
+  return crypto.createHash('sha256')
+    .update(`md-remote/1 key-id:${String(tokenHashHex).trim().toLowerCase()}`, 'utf8')
+    .digest('base64url')
+    .slice(0, 24);
+}
+
+function slGenerateEphemeralX25519() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('x25519');
+  const publicKeyDer = publicKey.export({ format: 'der', type: 'spki' });
+  return { privateKey, publicKey, publicKeyDer, publicKeyB64: publicKeyDer.toString('base64') };
+}
+
+function slImportX25519Pub(spkiB64) {
+  const der = Buffer.from(String(spkiB64 || ''), 'base64');
+  if (der.length < 32 || der.length > 128) throw new Error('Invalid peer X25519 public key length');
+  const publicKey = crypto.createPublicKey({ key: der, format: 'der', type: 'spki' });
+  if (publicKey.asymmetricKeyType !== 'x25519') throw new Error('Peer key is not X25519');
+  return { publicKey, der };
+}
+
+function slDh(privateKey, publicKey) {
+  const shared = crypto.diffieHellman({ privateKey, publicKey });
+  let acc = 0;
+  for (let i = 0; i < shared.length; i += 1) acc |= shared[i];
+  if (shared.length !== 32 || acc === 0) throw new Error('Invalid X25519 shared secret');
+  return shared;
+}
+
+function slMakeNonce12(salt8, seq) {
+  const nonce = Buffer.alloc(12);
+  salt8.copy(nonce, 0, 0, 8);
+  const seqBuf = Buffer.alloc(8);
+  seqBuf.writeBigUInt64BE(BigInt(seq), 0);
+  for (let i = 0; i < 8; i += 1) nonce[4 + i] ^= seqBuf[i];
+  return nonce;
+}
+
+function slDeriveWorkerChannel({ wHello, gHello, tokenHashHex, dh1, dh2, dh3 }) {
+  const tokenHashBytes = Buffer.from(tokenHashHex, 'hex');
+  const psk = Buffer.from(
+    crypto.hkdfSync('sha256', tokenHashBytes, Buffer.alloc(0), Buffer.from(`md-remote/1 psk:${wHello.keyId}`, 'utf8'), 32)
+  );
+  const canonical = JSON.stringify([
+    'md-remote/1',
+    wHello.v,
+    wHello.authKind,
+    wHello.keyId,
+    wHello.deviceId || '',
+    wHello.eph,
+    wHello.nonce,
+    gHello.eph,
+    gHello.static,
+    gHello.nonce
+  ]);
+  const transcriptHash = crypto.createHash('sha256').update(canonical, 'utf8').digest();
+  const ikm = dh3 ? Buffer.concat([dh1, dh2, dh3, psk]) : Buffer.concat([dh1, dh2, psk]);
+  const material = Buffer.from(
+    crypto.hkdfSync('sha256', ikm, transcriptHash, Buffer.from('md-remote/1 session', 'utf8'), 80)
+  );
+  const sendKey = material.subarray(0, 32);
+  const recvKey = material.subarray(32, 64);
+  const sendSalt = material.subarray(64, 72);
+  const recvSalt = material.subarray(72, 80);
+  const sasDigest = crypto.createHash('sha256')
+    .update(Buffer.concat([Buffer.from('md-remote/1 sas', 'utf8'), transcriptHash]))
+    .digest();
+  const sasNum = String(sasDigest.readUInt32BE(0) % 1_000_000).padStart(6, '0');
+  const sasCode = `${sasNum.slice(0, 3)}-${sasNum.slice(3)}`;
+
+  let sendSeq = 0;
+  let recvSeq = 0;
+  return {
+    sasCode,
+    seal(payload) {
+      const seq = sendSeq;
+      const nonce = slMakeNonce12(sendSalt, seq);
+      const aad = Buffer.from(`md-remote/1 rec:w2g:${seq}`, 'utf8');
+      const cipher = crypto.createCipheriv('aes-256-gcm', sendKey, nonce);
+      cipher.setAAD(aad);
+      const ct = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(payload), 'utf8')), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      sendSeq = seq + 1;
+      return { type: 'enc', seq, ct: Buffer.concat([ct, tag]).toString('base64') };
+    },
+    open(envelope) {
+      if (!envelope || envelope.type !== 'enc') throw new Error('Expected encrypted envelope');
+      const seq = envelope.seq;
+      if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq !== recvSeq) {
+        throw new Error(`Replay or out-of-order frame (expected ${recvSeq}, got ${seq})`);
+      }
+      const raw = Buffer.from(String(envelope.ct || ''), 'base64');
+      if (raw.length < 16) throw new Error('Ciphertext too short');
+      const ct = raw.subarray(0, raw.length - 16);
+      const tag = raw.subarray(raw.length - 16);
+      const nonce = slMakeNonce12(recvSalt, seq);
+      const aad = Buffer.from(`md-remote/1 rec:g2w:${seq}`, 'utf8');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', recvKey, nonce);
+      decipher.setAAD(aad);
+      decipher.setAuthTag(tag);
+      const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
+      const parsed = JSON.parse(pt.toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid decrypted payload');
+      }
+      recvSeq = seq + 1;
+      return parsed;
+    }
+  };
+}
+
+function knownGatewaysPath() {
+  return path.join(os.homedir(), '.munder-worker', 'known-gateways.json');
+}
+
+function readKnownGatewayPin(wsUrl) {
+  try {
+    const data = JSON.parse(fs.readFileSync(knownGatewaysPath(), 'utf8'));
+    if (data && typeof data === 'object' && typeof data[wsUrl] === 'string') return data[wsUrl];
+  } catch { /* none yet */ }
+  return null;
+}
+
+function writeKnownGatewayPin(wsUrl, fp) {
+  try {
+    const file = knownGatewaysPath();
+    const dir = path.dirname(file);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let data = {};
+    try {
+      const existing = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (existing && typeof existing === 'object') data = existing;
+    } catch { /* start fresh */ }
+    data[wsUrl] = fp;
+    fs.writeFileSync(file, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(file, 0o600); } catch { /* ignore */ }
+    }
+  } catch { /* non-fatal */ }
+}
+
 // ─── Minimal RFC-6455 WebSocket Client (Zero Dependencies) ──────────────────
 function encodeWsFrame(opcode, payloadBuf) {
   const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(String(payloadBuf), 'utf8');
@@ -146,7 +314,7 @@ function encodeWsFrame(opcode, payloadBuf) {
   return Buffer.concat([header, masked]);
 }
 
-function connectWebSocket(wsUrl, token, handlers) {
+function connectWebSocket(wsUrl, opts, handlers) {
   const parsed = new URL(wsUrl);
   const isTls = parsed.protocol === 'wss:';
   const transport = isTls ? https : http;
@@ -156,18 +324,22 @@ function connectWebSocket(wsUrl, token, handlers) {
     .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
     .digest('base64');
 
+  const headers = {
+    'Connection': 'Upgrade',
+    'Upgrade': 'websocket',
+    'Sec-WebSocket-Version': '13',
+    'Sec-WebSocket-Key': key
+  };
+  if (opts && opts.plain && opts.token) {
+    headers['Authorization'] = `Bearer ${opts.token}`;
+  }
+
   const req = transport.request({
     hostname: parsed.hostname,
     port: parsed.port || (isTls ? 443 : 80),
     path: parsed.pathname + parsed.search,
     method: 'GET',
-    headers: {
-      'Connection': 'Upgrade',
-      'Upgrade': 'websocket',
-      'Sec-WebSocket-Version': '13',
-      'Sec-WebSocket-Key': key,
-      'Authorization': `Bearer ${token}`
-    }
+    headers
   });
 
   let closed = false;
@@ -922,11 +1094,18 @@ async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
   const wsUrl = cli.url || process.env.MD_REMOTE_URL || '';
   const token = cli.token || process.env.MD_REMOTE_TOKEN || '';
+  const pinArg = cli.pin || process.env.MD_REMOTE_PIN || '';
+  const plainMode = cli.plain === 'true';
+  const strictPin = cli['strict-pin'] === 'true';
   const defaultCwd = expandTilde(cli.cwd || process.env.MD_REMOTE_CWD || process.cwd());
   const once = cli.once === 'true';
 
   if (!wsUrl || !token) {
-    console.error('Usage: node md-remote-worker.cjs --url ws://<host>:17891/remote/ws --token <token> [--cwd <dir>]');
+    console.error('Usage: node md-remote-worker.cjs --url ws://<host>:17891/remote/ws --token <token> [--pin SHA256:<fp>] [--cwd <dir>]');
+    process.exit(2);
+  }
+  if (!plainMode && strictPin && !pinArg) {
+    console.error('[munder-remote-worker] ERROR: --pin is required when --strict-pin is enabled');
     process.exit(2);
   }
 
@@ -1188,29 +1367,200 @@ async function main() {
 
   function dial() {
     if (stopping) return;
-    connectWebSocket(wsUrl, token, {
-      onOpen(ws) {
-        activeWs = ws;
-        backoffIdx = 0;
-        const clis = detectInstalledClis();
-        console.log(`[munder-remote-worker] connected to ${wsUrl} (${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
-        ws.sendJson({
-          type: 'hello',
-          platform: process.platform,
-          arch: process.arch,
-          hostname: os.hostname(),
-          defaultCwd,
-          detectedClis: clis,
-          activePtyIds: [...sessions.keys()]
-        });
+    if (plainMode) {
+      connectWebSocket(wsUrl, { plain: true, token }, {
+        onOpen(ws) {
+          activeWs = ws;
+          backoffIdx = 0;
+          const clis = detectInstalledClis();
+          console.log(`[munder-remote-worker] connected (PLAINTEXT debug) to ${wsUrl} (${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
+          ws.sendJson({
+            type: 'hello',
+            platform: process.platform,
+            arch: process.arch,
+            hostname: os.hostname(),
+            defaultCwd,
+            detectedClis: clis,
+            activePtyIds: [...sessions.keys()]
+          });
+        },
+        onMessage(msg, ws) {
+          handleControlMessage(msg, ws);
+        },
+        onClose(reason) {
+          activeWs = null;
+          if (stopping) return;
+          console.error(`[munder-remote-worker] disconnected: ${reason}`);
+          if (once) {
+            shutdown(1);
+            return;
+          }
+          const delay = BACKOFF_MS[Math.min(backoffIdx, BACKOFF_MS.length - 1)];
+          backoffIdx += 1;
+          setTimeout(dial, delay);
+        }
+      });
+      return;
+    }
+
+    // Default: MD-SecureLink v1 encrypted Noise-lite handshake
+    let hsState = 'await_hello';
+    let eph = null;
+    let wHello = null;
+    let channel = null;
+    let secureWs = null;
+    let peerFingerprint = '';
+    let usedTofu = false;
+    let fatalExitCode = null;
+    const tokenHashHex = slSha256Hex(token.trim());
+    const keyId = slCredentialKeyId(tokenHashHex);
+
+    connectWebSocket(wsUrl, { plain: false }, {
+      onOpen(rawWs) {
+        eph = slGenerateEphemeralX25519();
+        wHello = {
+          type: 'enc.hello',
+          v: 1,
+          authKind: 'static',
+          keyId,
+          eph: eph.publicKeyB64,
+          nonce: crypto.randomBytes(16).toString('base64')
+        };
+        rawWs.sendJson(wHello);
       },
-      onMessage(msg, ws) {
-        handleControlMessage(msg, ws);
+      onMessage(msg, rawWs) {
+        if (!msg || typeof msg !== 'object') return;
+        if (hsState === 'await_hello') {
+          if (msg.type === 'enc.refuse') {
+            console.error(`[munder-remote-worker] gateway refused handshake: ${msg.reason || 'unknown'}`);
+            if (once) fatalExitCode = 1;
+            rawWs.close();
+            return;
+          }
+          if (msg.type !== 'enc.hello' || msg.v !== 1 || typeof msg.eph !== 'string' || typeof msg.static !== 'string' || typeof msg.nonce !== 'string') {
+            console.error('[munder-remote-worker] invalid gateway enc.hello; refusing downgrade');
+            rawWs.close();
+            return;
+          }
+          try {
+            const gwStatic = slImportX25519Pub(msg.static);
+            const gwEph = slImportX25519Pub(msg.eph);
+            peerFingerprint = slFormatFingerprint(gwStatic.der);
+            if (pinArg) {
+              if (!slVerifyPin(gwStatic.der, pinArg)) {
+                console.error(`[munder-remote-worker] ERROR: Gateway fingerprint mismatch (possible MITM or gateway identity reset). Expected ${slNormalizePin(pinArg)}, got ${peerFingerprint}`);
+                fatalExitCode = 3;
+                rawWs.close();
+                return;
+              }
+            } else {
+              const known = readKnownGatewayPin(wsUrl);
+              if (known) {
+                if (!slVerifyPin(gwStatic.der, known)) {
+                  console.error(`[munder-remote-worker] ERROR: Gateway fingerprint changed for ${wsUrl} (possible MITM or gateway identity reset). Expected ${known}, got ${peerFingerprint}`);
+                  fatalExitCode = 3;
+                  rawWs.close();
+                  return;
+                }
+              } else {
+                usedTofu = true;
+              }
+            }
+
+            const gHello = { type: 'enc.hello', v: 1, eph: msg.eph, static: msg.static, nonce: msg.nonce };
+            const dh1 = slDh(eph.privateKey, gwStatic.publicKey);
+            const dh2 = slDh(eph.privateKey, gwEph.publicKey);
+            channel = slDeriveWorkerChannel({ wHello, gHello, tokenHashHex, dh1, dh2 });
+            hsState = 'await_ready';
+          } catch (err) {
+            console.error(`[munder-remote-worker] handshake key derivation failed: ${err instanceof Error ? err.message : String(err)}`);
+            rawWs.close();
+          }
+          return;
+        }
+
+        if (hsState === 'await_ready') {
+          if (msg.type === 'enc.refuse') {
+            console.error(`[munder-remote-worker] gateway refused handshake: ${msg.reason || 'unknown'}`);
+            if (once) fatalExitCode = 1;
+            rawWs.close();
+            return;
+          }
+          if (msg.type !== 'enc' || !channel) {
+            console.error('[munder-remote-worker] expected encrypted enc.ready frame');
+            rawWs.close();
+            return;
+          }
+          let ready;
+          try {
+            ready = channel.open(msg);
+          } catch (err) {
+            console.error(`[munder-remote-worker] gateway authentication failed (invalid token or MITM): ${err instanceof Error ? err.message : String(err)}`);
+            if (once) fatalExitCode = 1;
+            rawWs.close();
+            return;
+          }
+          if (ready.type !== 'enc.ready') {
+            console.error('[munder-remote-worker] unexpected handshake frame type');
+            rawWs.close();
+            return;
+          }
+          if (usedTofu && peerFingerprint) {
+            writeKnownGatewayPin(wsUrl, peerFingerprint);
+          }
+          hsState = 'ready';
+          backoffIdx = 0;
+          secureWs = {
+            sendJson(obj) {
+              return rawWs.sendJson(channel.seal(obj));
+            },
+            close() {
+              rawWs.close();
+            }
+          };
+          activeWs = secureWs;
+          const clis = detectInstalledClis();
+          console.log(`[munder-remote-worker] encrypted tunnel connected to ${wsUrl} (SAS: ${channel.sasCode} · ${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
+          secureWs.sendJson({
+            type: 'enc.auth',
+            proto: 1,
+            worker: 'md-remote-worker',
+            version: WORKER_VERSION,
+            platform: process.platform,
+            arch: process.arch,
+            hostname: os.hostname(),
+            defaultCwd,
+            detectedClis: clis,
+            activePtyIds: [...sessions.keys()]
+          });
+          return;
+        }
+
+        if (hsState === 'ready' && channel && secureWs) {
+          if (msg.type !== 'enc') {
+            console.error('[munder-remote-worker] rejected unencrypted frame on encrypted tunnel');
+            rawWs.close();
+            return;
+          }
+          let inner;
+          try {
+            inner = channel.open(msg);
+          } catch (err) {
+            console.error(`[munder-remote-worker] encrypted frame verification failed: ${err instanceof Error ? err.message : String(err)}`);
+            rawWs.close();
+            return;
+          }
+          handleControlMessage(inner, secureWs);
+        }
       },
       onClose(reason) {
         activeWs = null;
         if (stopping) return;
         console.error(`[munder-remote-worker] disconnected: ${reason}`);
+        if (fatalExitCode !== null) {
+          shutdown(fatalExitCode);
+          return;
+        }
         if (once) {
           shutdown(1);
           return;

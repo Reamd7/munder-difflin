@@ -2690,6 +2690,19 @@
     "folderPickerSelectedLabel": "Selected",
     "folderPickerGitRepo": "git",
     "folderPickerErrEmptyName": "Please enter a folder name.",
-    "folderPickerErrBadName": "Folder name cannot contain path separators."
+    "folderPickerErrBadName": "Folder name cannot contain path separators.",
+    "encryptionMode": "Encryption Mode",
+    "encryptionAuto": "Auto (compatible)",
+    "encryptionRequire": "Require encryption",
+    "encryptionOff": "Off (debug only)",
+    "gatewayFingerprint": "Gateway Fingerprint",
+    "resetIdentity": "Reset Identity",
+    "resetIdentityConfirm": "Confirm Reset (disconnects all)",
+    "badgeEncrypted": "Encrypted",
+    "badgePlaintext": "Plaintext",
+    "badgeSas": "SAS {{code}}",
+    "plaintextUpgradeBanner": "{{count}} online machine(s) still using legacy plaintext connection. Re-run the setup command to upgrade to E2E encryption.",
+    "bootstrapSecurityNotice": "Commands include SHA-256 script integrity check and Gateway Fingerprint pin to prevent MITM tampering.",
+    "workerShaLabel": "Worker SHA-256"
   }
 }

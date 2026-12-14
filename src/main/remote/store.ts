@@ -3,6 +3,8 @@
  * (Scheme A: SSH Direct + Scheme B: Outbound Agent Daemon).
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type {
   RemoteMachineInput,
   RemoteMachineMode,
@@ -11,8 +13,17 @@ import type {
   SshKeepaliveMode
 } from '../../shared/remoteMachines';
 import type { SqliteDatabase } from '../superagent/sqliteAdapter';
+import {
+  credentialKeyId,
+  generateGatewayIdentity,
+  hydrateGatewayIdentity,
+  serializeGatewayIdentity,
+  type GatewayIdentityRuntime
+} from './crypto';
 
 const TOKENS_KV_KEY = 'remote.machine.tokens';
+const GATEWAY_IDENTITY_KV_KEY = 'remote.gateway.identity';
+const GATEWAY_IDENTITY_FILE = 'remote-gateway-identity.json';
 
 export function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
@@ -59,10 +70,13 @@ export interface RemoteMachineStoreDeps {
   getDb: () => SqliteDatabase | null;
   getKv?: <T = unknown>(key: string) => T | undefined;
   setKv?: (key: string, value: unknown) => void;
+  getDataDir?: () => string | null;
   now?: () => number;
 }
 
 export class RemoteMachineStore {
+  private cachedGatewayIdentity: GatewayIdentityRuntime | null = null;
+
   constructor(private readonly deps: RemoteMachineStoreDeps) {}
 
   private now(): number {
@@ -188,6 +202,75 @@ export class RemoteMachineStore {
     const map = this.readTokenMap();
     if (typeof map[id] === 'string' && map[id].length > 0) return map[id];
     return this.rotateToken(id);
+  }
+
+  private identityFilePath(): string | null {
+    const dir = this.deps.getDataDir?.();
+    if (!dir || typeof dir !== 'string' || !dir.trim()) return null;
+    return join(dir, GATEWAY_IDENTITY_FILE);
+  }
+
+  private persistGatewayIdentity(identity: GatewayIdentityRuntime): void {
+    const serialized = serializeGatewayIdentity(identity);
+    this.deps.setKv?.(GATEWAY_IDENTITY_KV_KEY, serialized);
+    const filePath = this.identityFilePath();
+    if (filePath) {
+      try {
+        const dir = this.deps.getDataDir?.();
+        if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
+        writeFileSync(filePath, JSON.stringify(serialized, null, 2), { encoding: 'utf8', mode: 0o600 });
+        if (process.platform !== 'win32') {
+          try { chmodSync(filePath, 0o600); } catch { /* ignore */ }
+        }
+      } catch { /* fallback to KV */ }
+    }
+    this.cachedGatewayIdentity = identity;
+  }
+
+  getOrCreateGatewayIdentity(): GatewayIdentityRuntime {
+    if (this.cachedGatewayIdentity) return this.cachedGatewayIdentity;
+    const fromKv = hydrateGatewayIdentity(this.deps.getKv?.(GATEWAY_IDENTITY_KV_KEY));
+    if (fromKv) {
+      this.cachedGatewayIdentity = fromKv;
+      return fromKv;
+    }
+    const filePath = this.identityFilePath();
+    if (filePath && existsSync(filePath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+        const fromFile = hydrateGatewayIdentity(parsed);
+        if (fromFile) {
+          this.deps.setKv?.(GATEWAY_IDENTITY_KV_KEY, serializeGatewayIdentity(fromFile));
+          this.cachedGatewayIdentity = fromFile;
+          return fromFile;
+        }
+      } catch { /* regenerate below */ }
+    }
+    const created = generateGatewayIdentity(this.now());
+    this.persistGatewayIdentity(created);
+    return created;
+  }
+
+  resetGatewayIdentity(): GatewayIdentityRuntime {
+    const created = generateGatewayIdentity(this.now());
+    this.persistGatewayIdentity(created);
+    return created;
+  }
+
+  findMachineByStaticKeyId(keyId: string, machineIdHint?: string): RemoteMachineRow | null {
+    if (!keyId || typeof keyId !== 'string') return null;
+    const target = Buffer.from(keyId.trim(), 'utf8');
+    const candidates = machineIdHint
+      ? [this.get(machineIdHint)].filter((m): m is RemoteMachineRow => Boolean(m))
+      : this.list();
+    for (const machine of candidates) {
+      if (machine.mode !== 'agent' || !machine.enabled || !machine.tokenHash) continue;
+      const derived = Buffer.from(credentialKeyId(machine.tokenHash), 'utf8');
+      if (derived.length === target.length && timingSafeEqual(derived, target)) {
+        return machine;
+      }
+    }
+    return null;
   }
 
   verifyToken(rawToken: string): RemoteMachineRow | null {

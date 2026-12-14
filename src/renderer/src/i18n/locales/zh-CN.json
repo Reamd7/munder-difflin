@@ -2690,6 +2690,19 @@
     "folderPickerSelectedLabel": "当前选择",
     "folderPickerGitRepo": "git",
     "folderPickerErrEmptyName": "请输入文件夹名称。",
-    "folderPickerErrBadName": "文件夹名称不能包含路径分隔符。"
+    "folderPickerErrBadName": "文件夹名称不能包含路径分隔符。",
+    "encryptionMode": "加密模式",
+    "encryptionAuto": "自动（兼容期）",
+    "encryptionRequire": "强制加密",
+    "encryptionOff": "关闭（仅调试）",
+    "gatewayFingerprint": "网关指纹",
+    "resetIdentity": "重置网关身份",
+    "resetIdentityConfirm": "确认重置（将断开所有节点）",
+    "badgeEncrypted": "已加密",
+    "badgePlaintext": "明文",
+    "badgeSas": "校验码 {{code}}",
+    "plaintextUpgradeBanner": "有 {{count}} 台在线机器仍在使用旧版明文连接，重跑接入命令即可升级为端到端加密。",
+    "bootstrapSecurityNotice": "命令已内置脚本 SHA-256 完整性校验与网关指纹锁定，防止下载篡改与中间人攻击。",
+    "workerShaLabel": "脚本 SHA-256"
   }
 }

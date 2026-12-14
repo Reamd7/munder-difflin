@@ -2690,6 +2690,19 @@
     "folderPickerSelectedLabel": "المحدد",
     "folderPickerGitRepo": "git",
     "folderPickerErrEmptyName": "يرجى إدخال اسم المجلد.",
-    "folderPickerErrBadName": "لا يمكن أن يحتوي اسم المجلد على فواصل مسار."
+    "folderPickerErrBadName": "لا يمكن أن يحتوي اسم المجلد على فواصل مسار.",
+    "encryptionMode": "وضع التشفير",
+    "encryptionAuto": "تلقائي (متوافق)",
+    "encryptionRequire": "تشفير إلزامي",
+    "encryptionOff": "إيقاف (للتصحيح فقط)",
+    "gatewayFingerprint": "بصمة البوابة",
+    "resetIdentity": "إعادة تعيين الهوية",
+    "resetIdentityConfirm": "تأكيد إعادة التعيين (يقطع جميع الاتصالات)",
+    "badgeEncrypted": "مشفر",
+    "badgePlaintext": "نص عادي",
+    "badgeSas": "رمز التحقق {{code}}",
+    "plaintextUpgradeBanner": "لا يزال {{count}} جهاز متصل يستخدم اتصالاً نصياً قديماً؛ أعد تشغيل أمر الربط للترقية إلى التشفير الكامل.",
+    "bootstrapSecurityNotice": "تتضمن الأوامر فحص سلامة السكربت وتثبيت بصمة البوابة لمنع التلاعب وهجمات الوسيط.",
+    "workerShaLabel": "بصمة ملف الوكيل"
   }
 }
