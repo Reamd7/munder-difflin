@@ -48,7 +48,7 @@ export function HistoryRow({ item }: { item: HistoryItem }) {
     // A rule with the words in the middle, not dashes typed into the text.
     const rule: CSSProperties = { flex: 1, height: 1, background: 'var(--cth-ink-300)' };
     return (
-      <div data-kind="system" title={when} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)' }}>
+      <div data-kind="system" title={when} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)' }}>
         <span style={rule} />
         <span dir={rtl ? 'auto' : undefined}>{COMPACTED.has(item.text) ? t('history.compacted') : item.text}</span>
         {clock && <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{clock}</span>}
@@ -60,7 +60,7 @@ export function HistoryRow({ item }: { item: HistoryItem }) {
     return (
       <div data-kind="tool" title={when} style={{
         display: 'flex', gap: 6, alignItems: 'baseline', padding: '2px 10px 2px 18px',
-        fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', minWidth: 0
+        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', minWidth: 0
       }}>
         <span aria-hidden style={{ flexShrink: 0 }}>›</span>
         <span dir="ltr" style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.text}</span>
@@ -79,12 +79,12 @@ export function HistoryRow({ item }: { item: HistoryItem }) {
         <span style={{ ...tag, color: 'var(--cth-ink-900)', background: prompt ? 'var(--cth-sky-light)' : 'var(--cth-mint-light)' }}>
           {t(prompt ? 'history.prompt' : 'history.reply')}
         </span>
-        {clock && <span title={when} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{clock}</span>}
+        {clock && <span title={when} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{clock}</span>}
       </div>
       {/* The conversation stays as written. */}
-      <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}>
+      <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}>
         {item.text}
-        {item.truncated && <small style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}> {t('history.cut')}</small>}
+        {item.truncated && <small style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}> {t('history.cut')}</small>}
       </div>
     </div>
   );
@@ -106,7 +106,7 @@ export interface HistoryListProps {
 /** The presentational list: header controls, spacers and the mounted rows. Exported for render tests. */
 export function HistoryList({ win, first, last, padTop, padBottom, loading, following, onLoadOlder, onJumpLatest }: HistoryListProps) {
   const { t } = useTranslation();
-  const state: CSSProperties = { padding: '40px 24px', textAlign: 'center', fontSize: 13, lineHeight: '19px', color: 'var(--cth-ink-700)' };
+  const state: CSSProperties = { padding: '40px 24px', textAlign: 'center', fontSize: 'var(--cth-text-md)', lineHeight: '19px', color: 'var(--cth-ink-700)' };
   const button = (label: string, onClick?: () => void, disabled?: boolean) =>
     <PixelButton size="sm" variant="ghost" onClick={onClick} disabled={disabled}>{label}</PixelButton>;
   if (win.unavailable) return <div style={state}>{t(UNAVAILABLE_KEY[win.unavailable])}</div>;
@@ -115,7 +115,7 @@ export function HistoryList({ win, first, last, padTop, padBottom, loading, foll
     <>
       <div style={{ display: 'flex', justifyContent: 'center', padding: 6 }}>
         {win.atStart
-          ? <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('history.start')}</span>
+          ? <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('history.start')}</span>
           : button(t('history.loadOlder'), onLoadOlder, loading)}
       </div>
       {win.items.length === 0 && <div style={state}>{t('history.empty')}</div>}
@@ -342,7 +342,7 @@ export function HistoryView({ agentId }: HistoryViewProps) {
     </div>
       {/* Where it is read from, which the fork leaves out (P5). */}
       {win.fileId && win.provider && (
-        <div style={{ padding: '6px 10px', fontSize: 11, color: 'var(--cth-ink-500)', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 1px 0 var(--cth-ink-300)', flexShrink: 0 }}>
+        <div style={{ padding: '6px 10px', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 1px 0 var(--cth-ink-300)', flexShrink: 0 }}>
           {t('history.footer', { engine: ENGINE[win.provider] })}
         </div>
       )}

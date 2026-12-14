@@ -109,7 +109,7 @@ function AgentMenu({ target, handlers, onClose }: { target: Target; handlers: Ag
         background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
         boxShadow: 'inset 0 0 0 1px var(--cth-ink-500), 3px 3px 0 rgba(26,19,32,0.14)',
         display: 'flex', flexDirection: 'column',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 12
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)'
       }}
     >
       <Item label={t('agentMenu.open')} onClick={() => run(() => handlers.onOpen(agent.id))} />

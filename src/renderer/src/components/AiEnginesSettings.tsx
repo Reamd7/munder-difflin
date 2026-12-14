@@ -57,7 +57,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <div style={headStyle}>{t('aiEngines.providers')}</div>
-        <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '18px' }}>
+        <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: '18px' }}>
           {t('aiEngines.providersDesc')}
         </div>
       </div>
@@ -89,7 +89,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
           </div>
         ))}
         {/* Local-setup guides (ondev-c part-3) — link the two how-to blogs. */}
-        <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '17px' }}>
+        <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: '17px' }}>
           {t('aiEngines.runningOpenModels')}{' '}
           <a
             href={OSS_BLOG_LINKS.openModels}
@@ -107,7 +107,7 @@ export function AiEnginesSettings({ config }: { config: HarnessConfig }) {
 
       {/* Unsandboxed-in-auto caveat (Pam guardrail #6) */}
       <div style={{
-        fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '17px',
+        fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: '17px',
         padding: 8, boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background: 'var(--cth-paper-100)'
       }}>
         {t('aiEngines.autoModeCaveat')}

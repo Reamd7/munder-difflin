@@ -109,7 +109,7 @@ export function WorktreesPanel() {
   const measured = (rows ?? []).filter((r) => typeof sizes[r.path] === 'number');
   const total = measured.reduce((n, r) => n + (sizes[r.path] as number), 0);
   const count = rows?.length ?? 0;
-  const muted = { fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-500)' } as const;
+  const muted = { fontSize: 'var(--cth-text-base)', lineHeight: '18px', color: 'var(--cth-ink-500)' } as const;
 
   return (
     <div data-worktrees-panel style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -117,7 +117,7 @@ export function WorktreesPanel() {
         <div style={{ ...sectionHead, marginBottom: 0, flex: '1 1 auto' }}>{t('settings.worktrees.title')}</div>
         <PixelButton variant="secondary" size="sm" onClick={load}>{t('settings.worktrees.refresh')}</PixelButton>
       </div>
-      <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>{t('settings.worktrees.desc')}</p>
+      <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-700)' }}>{t('settings.worktrees.desc')}</p>
       {rows === null && <div style={muted}>{t('settings.worktrees.loading')}</div>}
       {rows !== null && count === 0 && <div style={muted}>{t('settings.worktrees.empty')}</div>}
       {count > 0 && (
@@ -141,7 +141,7 @@ export function WorktreesPanel() {
           <div key={row.path} data-worktree-row={row.name} style={{ ...card(false), display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
               <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <div title={row.path} style={{ fontSize: 13, lineHeight: '20px', fontWeight: 600, color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</div>
+                <div title={row.path} style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', fontWeight: 600, color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</div>
                 <div style={{ ...muted, overflowWrap: 'anywhere' }}>
                   <Bits bits={[
                     row.projectRoot ? row.projectRoot.split(/[\\/]/).filter(Boolean).pop() : null,
@@ -164,7 +164,7 @@ export function WorktreesPanel() {
                 </PixelButton>
               </div>
             </div>
-            <div data-worktree-state style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 12, lineHeight: '18px' }}>
+            <div data-worktree-state style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 'var(--cth-text-base)', lineHeight: '18px' }}>
               {row.live && <span style={{ color: 'var(--cth-ink-900)', fontWeight: 600 }}>{t('settings.worktrees.live')}</span>}
               {notWorktree
                 ? <span style={{ color: 'var(--cth-ink-500)' }}>{t('settings.worktrees.notWorktree')}</span>
@@ -178,7 +178,7 @@ export function WorktreesPanel() {
             </div>
             {isAsking && (
               <div data-worktree-confirm style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid var(--cth-ink-300)' }}>
-                <div style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                <div style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                   {w === undefined
                     ? t('settings.worktrees.confirmUnread')
                     : !risky

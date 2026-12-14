@@ -81,7 +81,7 @@ export function MemoryPanel() {
             background: ready ? 'var(--cth-lemon-light)' : 'var(--cth-cream-200)',
             boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500)',
             fontFamily: 'var(--cth-font-ui)',
-            fontSize: 12,
+            fontSize: 'var(--cth-text-base)',
             color: 'var(--cth-ink-900)',
             cursor: 'pointer',
             border: 'none'
@@ -94,7 +94,7 @@ export function MemoryPanel() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14 }}>
             {/* Built-in status bar: always ready with SQLite FTS5 */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12, color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)' }}>
                 <span style={{ width: 9, height: 9, background: ready ? 'var(--cth-mint)' : 'var(--cth-lemon)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }} />
                 {t('superagent.memory.builtinReady', { count })}
               </span>
@@ -122,7 +122,7 @@ export function MemoryPanel() {
                   flex: 1, padding: '6px 8px 4px',
                   background: 'var(--cth-paper-100)', border: 'none',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 13,
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)',
                   color: 'var(--cth-ink-900)', outline: 'none'
                 }}
               />
@@ -132,7 +132,7 @@ export function MemoryPanel() {
             </div>
 
             {error && (
-              <div style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{error}</div>
+              <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{error}</div>
             )}
 
             {hits.length > 0 && (
@@ -151,23 +151,23 @@ export function MemoryPanel() {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <span style={{
-                        fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '0 5px',
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', padding: '0 5px',
                         background: h.entry.scope === 'rule' ? 'var(--cth-lemon-light)' : 'var(--cth-paper-100)',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-900)',
                         textTransform: 'uppercase'
                       }}>{h.entry.scope}</span>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--cth-ink-900)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 'var(--cth-text-base)', fontWeight: 700, color: 'var(--cth-ink-900)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {h.entry.title || h.entry.id}
                       </span>
                       {h.entry.tainted && (
-                        <span style={{ fontSize: 10, color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-mono)' }}>
+                        <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-mono)' }}>
                           {t('superagent.memory.tainted')}
                         </span>
                       )}
                     </div>
                     <div
                       dir={rtl ? 'auto' : undefined}
-                      style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                      style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
                     >
                       {h.excerpt}
                     </div>
@@ -177,13 +177,13 @@ export function MemoryPanel() {
             )}
 
             {searched && !error && hits.length === 0 && (
-              <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} dir={rtl ? 'auto' : undefined}>
+              <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} dir={rtl ? 'auto' : undefined}>
                 {t('superagent.memory.empty')}
               </div>
             )}
 
             {/* Optional external vector boost note (never blocks built-in search) */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: 'var(--cth-ink-500)', borderTop: '1px solid var(--cth-ink-300)', paddingTop: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', borderTop: '1px solid var(--cth-ink-300)', paddingTop: 8 }}>
               <span>
                 {t('superagent.memory.optionalVector')}: {legacyStatus?.active ? `${legacyStatus.model}` : t('common.off')}
               </span>

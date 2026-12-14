@@ -77,8 +77,8 @@ export function GraphicsSetting() {
     <div data-graphics-setting style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.graphics')}</span>
-          <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.general.graphicsDesc')}</span>
+          <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.graphics')}</span>
+          <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.general.graphicsDesc')}</span>
         </div>
         <div aria-label={t('settings.general.graphics')} style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
           {GRAPHICS_MODES.map((m) => (
@@ -89,17 +89,17 @@ export function GraphicsSetting() {
         </div>
       </div>
       {what !== null && (
-        <span data-graphics-indicator style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>{before}{what}{after}</span>
+        <span data-graphics-indicator style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>{before}{what}{after}</span>
       )}
       {restartPending && !staged && (
-        <div data-graphics-restart style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--cth-ink-900)', flexWrap: 'wrap' }}>
+        <div data-graphics-restart style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', flexWrap: 'wrap' }}>
           <span>{confirming && status ? t('graphics.confirm', { count: status.runningAgents }) : t('graphics.restartNeeded', { mode: label(stored) })}</span>
           <PixelButton size="sm" variant={confirming ? 'primary' : 'secondary'} onClick={() => void restart()}>{confirming ? t('graphics.restart') : t('graphics.restartNow')}</PixelButton>
           {confirming && <PixelButton variant="secondary" size="sm" onClick={() => setConfirming(false)}>{t('graphics.later')}</PixelButton>}
         </div>
       )}
       {failed && (
-        <div role="alert" style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 12, color: 'var(--cth-ink-900)' }}>
+        <div role="alert" style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)' }}>
           <span style={{ fontSize: 'var(--cth-text-sm)', fontWeight: 600, lineHeight: '18px', padding: '0 7px', background: 'var(--cth-peach-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
             {t('settings.general.graphics')}
           </span>

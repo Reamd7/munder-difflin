@@ -30,14 +30,14 @@ export function BlockedBanner({ reason, onAction }: BlockedBannerProps) {
       </div>
       <div style={{
         fontFamily: 'var(--cth-font-ui)',
-        fontSize: 16,
+        fontSize: 'var(--cth-text-lg)',
         lineHeight: '20px',
         color: 'var(--cth-ink-900)'
       }}>
         {reason.summary}
       </div>
       <div style={{
-        fontSize: 13,
+        fontSize: 'var(--cth-text-md)',
         lineHeight: '18px',
         color: 'var(--cth-ink-700)'
       }}>
@@ -46,7 +46,7 @@ export function BlockedBanner({ reason, onAction }: BlockedBannerProps) {
       {reason.command && (
         <div style={{
           fontFamily: 'var(--cth-font-mono)',
-          fontSize: 13,
+          fontSize: 'var(--cth-text-md)',
           lineHeight: '18px',
           color: 'var(--cth-ink-900)',
           background: 'var(--cth-paper-100)',

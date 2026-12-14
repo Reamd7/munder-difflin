@@ -74,7 +74,7 @@ export function SidebarTabs({ current, changedCount, onChange }: { current: Side
             style={{
               position: 'relative', flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
               height: 30, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer',
-              borderRadius: '7px 7px 0 0', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 500,
+              borderRadius: '7px 7px 0 0', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 500,
               color: on ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)'
             }}
           >
@@ -82,7 +82,7 @@ export function SidebarTabs({ current, changedCount, onChange }: { current: Side
             <span>{t(`ide.side.${k}`)}</span>
             {k === 'git' && changedCount > 0 && (
               <span data-changed-count style={{
-                fontSize: 10, lineHeight: '15px', padding: '0 5px', borderRadius: 8, fontWeight: 600,
+                fontSize: 'var(--cth-text-xs)', lineHeight: '15px', padding: '0 5px', borderRadius: 8, fontWeight: 600,
                 fontFamily: 'var(--cth-font-mono)',
                 background: 'var(--cth-accent, var(--cth-lemon))', color: 'var(--cth-accent-ink, var(--cth-ink-900))'
               }}>{changedCount}</span>

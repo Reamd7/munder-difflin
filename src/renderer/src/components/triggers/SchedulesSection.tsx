@@ -287,7 +287,7 @@ function MissionRow({ mission, targetName, agents, onPatch, onDelete }: {
         <div style={{
           marginTop: 6, padding: '4px 6px',
           background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-          fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
+          fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', lineHeight: '15px',
           color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
         }}>{mission.body.trim() || t('schedulesSection.noPrompt')}</div>
       )}

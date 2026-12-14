@@ -197,7 +197,7 @@ export function ReleaseDrop({ version, html, onDismiss }: ReleaseDropProps) {
             <i style={{ width: 10, height: 10, background: '#B23A4E', display: 'block' }} />
           </span>
           <span style={{
-            flex: 1, minWidth: 0, fontSize: 12, fontWeight: 700, letterSpacing: '.08em',
+            flex: 1, minWidth: 0, fontSize: 'var(--cth-text-base)', fontWeight: 700, letterSpacing: '.08em',
             textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden',
             textOverflow: 'ellipsis'
           }}>
@@ -207,7 +207,7 @@ export function ReleaseDrop({ version, html, onDismiss }: ReleaseDropProps) {
             </span>
           </span>
           <span aria-hidden style={{
-            flexShrink: 0, fontSize: 11, fontWeight: 500, letterSpacing: '.12em',
+            flexShrink: 0, fontSize: 'var(--cth-text-sm)', fontWeight: 500, letterSpacing: '.12em',
             color: INK_FAINT, textTransform: 'uppercase'
           }}>
             esc
@@ -221,7 +221,7 @@ export function ReleaseDrop({ version, html, onDismiss }: ReleaseDropProps) {
               flexShrink: 0, width: 26, height: 26, padding: 0,
               background: 'transparent', color: PAPER, border: `1px solid ${INK_FAINT}`,
               borderRadius: 6, cursor: 'pointer',
-              fontFamily: MONO, fontSize: 13, fontWeight: 700, lineHeight: 1,
+              fontFamily: MONO, fontSize: 'var(--cth-text-md)', fontWeight: 700, lineHeight: 1,
               display: 'flex', alignItems: 'center', justifyContent: 'center'
             }}
           >✕</button>
@@ -300,7 +300,7 @@ function DropLoader() {
         ))}
       </span>
       <span style={{
-        fontFamily: MONO, fontSize: 11, fontWeight: 500, letterSpacing: '.18em',
+        fontFamily: MONO, fontSize: 'var(--cth-text-sm)', fontWeight: 500, letterSpacing: '.18em',
         textTransform: 'uppercase', color: INK_FAINT
       }}>
         Loading

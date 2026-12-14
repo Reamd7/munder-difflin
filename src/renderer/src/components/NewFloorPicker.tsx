@@ -100,7 +100,7 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
       <div onClick={(e) => e.stopPropagation()} style={{ width: 560, maxWidth: '94vw' }}>
         <PixelPanel variant="dialog" title={t('newFloor.title')} noPadding>
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <p style={{ margin: 0, fontSize: 12, lineHeight: '19px', color: 'var(--cth-ink-700)' }}>
+            <p style={{ margin: 0, fontSize: 'var(--cth-text-base)', lineHeight: '19px', color: 'var(--cth-ink-700)' }}>
               {t('newFloor.blurb')}
             </p>
 
@@ -128,15 +128,15 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
                       >
                         <Icon name="folder" />
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)' }}>
+                          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>
                             {hiveFolderName(h)}
                           </div>
                           <div style={{
-                            fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)',
+                            fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
                             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', direction: 'rtl', textAlign: 'left'
                           }}>{h}</div>
                         </div>
-                        <span style={{ fontSize: 11, color: can ? 'var(--cth-ink-500)' : 'var(--cth-coral)', flexShrink: 0 }} data-floor-state={probes[h]?.state ?? 'unknown'}>
+                        <span style={{ fontSize: 'var(--cth-text-sm)', color: can ? 'var(--cth-ink-500)' : 'var(--cth-coral)', flexShrink: 0 }} data-floor-state={probes[h]?.state ?? 'unknown'}>
                           {busy === h ? t('newFloor.opening') : stateLabel(h)}
                         </span>
                       </button>
@@ -149,7 +149,7 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
             {error && (
               <div style={{
                 padding: '6px 10px', background: 'var(--cth-coral-light)',
-                boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 12, color: 'var(--cth-ink-900)'
+                boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
               }} data-floor-error>{error}</div>
             )}
 

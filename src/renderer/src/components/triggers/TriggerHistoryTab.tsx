@@ -137,7 +137,7 @@ const tinyCaps: CSSProperties = {
   color: 'var(--cth-ink-500)'
 };
 const uiText: CSSProperties = {
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '17px',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '17px',
   color: 'var(--cth-ink-900)'
 };
 const muted: CSSProperties = { ...uiText, color: 'var(--cth-ink-500)' };
@@ -157,13 +157,13 @@ const bodyBox: CSSProperties = {
   background: 'var(--cth-cream-200)',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   padding: '6px 8px',
-  fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '17px',
+  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '17px',
   color: 'var(--cth-ink-900)',
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word'
 };
 const linkButton: CSSProperties = {
   background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-  fontFamily: 'var(--cth-font-ui)', fontSize: 11, lineHeight: '16px',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', lineHeight: '16px',
   color: 'var(--cth-ink-700)', textDecoration: 'underline', textAlign: 'left'
 };
 
@@ -302,7 +302,7 @@ function ExchangeCard({
           </span>
           <span style={{ ...tinyCaps, flexShrink: 0 }}>{relTime(Date.now() - ex.latestAt, t)}</span>
         </div>
-        <div style={{ ...muted, ...ellipsis, fontSize: 11 }} title={head.peer}>
+        <div style={{ ...muted, ...ellipsis, fontSize: 'var(--cth-text-sm)' }} title={head.peer}>
           {hasInbound ? t('triggerHistory.from') : t('triggerHistory.to')} {head.peer || t('triggerHistory.unknown')}
         </div>
         {head.title && (
@@ -329,7 +329,7 @@ function ExchangeCard({
 
       {pending && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ ...uiText, fontSize: 11, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+          <div style={{ ...uiText, fontSize: 'var(--cth-text-sm)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
             {pending.kind === 'directive'
               ? t('triggerHistory.pendingDirectiveDesc', { godName })
               : t('triggerHistory.pendingDesc', { godName })}
@@ -357,7 +357,7 @@ function ExchangeCard({
         </div>
       )}
 
-      {tail && <div style={{ ...muted, fontSize: 11 }}>{tail}</div>}
+      {tail && <div style={{ ...muted, fontSize: 'var(--cth-text-sm)' }}>{tail}</div>}
 
       {taskId && (
         <div style={{ ...tinyCaps, ...ellipsis }} title={taskId}>{t('triggerHistory.task', { id: taskId })}</div>
@@ -372,7 +372,7 @@ function EmptyState({ title, body }: { title: string; body: string }) {
   return (
     <div style={{ ...cardStyle, gap: 4 }}>
       <div style={uiText}>{title}</div>
-      <div style={{ ...muted, fontSize: 11, lineHeight: '16px' }}>{body}</div>
+      <div style={{ ...muted, fontSize: 'var(--cth-text-sm)', lineHeight: '16px' }}>{body}</div>
     </div>
   );
 }
@@ -569,7 +569,7 @@ export function TriggerHistoryTab() {
               style={{
                 width: 110, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
-                fontSize: 11, color: 'var(--cth-ink-900)'
+                fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
               }}
             />
             <input
@@ -582,7 +582,7 @@ export function TriggerHistoryTab() {
               style={{
                 flex: 1, minWidth: 160, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-ui)',
-                fontSize: 12, color: 'var(--cth-ink-900)'
+                fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
               }}
             />
             <PixelButton size="sm" variant="primary" disabled={cliSending || !cliText.trim()} onClick={() => void sendCliMessage()}>
@@ -603,7 +603,7 @@ export function TriggerHistoryTab() {
                 <Badge fill="var(--cth-sky-light)" line="var(--cth-sky)">
                   {t(`superagent.channels.${item.thread.channel}`, item.thread.channel.toUpperCase())}
                 </Badge>
-                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', ...ellipsis }}>
+                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', ...ellipsis }}>
                   {item.thread.externalRef}
                 </span>
                 {item.pendingCount > 0 && (
@@ -637,7 +637,7 @@ export function TriggerHistoryTab() {
                       onClick={() => openTaskDetail(tk.hiveTaskId || tk.id)}
                       style={{
                         border: 'none', cursor: 'pointer', padding: '2px 6px',
-                        fontFamily: 'var(--cth-font-mono)', fontSize: 10,
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)',
                         background: tk.status === 'failed' ? 'var(--cth-coral-light)' : 'var(--cth-cream-200)',
                         color: 'var(--cth-ink-900)',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -669,10 +669,10 @@ export function TriggerHistoryTab() {
                           {t(`superagent.outbox.${ob.status}`, ob.status)}
                         </Badge>
                         {ob.lastError && (
-                          <span style={{ fontSize: 11, color: 'var(--cth-coral)', ...ellipsis }}>{ob.lastError}</span>
+                          <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)', ...ellipsis }}>{ob.lastError}</span>
                         )}
                       </div>
-                      <div style={{ ...uiText, fontSize: 11 }} dir={rtl ? 'auto' : undefined}>{ob.body}</div>
+                      <div style={{ ...uiText, fontSize: 'var(--cth-text-sm)' }} dir={rtl ? 'auto' : undefined}>{ob.body}</div>
                       {ob.status === 'awaiting_approval' && (
                         <div style={{ display: 'flex', gap: 6 }}>
                           <PixelButton size="sm" variant="primary" disabled={!!saBusy[ob.id]} onClick={() => void handleOutboxAction(ob.id, 'approve')}>
@@ -698,12 +698,12 @@ export function TriggerHistoryTab() {
           ))
         )}
 
-        <div style={{ ...muted, fontSize: 11, lineHeight: '16px', marginTop: 4 }}>{t(section.blurbKey, { godName })}</div>
+        <div style={{ ...muted, fontSize: 'var(--cth-text-sm)', lineHeight: '16px', marginTop: 4 }}>{t(section.blurbKey, { godName })}</div>
 
         {pendingCount > 0 && (
           <div style={{
             background: 'var(--cth-lemon-light)', boxShadow: 'inset 0 0 0 1px var(--cth-lemon)',
-            padding: '6px 8px', ...uiText, fontSize: 11, lineHeight: '16px'
+            padding: '6px 8px', ...uiText, fontSize: 'var(--cth-text-sm)', lineHeight: '16px'
           }}>
             {pendingCount === 1
               ? t('triggerHistory.heldOne')
@@ -714,7 +714,7 @@ export function TriggerHistoryTab() {
         {error && (
           <div style={{
             background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
-            padding: '6px 8px', ...uiText, fontSize: 11, lineHeight: '16px'
+            padding: '6px 8px', ...uiText, fontSize: 'var(--cth-text-sm)', lineHeight: '16px'
           }}>{error}</div>
         )}
 
@@ -740,7 +740,7 @@ export function TriggerHistoryTab() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
             {confirmClear ? (
               <>
-                <div style={{ ...muted, fontSize: 11, lineHeight: '16px' }}>
+                <div style={{ ...muted, fontSize: 'var(--cth-text-sm)', lineHeight: '16px' }}>
                   {t('triggerHistory.clearConfirm', { count: counts[source].total })}
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>

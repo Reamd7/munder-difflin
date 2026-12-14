@@ -50,17 +50,17 @@ function FileRow({ f, onClick }: { f: GitFileChange; onClick: () => void }) {
       style={{
         display: 'flex', alignItems: 'center', gap: 6, width: '100%', height: 24, padding: '0 8px 0 12px',
         border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'start',
-        font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)', whiteSpace: 'nowrap'
+        font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', whiteSpace: 'nowrap'
       }}
     >
       <span style={{
-        width: 14, textAlign: 'center', flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 10, fontWeight: 600,
+        width: 14, textAlign: 'center', flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', fontWeight: 600,
         color: gitCodeColor(f.status)
       }}>{f.status}</span>
       <FileIcon rel={f.path} size={14} />
       <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
       {folder && (
-        <span style={{ minWidth: 0, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, color: 'var(--cth-ink-500)', marginLeft: 'auto' }}>{folder}</span>
+        <span style={{ minWidth: 0, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', marginLeft: 'auto' }}>{folder}</span>
       )}
     </button>
   );
@@ -133,9 +133,9 @@ export function HistoryPane({ gitRoot, onOpenRevDiff }: {
         }}>
           <div style={{
             display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 4px 12px',
-            fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)'
+            fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)'
           }}>
-            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}>{selected.shortSha}</span>
+            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}>{selected.shortSha}</span>
             <span style={{
               flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
             }} title={selected.subject}>{selected.subject}</span>
@@ -216,7 +216,7 @@ export function ComparePane({ gitRoot, onOpenRevDiff }: {
 
   const sel: React.CSSProperties = {
     flex: 1, minWidth: 0, height: 24, borderRadius: 6, padding: '0 6px', outline: 'none',
-    font: 'inherit', fontFamily: 'var(--cth-font-mono)', fontSize: 11,
+    font: 'inherit', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)',
     background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', border: '1px solid var(--cth-ink-300)'
   };
 
@@ -233,7 +233,7 @@ export function ComparePane({ gitRoot, onOpenRevDiff }: {
             {branches.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)' }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
           {result && (
             <span style={{ fontFamily: 'var(--cth-font-mono)' }} title={t('gitPanes.aheadBehind', { head, ahead: result.ahead, behind: result.behind, base })}>
               ↑{result.ahead} ↓{result.behind}

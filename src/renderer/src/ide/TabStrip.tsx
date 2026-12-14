@@ -139,7 +139,7 @@ export function TabStrip({
         height: 34, flexShrink: 0, display: 'flex', alignItems: 'stretch',
         background: 'var(--cth-paper-100)', borderBottom: '1px solid var(--cth-ink-300)',
         overflowX: 'auto', overflowY: 'hidden',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 12, userSelect: 'none'
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', userSelect: 'none'
       }}
     >
       {tabs.map((tab) => {
@@ -249,7 +249,7 @@ function MenuRow({ label, onClick }: { label: string; onClick: () => void }) {
   const [hover, setHover] = useState(false);
   const style: CSSProperties = {
     display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 9px', borderRadius: 6,
-    border: 'none', textAlign: 'start', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+    border: 'none', textAlign: 'start', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
     cursor: 'pointer', color: 'var(--cth-ink-900)', background: hover ? HOVER : 'transparent'
   };
   return (

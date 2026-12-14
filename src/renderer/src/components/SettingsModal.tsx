@@ -362,7 +362,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
         aria-invalid={!ticketPrefixValid}
         style={{ ...slackInputStyle, width: 140, fontFamily: 'var(--cth-font-mono)', ...(ticketPrefixValid ? {} : { borderColor: 'var(--cth-coral)' }) }}
       />
-      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('settings.autonomy.ticketPrefixHint', { example: `${ticketPrefix.length === 3 && ticketPrefixValid ? ticketPrefix : ticketPrefixNow || 'V53'}-299` })}</span>
+      <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('settings.autonomy.ticketPrefixHint', { example: `${ticketPrefix.length === 3 && ticketPrefixValid ? ticketPrefix : ticketPrefixNow || 'V53'}-299` })}</span>
     </label>
   );
 
@@ -510,9 +510,9 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
           {changeHome ? (
             <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.changeHome.newHome')}</span>
+                <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('settings.changeHome.newHome')}</span>
                 <code style={{
-                  fontFamily: 'var(--cth-font-mono, monospace)', fontSize: 12,
+                  fontFamily: 'var(--cth-font-mono, monospace)', fontSize: 'var(--cth-text-base)',
                   color: 'var(--cth-ink-900)', wordBreak: 'break-all'
                 }}>{changeHome}</code>
               </div>
@@ -533,12 +533,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       style={{ ...optionCard(selected), cursor: changeBusy ? 'default' : 'pointer' }}
                     >
                       <span style={{
-                        fontSize: 13, lineHeight: '20px',
+                        fontSize: 'var(--cth-text-md)', lineHeight: '20px',
                         color: 'var(--cth-ink-900)', fontWeight: selected ? 700 : 400
                       }}>
                         {selected ? '◉ ' : '○ '}{title}
                       </span>
-                      <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{desc}</span>
+                      <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{desc}</span>
                     </button>
                   );
                 })}
@@ -565,7 +565,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                 <div style={warnTile}>
                   <Icon name="bell" />
                 </div>
-                <div style={{ flex: 1, fontSize: 15, lineHeight: '22px', color: 'var(--cth-ink-700)' }}>
+                <div style={{ flex: 1, fontSize: 'var(--cth-text-lg)', lineHeight: '22px', color: 'var(--cth-ink-700)' }}>
                   {t('settings.resetConfirm.body', { godName })}
                 </div>
               </div>
@@ -624,7 +624,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={sectionHead}>
                           {t('settings.general.homeFolder')}
                         </div>
-                        <div style={{ display: 'flex', gap: 12, fontSize: 13, lineHeight: '20px', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: 12, fontSize: 'var(--cth-text-md)', lineHeight: '20px', alignItems: 'center' }}>
                           <span style={{
                             flex: 1, color: 'var(--cth-ink-900)', wordBreak: 'break-all',
                             fontFamily: 'var(--cth-font-mono, monospace)'
@@ -633,8 +633,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div data-open-last-hive style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.openLastHive')}</span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.openLastHive')}</span>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.general.openLastHiveDesc')}
                             </span>
                           </div>
@@ -654,8 +654,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.keepAwake')}</span>
-                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.keepAwake')}</span>
+                              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                 {t('settings.general.keepAwakeDesc')}
                               </span>
                             </div>
@@ -670,8 +670,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </label>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.simpleMode')}</span>
-                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.simpleMode')}</span>
+                              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                 {t('settings.general.simpleModeDesc')}
                               </span>
                             </div>
@@ -683,14 +683,14 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <GraphicsSetting />
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                              <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                                 {t('settings.general.arabicTerminal')}
                               </span>
-                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                 {t('settings.general.arabicTerminalDesc')}
                               </span>
                               {arabicFollowsLanguage && (
-                                <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                                <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                   {t('settings.general.arabicTerminalFollowsLanguage')}
                                 </span>
                               )}
@@ -719,8 +719,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.language')}</span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.general.language')}</span>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.general.languageDesc')}
                             </span>
                           </div>
@@ -746,10 +746,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {t('settings.general.desktopNotifications')}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.general.desktopNotificationsDesc')}
                             </span>
                           </div>
@@ -768,10 +768,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div data-auto-compact style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {t('settings.general.autoCompact')}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.general.autoCompactDesc')}
                             </span>
                           </div>
@@ -782,10 +782,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ height: 10 }} />
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {t('settings.general.updateNotice', { defaultValue: 'Update notices' })}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.general.updateNoticeDesc', {
                                 defaultValue: 'Check GitHub releases every 6 hours and say when a newer version is out. Nothing is downloaded or installed.'
                               })}
@@ -798,10 +798,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ height: 10 }} />
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {t('settings.general.telemetry')}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.general.telemetryDesc', 'A few anonymous events (app opened, agent spawned, feature used) that help improve Munder Difflin. Never prompts, code, file paths or agent output. The full list is in TELEMETRY.md.')}
                             </span>
                           </div>
@@ -827,7 +827,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           {t('settings.agentsModels.defaultModel')}
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                          <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                             {t('settings.agentsModels.defaultModelDesc', { godName })}
                           </span>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -868,14 +868,14 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           {t('settings.agentsModels.advanced')}
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>{t('settings.agentsModels.maxTurns')}</span>
+                          <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>{t('settings.agentsModels.maxTurns')}</span>
                           <input
                             type="number" min="1" step="10" value={maxTurnsVal}
                             onChange={(e) => setMaxTurnsVal(e.target.value)}
                             placeholder={t('settings.agentsModels.unlimited')}
                             style={{ ...slackInputStyle, width: 120 }}
                           />
-                          <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.agentsModels.blankUnlimited')}</span>
+                          <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('settings.agentsModels.blankUnlimited')}</span>
                         </div>
                       </div>
                       {/* The project Codex folders allowed so far, with withdraw. */}
@@ -893,10 +893,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {autoModeOn ? t('settings.autonomy.autoOn') : t('settings.autonomy.autoOff')}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.autonomy.autoDesc')}
                             </span>
                           </div>
@@ -911,10 +911,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               Who can add agents
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {orchSpawnOn
                                 ? `${godName} can hire on his own. Every agent he starts spends tokens you did not approve.`
                                 : `Only you. ${godName} can still ask, and his request waits in the queue instead of failing.`}
@@ -932,10 +932,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {t('settings.autonomy.lasting', { god: godName })}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {orchLastingOn ? t('settings.autonomy.lastingOn', { god: godName }) : t('settings.autonomy.lastingOff', { god: godName })}
                             </span>
                           </div>
@@ -955,7 +955,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                 {t('settings.autonomy.breakerDesc')}
                               </span>
                             </span>
@@ -994,8 +994,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.autonomy.hardStop')}</span>
-                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                              <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.autonomy.hardStop')}</span>
+                              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                                 {t('settings.autonomy.hardStopDesc')}
                               </span>
                             </div>
@@ -1014,7 +1014,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           {t('settings.autonomy.hygiene')}
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                          <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                          <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                             {t('settings.autonomy.hygieneDesc', { godName })}
                           </span>
                           {ticketPrefixField}
@@ -1046,28 +1046,28 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.memory.crossSession')}</span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.memory.crossSession')}</span>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.memory.crossSessionDesc')}
                             </span>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                            {memState && <span data-testid="memory-state" style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{memState}</span>}
+                            {memState && <span data-testid="memory-state" style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{memState}</span>}
                             <PixelButton variant={semMemOn ? 'primary' : 'secondary'} size="sm" onClick={toggleSemMem} disabled={memStatus ? !memStatus.available : false}>
                               {semMemOn ? t('common.on') : t('common.off')}
                             </PixelButton>
                           </div>
                         </div>
                         {memStatus && !memStatus.available && (
-                          <div style={{ marginTop: 8, fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                          <div style={{ marginTop: 8, fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                             {t('memoryPanel.notInstalled')} {t('memoryPanel.plainNotesStill')}
                           </div>
                         )}
                         {memStatus?.available && semMemOn && (
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 12 }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('memoryPanel.searchLanguage')}</span>
-                              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.memory.modelDesc')}</span>
+                              <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('memoryPanel.searchLanguage')}</span>
+                              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.memory.modelDesc')}</span>
                             </div>
                             <select
                               value={embedModel}
@@ -1082,8 +1082,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         )}
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.memory.folder')}</span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)', fontFamily: memFolder ? 'var(--cth-font-mono)' : undefined, overflowWrap: 'anywhere' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.memory.folder')}</span>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)', fontFamily: memFolder ? 'var(--cth-font-mono)' : undefined, overflowWrap: 'anywhere' }}>
                               {memFolder ? memFolder.replace(/^\/Users\/[^/]+/, '~') : t('settings.memory.noFolder')}
                             </span>
                           </div>
@@ -1103,10 +1103,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                               {t('settings.memory.kgTitle')}
                             </span>
-                            <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                               {t('settings.memory.kgDesc')}
                             </span>
                           </div>
@@ -1119,12 +1119,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                             <PixelButton variant="secondary" size="sm" onClick={addKgFiles} disabled={kgBusy}>
                               {kgBusy ? t('settings.memory.adding') : t('settings.memory.addFiles')}
                             </PixelButton>
-                            <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+                            <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>
                               {kgDocCount === 1
                                 ? t('settings.memory.docCount', { count: kgDocCount })
                                 : t('settings.memory.docCountPlural', { count: kgDocCount })}
                             </span>
-                            {kgNote && <span style={{ fontSize: 12, color: 'var(--cth-mint)' }}>{kgNote}</span>}
+                            {kgNote && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-mint)' }}>{kgNote}</span>}
                           </div>
                         )}
                       </div>
@@ -1153,7 +1153,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         <span style={sectionHeadFlush}>
                           {t('settings.voice.openaiKey')}
                         </span>
-                        <span style={{ fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
+                        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
                           {t('settings.voice.openaiKeyDesc1', { godName, model: REALTIME_MODEL })}
                         </span>
                         <input
@@ -1168,7 +1168,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                         />
                         <span style={{
                           display: 'inline-flex', alignItems: 'center', gap: 6,
-                          fontSize: 12, lineHeight: '16px',
+                          fontSize: 'var(--cth-text-base)', lineHeight: '16px',
                           color: hasOpenAiKey ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)'
                         }}>
                           <span aria-hidden style={statusDot(hasOpenAiKey)} />
@@ -1197,7 +1197,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <option value="600000">{t('settings.voice.10m')}</option>
                           <option value="0">{t('settings.voice.never')}</option>
                         </select>
-                        <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                           {t('settings.voice.idleDisconnectDesc')}
                         </span>
                       </label>
@@ -1216,7 +1216,7 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                   {activeSection === 'General' && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                       <div style={dangerHead}>{t('settings.general.dangerZone')}</div>
-                      <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
+                      <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
                         {t('settings.general.dangerDesc', { godName })}
                       </p>
                       <div>
@@ -1233,12 +1233,12 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
               {/* Footer */}
               <div style={footer}>
                 {saveNote && (
-                  <span style={{ fontSize: 12, color: saveBad ? 'var(--cth-coral)' : 'var(--cth-mint)' }} data-save-note={saveBad ? 'bad' : 'ok'}>{saveNote}</span>
+                  <span style={{ fontSize: 'var(--cth-text-base)', color: saveBad ? 'var(--cth-coral)' : 'var(--cth-mint)' }} data-save-note={saveBad ? 'bad' : 'ok'}>{saveNote}</span>
                 )}
                 {settingsPaused ? (
-                  <span style={{ fontSize: 12, color: 'var(--cth-ink-700)' }} data-save-blocked>{t('integrity.saveBlocked')}</span>
+                  <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }} data-save-blocked>{t('integrity.saveBlocked')}</span>
                 ) : dirty && !saveNote && (
-                  <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.unsavedChanges')}</span>
+                  <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('settings.unsavedChanges')}</span>
                 )}
                 <PixelButton variant="secondary" onClick={requestClose}>{t('settings.close')}</PixelButton>
                 {/* Integrations has its own Save in its pane: one Save in view. */}

@@ -78,18 +78,18 @@ export function CliMissingCard({ ptyId, state }: { ptyId: string; state: CliMiss
   return (
     <div style={overlay} data-cli-missing={state.provider} data-cli-missing-rung={state.rung} data-cli-missing-failed={state.failed ? 'true' : undefined}>
       <div style={box} role="status">
-        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>
+        <span style={{ fontSize: 'var(--cth-text-lg)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>
           {custom ? t('terminal.cliMissing.customTitle', { bin: state.bin }) : t('terminal.cliMissing.title', { label: state.label })}
         </span>
         <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{what}</span>
-        {shown && <pre data-cli-missing-command="true" style={{ ...codeBox, fontSize: 12 }}>{shown}</pre>}
+        {shown && <pre data-cli-missing-command="true" style={{ ...codeBox, fontSize: 'var(--cth-text-base)' }}>{shown}</pre>}
         {state.failed && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12 }}>{t('terminal.cliMissing.failed', { code: state.failed.exitCode })}</span>
-            {state.failed.tail && <pre data-cli-missing-tail="true" style={{ ...codeBox, fontSize: 12, maxHeight: 140 }}>{state.failed.tail}</pre>}
+            <span style={{ fontSize: 'var(--cth-text-base)' }}>{t('terminal.cliMissing.failed', { code: state.failed.exitCode })}</span>
+            {state.failed.tail && <pre data-cli-missing-tail="true" style={{ ...codeBox, fontSize: 'var(--cth-text-base)', maxHeight: 140 }}>{state.failed.tail}</pre>}
           </div>
         )}
-        {refused && <span style={{ fontSize: 12 }}>{t('terminal.cliMissing.refused', { error: refused })}</span>}
+        {refused && <span style={{ fontSize: 'var(--cth-text-base)' }}>{t('terminal.cliMissing.refused', { error: refused })}</span>}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => { void press(); }} dataAttrs={{ 'data-cli-missing-action': action }}>
             {busy ? t('terminal.cliMissing.working')

@@ -16,7 +16,7 @@ const editorTheme = EditorView.theme({
     background: 'var(--cth-paper-100)',
     color: 'var(--cth-ink-900)',
     fontFamily: 'var(--cth-font-mono)',
-    fontSize: '13px'
+    fontSize: 'var(--cth-text-md)'
   },
   '&.cm-focused': { outline: 'none' },
   '.cm-content': { padding: '6px 8px' },

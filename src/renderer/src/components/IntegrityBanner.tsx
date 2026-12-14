@@ -31,14 +31,14 @@ export function IntegrityBanner() {
             background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-500), var(--cth-shadow-hard)',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--cth-text-md)', fontWeight: 700 }}>
               <span style={{
                 fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', fontWeight: 400, lineHeight: '14px', padding: '0 5px',
                 display: 'inline-block', whiteSpace: 'nowrap', background: 'var(--cth-lemon-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
               }}>{t('integrity.paused')}</span>
               <span>{t('integrity.title', { file: name })}</span>
             </div>
-            <p style={{ margin: 0, fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
+            <p style={{ margin: 0, fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
               {issue.copy
                 ? <>{before}<code dir="ltr" style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', overflowWrap: 'anywhere' }}>{issue.copy.split(/[\\/]/).pop()}</code>{after}</>
                 : null}

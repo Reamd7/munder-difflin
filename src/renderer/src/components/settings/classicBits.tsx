@@ -19,12 +19,12 @@ export const classicInput: CSSProperties = {
   border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   fontFamily: 'var(--cth-font-ui)',
-  fontSize: 13,
+  fontSize: 'var(--cth-text-md)',
   color: 'var(--cth-ink-900)',
   outline: 'none'
 };
 
-export const classicMonoInput: CSSProperties = { ...classicInput, fontFamily: 'var(--cth-font-mono)', fontSize: 12 };
+export const classicMonoInput: CSSProperties = { ...classicInput, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)' };
 
 export const classicTextarea: CSSProperties = { ...classicInput, minHeight: 84, resize: 'vertical', lineHeight: '20px' };
 
@@ -33,7 +33,7 @@ export const classicCodeBox: CSSProperties = {
   margin: 0, padding: 10, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
   background: 'var(--cth-paper-100)',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-  fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '16px',
+  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', lineHeight: '16px',
   color: 'var(--cth-ink-700)', overflow: 'auto', maxHeight: 220
 };
 

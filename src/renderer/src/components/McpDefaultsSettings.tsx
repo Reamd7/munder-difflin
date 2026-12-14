@@ -53,7 +53,7 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <div style={{ ...labelStyle, marginBottom: 6 }}>{t('mcpDefaults.title', 'Default MCP servers')}</div>
-        <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
           {t('mcpDefaults.desc', 'These servers are merged into each new agent\'s session settings. Safe servers are on by default; write and secret servers are off until you consent. Changes take effect the next time an agent starts; running agents are not affected.')}
         </span>
       </div>
@@ -72,7 +72,7 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
               }}>
                 {t(TIER_LABEL[tier][0], TIER_LABEL[tier][1])}
               </span>
-              <span style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-400, var(--cth-ink-500))' }}>
+              <span style={{ fontSize: 'var(--cth-text-sm)', lineHeight: '15px', color: 'var(--cth-ink-400, var(--cth-ink-500))' }}>
                 {t(TIER_NOTE[tier][0], TIER_NOTE[tier][1])}
               </span>
             </div>
@@ -91,17 +91,17 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
                     }}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 1, flex: 1, minWidth: 0 }}>
-                      <span style={{ fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)', fontWeight: 600 }}>
+                      <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '18px', color: 'var(--cth-ink-900)', fontWeight: 600 }}>
                         {entry.label}
                         <code style={{
                           marginLeft: 6,
                           fontFamily: 'var(--cth-font-mono)',
-                          fontSize: 11,
+                          fontSize: 'var(--cth-text-sm)',
                           color: 'var(--cth-ink-500)',
                           fontWeight: 400
                         }}>{entry.id}</code>
                       </span>
-                      <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)', wordBreak: 'break-word' }}>
+                      <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)', wordBreak: 'break-word' }}>
                         {entry.description}
                       </span>
                     </div>
@@ -135,7 +135,7 @@ export function McpDefaultsSettings({ config }: McpDefaultsSettingsProps) {
       })}
 
       {note && (
-        <span style={{ fontSize: 12, color: 'var(--cth-mint)' }}>{note}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-mint)' }}>{note}</span>
       )}
     </div>
   );

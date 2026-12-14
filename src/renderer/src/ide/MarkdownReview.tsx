@@ -92,7 +92,7 @@ export function OutlinePane({ entries, source, activeIndex, onJump }: {
       <div style={{
         flexShrink: 0, padding: '6px 10px', borderTop: '1px solid var(--cth-ink-100)',
         display: 'flex', flexDirection: 'column', gap: 2,
-        fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)'
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)'
       }}>
         <span>{t('ide.md.words', { n: review.words })}</span>
         {/* An estimate of zero minutes is not an estimate, so an empty document

@@ -164,7 +164,7 @@ export function SearchResults({ search, query, rows, activeId, onPick }: {
         <Row key={r.id} on={r.id === activeId} onClick={() => onPick(r)} title={`${r.hit.rel}:${r.hit.line}:${r.hit.col}`}>
           <FileIcon rel={r.hit.rel} size={14} />
           <span style={{ whiteSpace: 'nowrap' }}>{r.hit.rel.split('/').pop()}</span>
-          <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, flexShrink: 0 }}>:{r.hit.line}</span>
+          <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)', flexShrink: 0 }}>:{r.hit.line}</span>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
             <Marked text={r.hit.text.trimStart()} start={r.hit.col - 1 - (r.hit.text.length - r.hit.text.trimStart().length)} length={r.hit.length} />
           </span>
@@ -239,15 +239,15 @@ function Row({ on, onClick, title, children }: { on?: boolean; onClick: () => vo
 }
 
 function Path({ children }: { children: ReactNode }) {
-  return <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{children}</span>;
+  return <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{children}</span>;
 }
 
 function Note({ children, tone }: { children: ReactNode; tone?: 'error' }) {
-  return <div style={{ padding: '6px 8px', fontSize: 12, color: tone === 'error' ? 'var(--cth-coral)' : 'var(--cth-ink-500)' }}>{children}</div>;
+  return <div style={{ padding: '6px 8px', fontSize: 'var(--cth-text-base)', color: tone === 'error' ? 'var(--cth-coral)' : 'var(--cth-ink-500)' }}>{children}</div>;
 }
 
 export const kbdStyle: CSSProperties = {
-  fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)',
+  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)',
   border: '1px solid var(--cth-ink-300)', borderRadius: 4, padding: '0 4px', lineHeight: '15px', whiteSpace: 'nowrap', flexShrink: 0
 };
 

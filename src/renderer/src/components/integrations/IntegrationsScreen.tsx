@@ -409,7 +409,7 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
       onKeySettled={(id, has) => setHasKey((m) => ({ ...m, [id]: has }))}
     />
   ) : (
-    <div style={{ margin: 'auto', fontSize: 13, color: 'var(--cth-ink-500)' }}>{t('integrations.screen.pickOne')}</div>
+    <div style={{ margin: 'auto', fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-500)' }}>{t('integrations.screen.pickOne')}</div>
   );
 
   return (
@@ -459,7 +459,7 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
                   {hookPart && <AddRow label={t('integrations.hub.list.addHook')} onClick={() => setAddingHook(true)} data="webhook" />}
                 </section>
               )}
-              {hubTab === 'apps' && nothing && <p style={{ padding: '24px 10px', margin: 0, fontSize: 12, color: 'var(--cth-ink-500)', textAlign: 'center' }} data-integrations-empty>{t('integrations.hub.list.none')}</p>}
+              {hubTab === 'apps' && nothing && <p style={{ padding: '24px 10px', margin: 0, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', textAlign: 'center' }} data-integrations-empty>{t('integrations.hub.list.none')}</p>}
             </div>
           </aside>
 
@@ -477,7 +477,7 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
         <ClassicSheet onClose={() => setLeaving(null)} width={420} zIndex={1300} title={t('pro.saveBar.leaveTitle')}>
           <div data-leave-dialog style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <h2 style={SHEET_TITLE}>{t('pro.saveBar.leaveTitle')}</h2>
-            <p style={{ margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)' }}>{t('pro.saveBar.leaveBody')}</p>
+            <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-700)' }}>{t('pro.saveBar.leaveBody')}</p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
               <PixelButton variant="ghost" onClick={() => setLeaving(null)}>{t('pro.dialog.cancel')}</PixelButton>
               <PixelButton variant="secondary" onClick={() => { discard(); go(leaving); }} disabled={saving}>{t('pro.saveBar.discard')}</PixelButton>
@@ -502,13 +502,13 @@ const GROUP_HEAD: CSSProperties = {
   ...classicLabel, display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: 0, padding: '12px 10px 6px', color: 'var(--cth-ink-500)'
 };
 const SHEET_TITLE: CSSProperties = {
-  margin: 0, fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', textTransform: 'uppercase', color: 'var(--cth-ink-900)'
+  margin: 0, fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', textTransform: 'uppercase', color: 'var(--cth-ink-900)'
 };
-const QUIET_LINE: CSSProperties = { margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-500)' };
-const BODY_LINE: CSSProperties = { margin: '0 0 8px', fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)' };
+const QUIET_LINE: CSSProperties = { margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-500)' };
+const BODY_LINE: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-700)' };
 const TILES: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 8 };
 const FOLD_PART: CSSProperties = { paddingTop: 14, boxShadow: 'inset 0 1px 0 var(--cth-ink-300)' };
-const FOLD_HEAD: CSSProperties = { fontSize: 13, color: 'var(--cth-ink-900)', cursor: 'pointer' };
+const FOLD_HEAD: CSSProperties = { fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)', cursor: 'pointer' };
 
 /** The three tabs, drawn the way the sidebar's tabs are. */
 function HubTabs({ value, onChange }: { value: HubTab; onChange: (v: HubTab) => void }) {
@@ -524,7 +524,7 @@ function HubTabs({ value, onChange }: { value: HubTab; onChange: (v: HubTab) => 
             flex: 1, height: 32, padding: '0 10px', border: 'none', cursor: 'pointer',
             background: active ? 'var(--cth-cream-100)' : 'transparent',
             boxShadow: active ? 'inset 0 0 0 1px var(--cth-ink-900)' : 'none',
-            fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', textTransform: 'uppercase',
+            fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', textTransform: 'uppercase',
             color: active ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)'
           }}>{t(`integrations.hub.tab.${v}`)}</button>
         );
@@ -543,9 +543,9 @@ function KindCard({ kind, icon, count, on, onPress }: { kind: 'in' | 'use'; icon
       boxShadow: `inset 0 0 0 1px ${on ? 'var(--cth-ink-900)' : 'var(--cth-ink-300)'}`, background: on ? 'var(--cth-cream-200)' : 'var(--cth-cream-100)'
     }}>
       <span style={{ gridRow: '1 / 3', width: 28, height: 28, background: 'var(--cth-cream-50)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', display: 'grid', placeItems: 'center', color: 'var(--cth-ink-700)' }}><Icon name={icon} size={1} /></span>
-      <b style={{ fontSize: 13 }}>{t(`integrations.hub.kind.${kind}`)}</b>
-      <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{t('integrations.hub.kind.count', { n: count })}</span>
-      <small style={{ gridColumn: '2 / 4', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>{t(`integrations.hub.kind.${kind}Body`)}</small>
+      <b style={{ fontSize: 'var(--cth-text-md)' }}>{t(`integrations.hub.kind.${kind}`)}</b>
+      <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{t('integrations.hub.kind.count', { n: count })}</span>
+      <small style={{ gridColumn: '2 / 4', fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>{t(`integrations.hub.kind.${kind}Body`)}</small>
     </button>
   );
 }
@@ -575,7 +575,7 @@ function ItemRow({ row: r, selected, onPick, tile = false }: { row: Row; selecte
           display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           fontSize: r.mono ? 12 : 13, lineHeight: '17px', fontFamily: r.mono ? 'var(--cth-font-mono)' : undefined
         }}>{r.name}</span>
-        <span style={{ display: 'block', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.line}</span>
+        <span style={{ display: 'block', fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.line}</span>
       </span>
       <RowChip row={r} />
     </button>
@@ -592,7 +592,7 @@ function AddRow({ label, onClick, data }: { label: string; onClick: () => void; 
     <button type="button" onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} data-integrations-add-row={data}
       style={{
         display: 'flex', alignItems: 'center', gap: 8, width: '100%', marginTop: 2, padding: '6px 10px', border: 'none',
-        background: hover ? 'var(--cth-cream-50)' : 'transparent', color: 'var(--cth-ink-700)', font: 'inherit', fontSize: 12, cursor: 'pointer'
+        background: hover ? 'var(--cth-cream-50)' : 'transparent', color: 'var(--cth-ink-700)', font: 'inherit', fontSize: 'var(--cth-text-base)', cursor: 'pointer'
       }}>
       <Icon name="plus" size={1} />{label}
     </button>
@@ -666,7 +666,7 @@ function ToggleLine({ label, children }: { label: string; children: ReactNode })
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
       {children}
-      <span style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>{label}</span>
+      <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>{label}</span>
     </div>
   );
 }
@@ -732,7 +732,7 @@ function GitHubEventBoxes({ api, hook }: { api: InboundHooks; hook: WebhookTrigg
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px' }} data-github-events>
       {GITHUB_WEBHOOK_EVENTS.map((e) => (
-        <label key={e} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--cth-ink-900)' }}>
+        <label key={e} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>
           <input type="checkbox" checked={on.includes(e)} data-github-event={e} onChange={(x) => api.patchHook(hook.id, { events: githubEventsAfter(hook.events, e, x.target.checked) })} />
           {t(`integrations.hub.in.${GITHUB_EVENT_WORD[e]}`)}
         </label>
@@ -787,7 +787,7 @@ function GitHubTokenForm({ p, template }: { p: PaneProps; template: IntegrationT
       <p style={{ ...QUIET_LINE, marginBottom: 8 }}>{t('integrations.hub.use.gh.restart')}</p>
       <span style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <PixelButton size="sm" variant="secondary" disabled={c.busy || !c.canTest} onClick={() => { void c.testNow(); }} dataAttrs={{ 'data-github-test': '' }}>{t('integrations.hub.use.test')}</PixelButton>
-        {c.typedTest && <span style={{ fontSize: 12, color: c.typedTest.ok ? 'var(--cth-status-success)' : 'var(--cth-status-blocked)' }}>{fmtTest(c.typedTest)}</span>}
+        {c.typedTest && <span style={{ fontSize: 'var(--cth-text-base)', color: c.typedTest.ok ? 'var(--cth-status-success)' : 'var(--cth-status-blocked)' }}>{fmtTest(c.typedTest)}</span>}
       </span>
       <PixelButton variant="primary" disabled={!c.draft.secret.trim() || p.foot.saving} onClick={() => { void p.foot.save(); }} dataAttrs={{ 'data-github-connect': '' }}>{t('integrations.hub.use.connect')}</PixelButton>
     </div>
@@ -809,7 +809,7 @@ function GitHubTokened({ p, record }: { p: PaneProps; record: IntegrationRecordV
       {c.draft && !c.draft.enabled && <ToggleLine label={t('pro.conn.enabled')}><OnOff on={false} onChange={(v) => c.patch({ enabled: v })} label={t('pro.conn.enabled')} /></ToggleLine>}
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <PixelButton size="sm" variant="secondary" disabled={c.busy} onClick={() => { void c.test(record.id); }} dataAttrs={{ 'data-github-test': '' }}>{t('integrations.hub.use.test')}</PixelButton>
-        {result && <span style={{ fontSize: 12, color: result.ok ? 'var(--cth-status-success)' : 'var(--cth-status-blocked)' }}>{fmtTest(result)}</span>}
+        {result && <span style={{ fontSize: 'var(--cth-text-base)', color: result.ok ? 'var(--cth-status-success)' : 'var(--cth-status-blocked)' }}>{fmtTest(result)}</span>}
       </span>
     </div>
   );
@@ -957,10 +957,10 @@ function PaneFrame({ row, foot, narrow, meta, control, setup, activityKey, back 
         <ServiceLogo id={row.logo} size={40} title={row.name} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 600, fontFamily: row.mono ? 'var(--cth-font-mono)' : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{row.name}</h2>
+            <h2 style={{ margin: 0, fontSize: 'var(--cth-text-lg)', lineHeight: '22px', fontWeight: 600, fontFamily: row.mono ? 'var(--cth-font-mono)' : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{row.name}</h2>
             {row.chip && <RowChip row={row} />}
           </div>
-          {meta && <p style={{ margin: '3px 0 0', fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</p>}
+          {meta && <p style={{ margin: '3px 0 0', fontSize: 'var(--cth-text-base)', lineHeight: '18px', color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</p>}
         </div>
         {control && <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }} data-integrations-switch>{control}</div>}
       </header>
@@ -974,7 +974,7 @@ function PaneFrame({ row, foot, narrow, meta, control, setup, activityKey, back 
         )}
       </div>
       <footer style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: `10px ${side}px`, background: 'var(--cth-cream-50)', boxShadow: 'inset 0 1px 0 var(--cth-ink-300)' }} data-integrations-foot={dirty ? 'dirty' : 'clean'}>
-        <p style={{ flex: 1, minWidth: 160, margin: 0, fontSize: 13, lineHeight: '18px', display: 'flex', alignItems: 'center', gap: 8, color: dirty ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)' }}>
+        <p style={{ flex: 1, minWidth: 160, margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', display: 'flex', alignItems: 'center', gap: 8, color: dirty ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)' }}>
           {dirty && !note?.bad && <ToneDot tone="waiting" />}
           {note && (note.bad || !dirty)
             ? <span style={{ color: note.bad ? 'var(--cth-status-blocked)' : 'var(--cth-status-success)' }} data-save-note={note.bad ? 'bad' : 'ok'}>{note.text}</span>
@@ -1009,8 +1009,8 @@ function AddHookSheet({ onClose, onWebhook }: { onClose: () => void; onWebhook: 
             }}>
               <ServiceLogo id={x === 'custom' ? 'webhook' : logoIdFor({ kind: 'webhook', templateId: x })} size={28} title={name} />
               <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                <span style={{ fontSize: 12, color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`integrations.screen.addSheet.webhook.${x}`)}</span>
+                <span style={{ fontSize: 'var(--cth-text-md)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(`integrations.screen.addSheet.webhook.${x}`)}</span>
               </span>
             </button>
           );

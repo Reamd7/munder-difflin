@@ -30,7 +30,7 @@ const wrap: React.CSSProperties = {
   flexDirection: 'column',
   gap: 6,
   fontFamily: 'var(--cth-font-mono)',
-  fontSize: 12,
+  fontSize: 'var(--cth-text-base)',
   color: 'var(--cth-ink-900)'
 };
 const labelStyle: React.CSSProperties = {
@@ -43,7 +43,7 @@ const labelStyle: React.CSSProperties = {
 const capInputStyle: React.CSSProperties = {
   width: 92,
   fontFamily: 'var(--cth-font-mono)',
-  fontSize: 12,
+  fontSize: 'var(--cth-text-base)',
   padding: '4px 6px',
   border: '2px solid var(--cth-ink-300)',
   background: 'var(--cth-paper-100)',
@@ -92,7 +92,7 @@ export function CostHud({ compact = false }: CostHudProps): React.ReactElement |
         title={t('costHud.compactTitle', { count: totalTok })}
         style={{
           fontFamily: 'var(--cth-font-mono)',
-          fontSize: 12,
+          fontSize: 'var(--cth-text-base)',
           fontWeight: 600,
           color: 'var(--cth-ink-900)',
           flexShrink: 0,
@@ -133,22 +133,22 @@ export function CostHud({ compact = false }: CostHudProps): React.ReactElement |
               ? t('costHud.thisSessionWithCap', { usd: formatUsd(usd), cap: formatUsd(capUsd) })
               : t('costHud.thisSession', { usd: formatUsd(usd) })}
           </span>
-          <span style={{ color: 'var(--cth-ink-500)', fontSize: 11 }}>
+          <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)' }}>
             {t('costHud.audioTokens', { input: inputTokens.toLocaleString(), output: outputTokens.toLocaleString() })}
           </span>
           {overCap && (
-            <span style={{ color: 'var(--cth-danger, #c0392b)', fontSize: 11 }}>
+            <span style={{ color: 'var(--cth-danger, #c0392b)', fontSize: 'var(--cth-text-sm)' }}>
               {t('costHud.overCap')}
             </span>
           )}
           {near && (
-            <span style={{ color: 'var(--cth-warn, #b8860b)', fontSize: 11 }}>
+            <span style={{ color: 'var(--cth-warn, #b8860b)', fontSize: 'var(--cth-text-sm)' }}>
               {t('costHud.nearCap')}
             </span>
           )}
         </div>
       ) : (
-        <span style={{ color: 'var(--cth-ink-500)', fontSize: 11 }}>
+        <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)' }}>
           {usd > 0 ? t('costHud.lastSession', { usd: formatUsd(usd) }) : t('costHud.noSession')}
         </span>
       )}

@@ -18,12 +18,12 @@ import { PixelButton } from './PixelButton';
 const POLL_MS = 5000;
 
 const heading: CSSProperties = { fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)', color: 'var(--cth-ink-500)', textTransform: 'uppercase' };
-const desc: CSSProperties = { fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' };
+const desc: CSSProperties = { fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' };
 const row: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 10px',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background: 'var(--cth-cream-100)',
 };
-const mono: CSSProperties = { fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-900)', overflowWrap: 'anywhere', minWidth: 0 };
+const mono: CSSProperties = { fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', overflowWrap: 'anywhere', minWidth: 0 };
 
 export function CodexFoldersSection() {
   const { t } = useTranslation();
@@ -76,7 +76,7 @@ export function CodexFoldersSection() {
                   // The entry's own folder only when it is not the key itself, as in a temp's worktree.
                   <div key={e.folder} style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                     {!(w.loads.length === 1 && e.folder === w.folder) && (
-                      <span dir="ltr" style={{ ...mono, fontSize: 11, color: 'var(--cth-ink-500)', marginTop: 2 }}>{e.folder}</span>
+                      <span dir="ltr" style={{ ...mono, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', marginTop: 2 }}>{e.folder}</span>
                     )}
                     <span dir="ltr" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
                       {e.files.length
@@ -86,7 +86,7 @@ export function CodexFoldersSection() {
                     </span>
                   </div>
                 ))}
-                {refused?.folder === w.folder && <span style={{ fontSize: 12, color: 'var(--cth-ink-900)' }}>{refused.error}</span>}
+                {refused?.folder === w.folder && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)' }}>{refused.error}</span>}
               </div>
               <PixelButton variant="primary" size="sm" disabled={busy !== null} onClick={() => void allow(w.folder)} dataAttrs={{ 'data-codex-allow-waiting': 'true' }}>
                 {t('settings.codexFolders.allow')}

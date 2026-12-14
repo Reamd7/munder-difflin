@@ -296,17 +296,17 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     <SpritePortrait character="michael" scale={2} />
                   </div>
                   <div>
-                    <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 12, lineHeight: '18px' }}>
+                    <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-base)', lineHeight: '18px' }}>
                       {t('onboarding.persona.headline')}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '19px' }}>
+                    <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: '19px' }}>
                       {t('onboarding.persona.body')}
                       <span style={{ color: 'var(--cth-ink-500)' }}>{t('onboarding.persona.bodyLocal')}</span>
                     </div>
                   </div>
                 </div>
 
-                <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, color: 'var(--cth-ink-700)' }}>
+                <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
                   {t('onboarding.persona.ask')}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -342,9 +342,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   <div>
                     <div style={{
                       fontFamily: 'var(--cth-font-label)',
-                      fontSize: 12, lineHeight: '18px'
+                      fontSize: 'var(--cth-text-base)', lineHeight: '18px'
                     }}>{t('onboarding.welcome.headline')}</div>
-                    <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '18px' }}>
+                    <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: '18px' }}>
                       {plain ? t('onboarding.welcome.descPlain') : t('onboarding.welcome.desc')}
                     </div>
                   </div>
@@ -369,11 +369,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                       <div style={{ minWidth: 0 }}>
                         <div style={{
                           fontFamily: 'var(--cth-font-label)',
-                          fontSize: 10, lineHeight: '14px', marginBottom: 3
+                          fontSize: 'var(--cth-text-xs)', lineHeight: '14px', marginBottom: 3
                           // These labels are literal caps to match their siblings, so
                           // the orchestrator's name has to arrive upper-cased too.
                         }}>{t(f.labelKey, { godName: godName.toUpperCase() })}</div>
-                        <div style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+                        <div style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
                           {plain ? t(f.descPlainKey) : t(f.descKey)}
                         </div>
                       </div>
@@ -401,17 +401,17 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     </span>
                   </PixelButton>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+                <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>
                   {plain ? t('onboarding.home.notePlain') : t('onboarding.home.note')}
                 </div>
                 {/* A workspace already there is information, drawn in the note's ink, not the coral error box. */}
                 {found === 'workspace' && (
-                  <div role="status" data-folder-holds-workspace style={{ fontSize: 12, color: 'var(--cth-ink-700)', overflowWrap: 'anywhere' }}>
+                  <div role="status" data-folder-holds-workspace style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', overflowWrap: 'anywhere' }}>
                     {t('onboarding.homeHoldsWorkspace', { path: home.trim() })}
                   </div>
                 )}
                 {found === 'file' && (
-                  <div role="alert" style={{ padding: '6px 10px', background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 13, color: 'var(--cth-ink-900)', overflowWrap: 'anywhere' }}>
+                  <div role="alert" style={{ padding: '6px 10px', background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)', overflowWrap: 'anywhere' }}>
                     {t('onboarding.homeIsFile', { path: home.trim() })}
                   </div>
                 )}
@@ -428,7 +428,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <div style={{
                   display: 'flex', gap: 8, alignItems: 'flex-start', padding: 10,
                   background: 'var(--cth-lemon-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                  fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-700)'
+                  fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-700)'
                 }}>
                   <span style={{ flexShrink: 0, marginTop: 1 }}><Icon name="sparkle" /></span>
                   <span>
@@ -484,11 +484,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                           <ProviderLogo provider={p.id} size={18} />
                         </span>
                         <span style={{ flex: 1, minWidth: 0 }}>
-                          <span style={{ display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 11 }}>
+                          <span style={{ display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-sm)' }}>
                             {p.label.toUpperCase()}
                           </span>
                           {PROVIDER_BLURB_KEYS[p.id] && (
-                            <span style={{ display: 'block', fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                            <span style={{ display: 'block', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                               {t(PROVIDER_BLURB_KEYS[p.id]!)}
                             </span>
                           )}
@@ -500,7 +500,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                           const bad = a.state === 'not-installable';
                           return (
                             <span title={a.path ?? undefined} style={{
-                              fontSize: 10, padding: '1px 5px', lineHeight: '16px',
+                              fontSize: 'var(--cth-text-xs)', padding: '1px 5px', lineHeight: '16px',
                               background: a.state === 'installed' ? 'var(--cth-mint-light)' : bad ? 'var(--cth-paper-100)' : 'var(--cth-cream-200)',
                               color: bad ? 'var(--cth-ink-500)' : 'var(--cth-ink-900)',
                               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -510,7 +510,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         })()}
                         {p.id === 'claude' && (
                           <span style={{
-                            fontSize: 10, padding: '1px 5px', lineHeight: '16px',
+                            fontSize: 'var(--cth-text-xs)', padding: '1px 5px', lineHeight: '16px',
                             background: 'var(--cth-lemon)',
                             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                             fontFamily: 'var(--cth-font-label)', flexShrink: 0
@@ -539,15 +539,15 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                         <ProviderLogo provider={p.id} size={18} />
                       </span>
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                        <span style={{ display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                           {p.label.toUpperCase()}
                         </span>
-                        <span style={{ display: 'block', fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                        <span style={{ display: 'block', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                           {t('onboarding.orchestrator.workersOnlyHint')}
                         </span>
                       </span>
                       <span style={{
-                        fontSize: 10, padding: '1px 5px', lineHeight: '16px',
+                        fontSize: 'var(--cth-text-xs)', padding: '1px 5px', lineHeight: '16px',
                         background: 'var(--cth-paper-100)', color: 'var(--cth-ink-500)',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                         fontFamily: 'var(--cth-font-label)', flexShrink: 0
@@ -559,7 +559,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   <div style={{
                     display: 'flex', flexDirection: 'column', gap: 8, padding: 10,
                     background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 2px var(--cth-ink-900)',
-                    fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)'
+                    fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-900)'
                   }}>
                     <span>{engineAvailabilityMessage(selectedEngine, providerPreset(godProvider).label)}</span>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -575,7 +575,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   </div>
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('onboarding.orchestrator.model')}</div>
+                  <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('onboarding.orchestrator.model')}</div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <select
                       value={godModel ?? ''}
@@ -603,9 +603,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     value={godModel ?? ''}
                     onChange={(e) => setGodModel(e.target.value.trim() || undefined)}
                     placeholder="Custom model ID (e.g. gemini-4-neon-high)"
-                    style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 11 }}
+                    style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)' }}
                   />
-                  <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+                  <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>
                     {t('onboarding.orchestrator.modelNote')}
                   </div>
                 </div>
@@ -624,7 +624,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   {repos.length === 0 && (
                     <div style={{
                       padding: 12,
-                      fontSize: 13,
+                      fontSize: 'var(--cth-text-md)',
                       color: 'var(--cth-ink-500)',
                       background: 'var(--cth-paper-200)',
                       textAlign: 'center'
@@ -642,7 +642,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                       <Icon name="folder" />
                       <span style={{
                         flex: 1,
-                        fontFamily: 'var(--cth-font-mono)', fontSize: 13,
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)',
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                       }}>{r}</span>
                       <PixelButton variant="ghost" size="sm" onClick={() => removeRepo(r)}>
@@ -665,7 +665,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     that maps to each engine's flag (item 6): autoMode → claude
                     bypassPermissions / codex -a never -s workspace-write (sandbox kept),
                     etc.; off → each engine's ask-first default. */}
-                <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, color: 'var(--cth-ink-700)' }}>
+                <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
                   {t('onboarding.permissions.autonomyHead')}
                 </div>
                 <label style={{
@@ -682,27 +682,27 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     style={{ width: 18, height: 18, flexShrink: 0 }}
                   />
                   <div>
-                    <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px' }}>
+                    <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px' }}>
                       {plain ? t('onboarding.permissions.autoLabelPlain') : t('onboarding.permissions.autoLabel')}
                     </div>
-                    <div style={{ fontSize: 13, color: 'var(--cth-ink-700)' }}>
+                    <div style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-700)' }}>
                       {plain
                         ? (autoMode ? t('onboarding.permissions.autoOnPlain') : t('onboarding.permissions.autoOffPlain'))
                         : (autoMode ? t('onboarding.permissions.autoOn') : t('onboarding.permissions.autoOff'))}
                     </div>
                   </div>
                 </label>
-                <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+                <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>
                   {plain ? t('onboarding.permissions.autoNotePlain') : t('onboarding.permissions.autoNote')}
                 </div>
 
                 <div style={{ height: 1, background: 'var(--cth-ink-300)', margin: '2px 0' }} />
 
                 {/* RELIABILITY "— keeping work firing while you're away. */}
-                <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, color: 'var(--cth-ink-700)' }}>
+                <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
                   {t('onboarding.permissions.reliabilityHead')}
                 </div>
-                <p style={{ margin: 0, lineHeight: '20px', fontSize: 12, color: 'var(--cth-ink-700)' }}>
+                <p style={{ margin: 0, lineHeight: '20px', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
                   {plain ? t('onboarding.permissions.reliabilityDescPlain') : t('onboarding.permissions.reliabilityDesc')}
                 </p>
 
@@ -761,10 +761,10 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                   </span>
                   <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div>
-                      <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', marginBottom: 3 }}>
+                      <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', marginBottom: 3 }}>
                         {t('onboarding.permissions.stayAwake')}
                       </div>
-                      <div style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+                      <div style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
                         {t(`onboarding.permissions.stayAwakeDesc${stayAwakeOs === 'mac' ? 'Mac' : stayAwakeOs === 'windows' ? 'Windows' : 'Linux'}`)}
                       </div>
                     </div>
@@ -786,7 +786,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 padding: '6px 10px',
                 background: 'var(--cth-coral-light)',
                 boxShadow: 'inset 0 0 0 1px var(--cth-coral)',
-                fontSize: 13,
+                fontSize: 'var(--cth-text-md)',
                 color: 'var(--cth-ink-900)',
                 overflowWrap: 'anywhere'
               }}>{error}</div>
@@ -870,10 +870,10 @@ function PersonaCard({ icon, title, desc, selected, onClick }: {
       }}>
         <Icon name={icon} />
       </span>
-      <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-900)' }}>
+      <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-sm)', lineHeight: '15px', color: 'var(--cth-ink-900)' }}>
         {title}
       </span>
-      <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+      <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
         {desc}
       </span>
     </button>
@@ -910,10 +910,10 @@ function ToggleRow({ icon, label, desc, on, tint, edge, onChange }: {
         <Icon name={icon} />
       </span>
       <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', marginBottom: 3 }}>
+        <span style={{ display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', marginBottom: 3 }}>
           {label}
         </span>
-        <span style={{ display: 'block', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+        <span style={{ display: 'block', fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
           {desc}
         </span>
       </span>
@@ -960,7 +960,7 @@ const inputStyle: React.CSSProperties = {
   border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   fontFamily: 'var(--cth-font-mono)',
-  fontSize: 13,
+  fontSize: 'var(--cth-text-md)',
   color: 'var(--cth-ink-900)',
   outline: 'none'
 };

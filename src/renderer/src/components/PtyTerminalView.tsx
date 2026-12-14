@@ -62,7 +62,7 @@ const zoomBtnStyle: CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   fontFamily: 'var(--cth-font-ui)',
-  fontSize: 12,
+  fontSize: 'var(--cth-text-base)',
   lineHeight: 1,
   color: 'var(--cth-ink-700)',
   background: 'var(--cth-paper-100)',
@@ -434,7 +434,7 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
       <div style={{
         display: 'flex', alignItems: 'center', gap: 6,
         fontFamily: 'var(--cth-font-ui)',
-        fontSize: 12,
+        fontSize: 'var(--cth-text-base)',
         color: 'var(--cth-ink-500)',
         borderBottom: '1px dashed var(--cth-ink-300)',
         paddingBottom: 4,

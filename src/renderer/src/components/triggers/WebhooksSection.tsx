@@ -208,7 +208,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
                 <span style={{
                   flex: 1, minWidth: 0, padding: '4px 6px',
                   background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '15px',
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', lineHeight: '15px',
                   color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                 }}>{url}</span>
                 <MiniButton onClick={() => copy('url', url)} tone={copied === 'url' ? 'good' : 'plain'}>
@@ -250,7 +250,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
             {!schemaOpen && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <MiniButton onClick={() => setSchemaOpen(true)}>{t('webhooksSection.editSchema')}</MiniButton>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                   {t('webhooksSection.schemaDesc')}
                 </span>
               </div>
@@ -274,7 +274,7 @@ function WebhookRow({ hook, url, serverRunning, onPatch, onDelete }: {
             {!confirmDelete && <MiniButton tone="danger" onClick={() => setConfirmDelete(true)}>{t('common.delete')}</MiniButton>}
             {confirmDelete && (
               <>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('webhooksSection.sure')}</span>
+                <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('webhooksSection.sure')}</span>
                 <MiniButton tone="danger" onClick={onDelete}>{t('webhooksSection.deleteIt')}</MiniButton>
                 <MiniButton onClick={() => setConfirmDelete(false)}>{t('webhooksSection.keep')}</MiniButton>
               </>

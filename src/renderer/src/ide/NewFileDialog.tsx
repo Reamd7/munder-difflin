@@ -126,7 +126,7 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
           letterSpacing: 1, color: 'var(--cth-ink-700)'
         }}>{t('ide.create.title')}</div>
 
-        <label style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>
+        <label style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
           {t('ide.create.inFolder', { folder: folderRel || t('ide.create.theWorkspace') })}
         </label>
 
@@ -139,7 +139,7 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
           onChange={(e) => { setValue(e.target.value); setBusy({ kind: 'idle' }); }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
           style={{
-            height: 30, padding: '0 8px', font: 'inherit', fontFamily: 'var(--cth-font-mono)', fontSize: 13,
+            height: 30, padding: '0 8px', font: 'inherit', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)',
             border: '1px solid var(--cth-ink-300)', borderRadius: 6,
             background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)'
           }}
@@ -186,7 +186,7 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
 function Line({ children, tone }: { children: React.ReactNode; tone: 'bad' | 'note' }) {
   return (
     <div style={{
-      fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: 1.4,
+      fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: 1.4,
       color: tone === 'bad' ? 'var(--cth-coral)' : 'var(--cth-ink-500)'
     }}>{children}</div>
   );

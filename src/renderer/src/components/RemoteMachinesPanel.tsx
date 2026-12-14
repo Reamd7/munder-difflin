@@ -25,7 +25,7 @@ const inputStyle: React.CSSProperties = {
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
   padding: '4px 7px',
   fontFamily: 'var(--cth-font-mono)',
-  fontSize: 12,
+  fontSize: 'var(--cth-text-base)',
   color: 'var(--cth-ink-900)',
   width: '100%',
   boxSizing: 'border-box'
@@ -42,7 +42,7 @@ const labelStyle: React.CSSProperties = {
 
 const chipStyle: React.CSSProperties = {
   fontFamily: 'var(--cth-font-mono)',
-  fontSize: 10,
+  fontSize: 'var(--cth-text-xs)',
   padding: '1px 6px',
   background: 'var(--cth-cream-200)',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
@@ -236,10 +236,10 @@ export function RemoteMachinesPanel() {
       {/* Header & quick add */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
+          <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>
             {t('remoteMachines.title')}
           </div>
-          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-600)', marginTop: 2 }}>
+          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-600)', marginTop: 2 }}>
             {t('remoteMachines.subtitle')}
           </div>
         </div>
@@ -300,7 +300,7 @@ export function RemoteMachinesPanel() {
         </div>
 
         {gateway && gateway.candidateHosts.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 11, color: 'var(--cth-ink-600)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-600)' }}>
             <span>{t('remoteMachines.detectedIps')}:</span>
             {gateway.candidateHosts.map((ip) => (
               <button
@@ -320,7 +320,7 @@ export function RemoteMachinesPanel() {
           </div>
         )}
         {gateway?.lastError && (
-          <div style={{ fontSize: 11, color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-mono)' }}>
+          <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-mono)' }}>
             {gateway.lastError}
           </div>
         )}
@@ -353,7 +353,7 @@ export function RemoteMachinesPanel() {
             </div>
           </div>
 
-          <div style={{ fontSize: 12, color: 'var(--cth-ink-600)' }}>
+          <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-600)' }}>
             {mode === 'agent' ? t('remoteMachines.modeAgentHint') : t('remoteMachines.modeSshHint')}
           </div>
 
@@ -405,7 +405,7 @@ export function RemoteMachinesPanel() {
           )}
 
           {formError && (
-            <div style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{formError}</div>
+            <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{formError}</div>
           )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
@@ -435,7 +435,7 @@ export function RemoteMachinesPanel() {
               </PixelButton>
             </div>
           </div>
-          <div style={{ fontSize: 12, color: 'var(--cth-ink-700)' }}>
+          <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
             {t('remoteMachines.bootstrapHint')}
           </div>
 
@@ -458,7 +458,7 @@ export function RemoteMachinesPanel() {
               <pre style={{
                 margin: 0, padding: '6px 8px', background: 'var(--cth-paper-100)',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
-                fontFamily: 'var(--cth-font-mono)', fontSize: 11,
+                fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)',
                 whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: 'var(--cth-ink-900)'
               }}>{cmd}</pre>
             </div>
@@ -468,7 +468,7 @@ export function RemoteMachinesPanel() {
 
       {/* Machine List */}
       {machines.length === 0 ? (
-        <div style={{ ...cardStyle, color: 'var(--cth-ink-600)', fontSize: 12 }}>
+        <div style={{ ...cardStyle, color: 'var(--cth-ink-600)', fontSize: 'var(--cth-text-base)' }}>
           {t('remoteMachines.empty')}
         </div>
       ) : (
@@ -513,7 +513,7 @@ export function RemoteMachinesPanel() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-700)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)' }}>
                   {m.mode === 'ssh' && m.sshHost && (
                     <span>ssh://{m.sshHost}:{m.sshPort}{m.keepaliveMode === 'tmux' ? ' (tmux)' : ''}</span>
                   )}
@@ -524,7 +524,7 @@ export function RemoteMachinesPanel() {
 
                 {m.detectedClis.length > 0 && (
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>CLIs:</span>
+                    <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>CLIs:</span>
                     {m.detectedClis.map((cli) => (
                       <span key={cli} style={{ ...chipStyle, background: 'var(--cth-cream-50)' }}>{cli}</span>
                     ))}
@@ -533,7 +533,7 @@ export function RemoteMachinesPanel() {
 
                 {(probeMsg[m.id] || m.lastError) && (
                   <div style={{
-                    fontSize: 11,
+                    fontSize: 'var(--cth-text-sm)',
                     fontFamily: 'var(--cth-font-mono)',
                     color: m.status === 'error' || (!probeMsg[m.id] && m.lastError) ? 'var(--cth-coral)' : 'var(--cth-ink-600)'
                   }}>

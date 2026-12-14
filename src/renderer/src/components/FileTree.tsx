@@ -303,7 +303,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
   const indent = (depth: number) => (dense ? 8 : 6) + depth * 14;
   const noteStyle = (depth: number): React.CSSProperties => (dense
     ? { padding: '2px 8px', paddingLeft: indent(depth) + 20, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }
-    : { padding: '2px 6px', paddingLeft: 24 + depth * 14, fontSize: 12, color: 'var(--cth-ink-500)' });
+    : { padding: '2px 6px', paddingLeft: 24 + depth * 14, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' });
   const errStyle = (depth: number): React.CSSProperties => ({ ...noteStyle(depth), color: 'var(--cth-coral)', fontSize: dense ? 11 : 12 });
 
   const renderNode = (node: NodeState, depth: number): React.ReactNode => {
@@ -315,9 +315,9 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
             <div style={{ paddingLeft: dense ? indent(0) + 14 : 20 }}>{nameInput('', 'new-root')}</div>
           )}
           {node.children?.map(c => renderNode(c, 0))}
-          {node.loading && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('fileTree.loading')}</div>}
-          {node.error && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-coral)' }}>{node.error}</div>}
-          {opError?.rel === '' && <div style={{ padding: 8, fontSize: 12, color: 'var(--cth-coral)' }}>{opError.message}</div>}
+          {node.loading && <div style={{ padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('fileTree.loading')}</div>}
+          {node.error && <div style={{ padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{node.error}</div>}
+          {opError?.rel === '' && <div style={{ padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{opError.message}</div>}
         </div>
       );
     }
@@ -347,7 +347,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
               paddingRight: 8, paddingLeft: indent(depth),
               background: isActive ? 'var(--cth-accent-soft, var(--cth-lemon-light))' : 'transparent',
               color: isActive ? 'var(--cth-ink-900)' : 'var(--cth-ink-700)',
-              cursor: 'pointer', fontFamily: 'var(--cth-font-ui)', fontSize: 12, userSelect: 'none', whiteSpace: 'nowrap'
+              cursor: 'pointer', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', userSelect: 'none', whiteSpace: 'nowrap'
             }}
           >
             {isActive && <i aria-hidden style={{ position: 'absolute', left: 0, top: 4, bottom: 4, width: 2, borderRadius: 2, background: IDE_YELLOW }} />}
@@ -359,7 +359,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
               : <FileIcon rel={node.rel} size={15} />}
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
             {badge && (
-              <span data-badge={badge} style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 10, fontWeight: 600, color: gitCodeColor(badge) }}>
+              <span data-badge={badge} style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', fontWeight: 600, color: gitCodeColor(badge) }}>
                 {badge}
               </span>
             )}
@@ -379,7 +379,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
               background: isActive ? 'var(--cth-lemon-light)' : 'transparent',
               cursor: 'pointer',
               fontFamily: 'var(--cth-font-ui)',
-              fontSize: 12,
+              fontSize: 'var(--cth-text-base)',
               color: 'var(--cth-ink-900)',
               userSelect: 'none'
             }}
@@ -403,7 +403,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
               title={t('fileTree.copyPathTitle')}
               style={{
                 padding: '0 4px',
-                fontSize: 10,
+                fontSize: 'var(--cth-text-xs)',
                 fontFamily: 'var(--cth-font-ui)',
                 color: 'var(--cth-ink-500)',
                 background: 'transparent', border: 'none', cursor: 'pointer'
@@ -495,7 +495,7 @@ function MenuItem({ children, onClick, danger }: { children: React.ReactNode; on
       onMouseLeave={() => setHover(false)}
       style={{
         padding: '6px 9px', border: 'none', borderRadius: 6, textAlign: 'start',
-        font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 12, cursor: 'pointer',
+        font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', cursor: 'pointer',
         background: hover ? 'var(--cth-surface-active, var(--cth-cream-200))' : 'transparent',
         color: danger ? 'var(--cth-status-blocked)' : 'var(--cth-ink-900)'
       }}>
@@ -539,7 +539,7 @@ function NameInput({ initial, onCommit, onCancel, placeholder }: {
       }}
       style={{
         width: 'calc(100% - 28px)', height: 20, margin: '2px 0',
-        padding: '0 5px', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+        padding: '0 5px', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
         border: '1px solid var(--cth-accent, var(--cth-lemon))', borderRadius: 4, outline: 'none',
         background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)'
       }}

@@ -61,13 +61,13 @@ export function QuitWarningModal({ ptyCount, onCancel, onConfirm }: QuitWarningM
               <div style={{ flex: 1 }}>
                 <div style={{
                   fontFamily: 'var(--cth-font-label)',
-                  fontSize: 12, lineHeight: '20px',
+                  fontSize: 'var(--cth-text-base)', lineHeight: '20px',
                   color: 'var(--cth-ink-900)',
                   marginBottom: 4
                 }}>
                   {ptyCount === 1 ? t('quitWarning.runningOne') : t('quitWarning.runningMany', { count: ptyCount })}
                 </div>
-                <div style={{ fontSize: 15, lineHeight: '22px', color: 'var(--cth-ink-700)' }}>
+                <div style={{ fontSize: 'var(--cth-text-lg)', lineHeight: '22px', color: 'var(--cth-ink-700)' }}>
                   {t('quitWarning.killBody')}
                 </div>
               </div>
@@ -77,7 +77,7 @@ export function QuitWarningModal({ ptyCount, onCancel, onConfirm }: QuitWarningM
               padding: 8,
               background: 'var(--cth-cream-200)',
               boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-              fontSize: 12, lineHeight: '18px',
+              fontSize: 'var(--cth-text-base)', lineHeight: '18px',
               color: 'var(--cth-ink-700)'
             }}>
               {t('quitWarning.killKeeps')}

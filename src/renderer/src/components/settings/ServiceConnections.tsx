@@ -271,7 +271,7 @@ export function ConnectionSetup({ c }: { c: ConnectionDraft }) {
   const tr = typedTest ?? (draft.isNew ? undefined : tests[draft.id]);
   /** The form of a git credential: its own labels and help, and no choice of how the key is sent. */
   const git = isGitConnection(draft);
-  const quietLine: CSSProperties = { fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-500)' };
+  const quietLine: CSSProperties = { fontSize: 'var(--cth-text-base)', lineHeight: '18px', color: 'var(--cth-ink-500)' };
 
   const labelField = (
     <Field label={t('pro.conn.label')} hint={`${t('pro.conn.id')}: ${idOf(draft)}`}>
@@ -315,14 +315,14 @@ export function ConnectionSetup({ c }: { c: ConnectionDraft }) {
         : <PixelButton size="sm" variant="ghost" onClick={remove} dataAttrs={{ 'data-connection-remove': record.id }}>{t('pro.conn.remove')}</PixelButton>)}
     </div>
   );
-  const verdict = tr ? <span style={{ fontSize: 12, color: tr.ok ? 'var(--cth-status-success)' : 'var(--cth-status-blocked)' }} data-connection-verdict={tr.ok ? 'ok' : 'fail'}>{fmtTest(tr)}</span> : null;
+  const verdict = tr ? <span style={{ fontSize: 'var(--cth-text-base)', color: tr.ok ? 'var(--cth-status-success)' : 'var(--cth-status-blocked)' }} data-connection-verdict={tr.ok ? 'ok' : 'fail'}>{fmtTest(tr)}</span> : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, ...(removing ? { opacity: 0.75 } : {}) }} data-connection-setup={draft.id}>
-      {removing && <span style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }} data-connection-removing>{t('integrations.screen.conn.removeOnSave')}</span>}
+      {removing && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }} data-connection-removing>{t('integrations.screen.conn.removeOnSave')}</span>}
       {/* A failed Test is why the row needs a look: say it first. */}
       {tr && !tr.ok && (
-        <div role="note" style={{ padding: '8px 12px 6px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-status-blocked)', fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-900)' }} data-connection-failed>
+        <div role="note" style={{ padding: '8px 12px 6px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-status-blocked)', fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-900)' }} data-connection-failed>
           {fmtTest(tr)}
         </div>
       )}
@@ -349,7 +349,7 @@ export function ConnectionSetup({ c }: { c: ConnectionDraft }) {
           {needs.baseUrl && urlField}
           {needs.user && userField}
           {needsSecret(draft.authType) && (
-            <label style={{ display: 'block', fontSize: 12, color: 'var(--cth-ink-500)' }} data-connection-token>
+            <label style={{ display: 'block', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} data-connection-token>
               {tokenWord}
               <input aria-label={tokenWord} type="password" autoComplete="off" spellCheck={false} value={draft.secret} onChange={(e) => patch({ secret: e.target.value })} style={{ ...inputStyle, display: 'block', maxWidth: 420, margin: '3px 0 6px' }} />
               <span style={{ display: 'block', lineHeight: '18px' }}>{tokenHint}</span>
@@ -359,7 +359,7 @@ export function ConnectionSetup({ c }: { c: ConnectionDraft }) {
           {verdict}
           {/* What a preset fills in for itself, folded away. */}
           <details data-connection-more>
-            <summary style={{ fontSize: 13, color: 'var(--cth-ink-900)', cursor: 'pointer' }}>{t('integrations.hub.use.moreFields')}</summary>
+            <summary style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)', cursor: 'pointer' }}>{t('integrations.hub.use.moreFields')}</summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 10 }}>
               {!keepsTokenWord(draft.templateId) && tpl?.secretHelp && <span style={quietLine}>{blankCustom(tpl) ? t('integrations.hub.use.customHelp') : tpl.secretHelp}</span>}
               {labelField}

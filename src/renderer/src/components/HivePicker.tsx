@@ -77,7 +77,7 @@ export function HivePicker({ config, onOpenCurrent }: HivePickerProps) {
       <div style={{ width: 560, maxWidth: '94vw' }}>
         <PixelPanel variant="dialog" title="SELECT A HARNESS CONFIG" noPadding>
           <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <p style={{ margin: 0, fontSize: 12, lineHeight: '19px', color: 'var(--cth-ink-700)' }}>
+            <p style={{ margin: 0, fontSize: 'var(--cth-text-base)', lineHeight: '19px', color: 'var(--cth-ink-700)' }}>
               A <strong>harness config</strong> is the folder where the app keeps everything for one
               workspace — its settings, your agents and their memory, tasks, triggers, and history.
               Each config is separate and self-contained, so you can run different setups side by side.
@@ -96,11 +96,11 @@ export function HivePicker({ config, onOpenCurrent }: HivePickerProps) {
                 }}>
                   <Icon name="folder" />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 11, lineHeight: '15px' }}>
+                    <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-sm)', lineHeight: '15px' }}>
                       {folderName(current)}
                     </div>
                     <div style={{
-                      fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)',
+                      fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
                       whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', direction: 'rtl', textAlign: 'left'
                     }}>{current}</div>
                   </div>
@@ -133,15 +133,15 @@ export function HivePicker({ config, onOpenCurrent }: HivePickerProps) {
                     >
                       <Icon name="folder" />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)' }}>
+                        <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>
                           {folderName(h)}
                         </div>
                         <div style={{
-                          fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)',
+                          fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
                           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', direction: 'rtl', textAlign: 'left'
                         }}>{h}</div>
                       </div>
-                      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
+                      <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', flexShrink: 0 }}>
                         {busy === h ? 'opening…' : 'switch →'}
                       </span>
                     </button>
@@ -153,12 +153,12 @@ export function HivePicker({ config, onOpenCurrent }: HivePickerProps) {
             {error && (
               <div style={{
                 padding: '6px 10px', background: 'var(--cth-coral-light)',
-                boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 12, color: 'var(--cth-ink-900)'
+                boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
               }}>{error}</div>
             )}
 
             {busy && (
-              <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+              <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>
                 Opening {folderName(busy)} — the app will reload…
               </div>
             )}

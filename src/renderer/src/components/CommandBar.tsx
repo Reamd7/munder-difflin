@@ -56,7 +56,7 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
                 ? 'inset 0 0 0 1px var(--cth-ink-300), 0 -2px 0 var(--cth-ink-900) inset'
                 : 'inset 0 0 0 1px var(--cth-ink-100)',
               fontFamily: 'var(--cth-font-ui)',
-              fontSize: 13,
+              fontSize: 'var(--cth-text-md)',
               cursor: 'pointer'
             }}
           >
@@ -68,7 +68,7 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{
             fontFamily: 'var(--cth-font-mono)',
-            fontSize: 18,
+            fontSize: 'var(--cth-text-lg)',
             color: `var(--cth-${accent})`,
             lineHeight: '20px',
             paddingLeft: 2
@@ -85,7 +85,7 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
               border: 'none',
               boxShadow: `inset 0 0 0 1px ${inputBorder}`,
               fontFamily: 'var(--cth-font-mono)',
-              fontSize: 18,
+              fontSize: 'var(--cth-text-lg)',
               lineHeight: '20px',
               color: 'var(--cth-ink-900)',
               outline: 'none'
@@ -98,8 +98,8 @@ export function CommandBar({ accent, busy, blocked, onSend }: CommandBarProps) {
           </PixelButton>
         </div>
       </PixelPanel>
-      {busy && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('commandBar.busyNote')}</span>}
-      {blocked && <span style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{t('commandBar.blockedNote')}</span>}
+      {busy && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('commandBar.busyNote')}</span>}
+      {blocked && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{t('commandBar.blockedNote')}</span>}
     </div>
   );
 }

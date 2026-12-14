@@ -84,19 +84,19 @@ export function SourceControlPane({ root, gitRoot, isRepo, changed, activeRel, o
                   title={f.path}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 6, width: '100%', height: 24, padding: '0 8px 0 12px',
-                    border: 'none', cursor: 'pointer', textAlign: 'start', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+                    border: 'none', cursor: 'pointer', textAlign: 'start', font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
                     background: active ? 'var(--cth-accent-soft, var(--cth-lemon-light))' : 'transparent',
                     color: active ? 'var(--cth-ink-900)' : 'var(--cth-ink-700)', whiteSpace: 'nowrap'
                   }}
                 >
                   <span style={{
-                    width: 14, textAlign: 'center', flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 10, fontWeight: 600,
+                    width: 14, textAlign: 'center', flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', fontWeight: 600,
                     color: gitCodeColor(f.code)
                   }}>{f.code === ' ' ? '·' : f.code}</span>
                   <FileIcon rel={f.path} size={14} />
                   <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
                   {folder && (
-                    <span style={{ minWidth: 0, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, color: 'var(--cth-ink-500)', marginLeft: 'auto' }}>{folder}</span>
+                    <span style={{ minWidth: 0, maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', marginLeft: 'auto' }}>{folder}</span>
                   )}
                 </button>
               );

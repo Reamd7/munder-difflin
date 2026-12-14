@@ -186,7 +186,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                           boxShadow: active
                             ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
                             : 'inset 0 0 0 1px var(--cth-ink-100)',
-                          fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+                          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
                           color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none',
                           display: 'inline-flex', alignItems: 'center', gap: 6
                         }}
@@ -221,7 +221,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                             boxShadow: active
                               ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
                               : 'inset 0 0 0 1px var(--cth-ink-100)',
-                            fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+                            fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
                             color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
                           }}
                         >
@@ -239,7 +239,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                       style={{
                         flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
-                        fontSize: 11, color: 'var(--cth-ink-900)'
+                        fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
                       }}
                     />
                     <PixelButton
@@ -255,7 +255,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
               )}
 
               {engineEdited && (
-                <span data-edit-agent-engine-note style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px' }}>
+                <span data-edit-agent-engine-note style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', lineHeight: '16px' }}>
                   Engine changes are saved for the next restart. Use Command Center → Floor to restart a live session onto a new provider/model now.
                 </span>
               )}
@@ -305,7 +305,7 @@ const inputStyle: CSSProperties = {
   border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   fontFamily: 'var(--cth-font-ui)',
-  fontSize: 16,
+  fontSize: 'var(--cth-text-lg)',
   color: 'var(--cth-ink-900)',
   outline: 'none',
   boxSizing: 'border-box'
@@ -329,7 +329,7 @@ function Section({
           color: 'var(--cth-ink-900)',
           textTransform: 'uppercase'
         }}>{label}</span>
-        <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{hint}</span>
+        <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{hint}</span>
       </div>
       {children}
     </div>

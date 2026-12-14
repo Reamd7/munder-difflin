@@ -221,7 +221,7 @@ export function AgentStrip({ config }: AgentStripProps) {
                 style={{
                   display: 'flex', alignItems: 'center', gap: 6,
                   height: 26, padding: '0 4px 0 8px',
-                  fontSize: 12, color: 'var(--cth-ink-900)',
+                  fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)',
                   background: 'var(--cth-paper-100)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
                 }}
@@ -229,7 +229,7 @@ export function AgentStrip({ config }: AgentStripProps) {
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {a.name}
                 </span>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>
                   {a.description ? a.description.slice(0, 24) : ''}
                 </span>
                 <button
@@ -239,7 +239,7 @@ export function AgentStrip({ config }: AgentStripProps) {
                   style={{
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     width: 18, height: 18, padding: 0, lineHeight: 1,
-                    fontSize: 12, color: 'var(--cth-ink-500)',
+                    fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)',
                     background: 'transparent', border: 'none', cursor: 'pointer'
                   }}
                 >✕</button>
@@ -418,7 +418,7 @@ const StripEntry = memo(function StripEntry({
                   style={{
                     flexShrink: 0, width: 18, height: 18, padding: 0, lineHeight: 1,
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                    fontFamily: 'var(--cth-font-ui)', fontSize: 11,
+                    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)',
                     color: 'var(--cth-ink-500)', background: 'transparent',
                     border: 'none', cursor: 'pointer'
                   }}
@@ -441,11 +441,11 @@ const StripEntry = memo(function StripEntry({
                   border: 'none', outline: 'none', resize: 'none', boxSizing: 'border-box',
                   background: 'var(--cth-cream-100)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 12,
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)',
                   lineHeight: '18px', color: 'var(--cth-ink-900)'
                 }}
               />
-              <span style={{ fontSize: 10, color: 'var(--cth-ink-500)' }}>
+              <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
                 {t('agentStrip.oneLineOneBullet')}
               </span>
             </div>

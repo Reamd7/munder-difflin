@@ -88,10 +88,10 @@ function BootOverlay({ onboardingComplete }: { onboardingComplete: boolean | und
                 <span key={i} style={{ width: 14, height: 14, background: '#6E1423', boxShadow: 'var(--cth-shadow-hard)', animation: 'cth-blink 1s steps(1, end) infinite', animationDelay: `${i * 0.2}s` }} />
               ))}
             </div>
-            <p style={{ margin: 0, fontSize: 13, lineHeight: '20px', textAlign: 'center', color: 'var(--cth-ink-700)' }}>
+            <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '20px', textAlign: 'center', color: 'var(--cth-ink-700)' }}>
               {t('pro.boot.restoring', { count: gate.remaining, defaultValue: 'Restoring your agents… ({{count}} left)' })}
             </p>
-            <p style={{ margin: 0, fontSize: 12, lineHeight: '18px', textAlign: 'center', color: 'var(--cth-ink-500)' }}>
+            <p style={{ margin: 0, fontSize: 'var(--cth-text-base)', lineHeight: '18px', textAlign: 'center', color: 'var(--cth-ink-500)' }}>
               {t('pro.boot.note', 'Reconnecting each session where it left off.')}
             </p>
             {gate.skippable && (
@@ -472,7 +472,7 @@ export function App() {
         <UpdateBadge />
         <span style={{
           fontFamily: 'var(--cth-font-ui)',
-          fontSize: 13,
+          fontSize: 'var(--cth-text-md)',
           color: 'var(--cth-ink-500)'
         }}>
           {config.autoMode ? 'auto mode on' : 'auto mode off'}
@@ -522,7 +522,7 @@ export function App() {
           onClick={flipTheme}
           data-tip={appThemeNow === 'dark' ? 'Light theme' : 'Dark theme'}
           aria-label="Toggle dark mode"
-          style={{ ...TOP_BUTTON, fontSize: 13, lineHeight: 1 }}
+          style={{ ...TOP_BUTTON, fontSize: 'var(--cth-text-md)', lineHeight: 1 }}
         >
           {appThemeNow === 'dark' ? '☀' : '☾'}
         </button>
@@ -578,7 +578,7 @@ export function App() {
               <div style={{ pointerEvents: 'auto', width: 360 }}>
                 <PixelPanel variant="dialog" title="EMPTY FLOOR" noPadding>
                   <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <p style={{ margin: 0, fontSize: 13, lineHeight: '20px' }}>
+                    <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '20px' }}>
                       No agents on the floor yet. Spawn one to see real claude output stream in here.
                     </p>
                     <PixelButton variant="primary" size="md" onClick={() => setAddAgentOpen(true)}>
@@ -651,10 +651,10 @@ export function App() {
               justifyContent: 'center', alignItems: 'center', gap: 12
             }}>
               <div style={{
-                fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
                 color: 'var(--cth-ink-500)'
               }}>WAKING THE FLOOR</div>
-              <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
+              <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', textAlign: 'center', color: 'var(--cth-ink-700)' }}>
                 {bootingGodName} is clocking in.<br />
                 The terminal will land here once he's seated.
               </p>
@@ -666,10 +666,10 @@ export function App() {
               justifyContent: 'center', alignItems: 'center', gap: 12
             }}>
               <div style={{
-                fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
                 color: 'var(--cth-ink-500)'
               }}>NO AGENT SELECTED</div>
-              <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
+              <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', textAlign: 'center', color: 'var(--cth-ink-700)' }}>
                 Spawn an agent from the strip below.<br />
                 The terminal and command bar will land here.
               </p>

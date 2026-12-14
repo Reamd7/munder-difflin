@@ -19,7 +19,7 @@ import type { CSSProperties } from 'react';
 export const ideBarStyle: CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6, height: 30, padding: '0 8px 0 12px', flexShrink: 0,
   background: 'var(--cth-paper-100)', borderBottom: '1px solid var(--cth-ink-300)',
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-500)'
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)'
 };
 
 /** Square, borderless button that holds only an icon. */
@@ -31,7 +31,7 @@ export const ideIconBtn: CSSProperties = {
 
 /** Small labelled button used for bar actions (save, copy path, view toggles). */
 export const ideTextBtn: CSSProperties = {
-  padding: '0 9px', height: 26, fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 500,
+  padding: '0 9px', height: 26, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 500,
   color: 'var(--cth-ink-900)', background: 'var(--cth-cream-50)', border: '1px solid var(--cth-ink-300)',
   borderRadius: 'var(--cth-radius-md, 7px)', cursor: 'pointer',
   display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap'

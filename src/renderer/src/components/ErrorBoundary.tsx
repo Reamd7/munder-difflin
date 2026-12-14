@@ -61,14 +61,14 @@ function ErrorBox({ where, reload, error, onRecover, button }: { where?: string;
   return (
     <div role="alert" data-error-boundary={where ?? 'app'} style={{
       display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: 16,
-      fontFamily: 'var(--cth-font-ui)', fontSize: 13, lineHeight: '19px', color: 'var(--cth-ink-900)', background: 'var(--cth-paper-100)',
+      fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)', lineHeight: '19px', color: 'var(--cth-ink-900)', background: 'var(--cth-paper-100)',
     }}>
       <span style={{ ...tag, display: 'inline-block', whiteSpace: 'nowrap', color: 'var(--cth-ink-900)', background: 'var(--cth-peach-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
         {t('error.tag')}
       </span>
       <span>{reload ? t('error.app') : t('error.panel', { where })}</span>
       {/* The error itself stays as the code gives it. */}
-      <code dir="ltr" style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', overflowWrap: 'anywhere' }}>
+      <code dir="ltr" style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', overflowWrap: 'anywhere' }}>
         {error.message || String(error)}
       </code>
       {(button ?? pixelAction)({ label, kind: reload ? 'primary' : 'default', onClick: onRecover })}

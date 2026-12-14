@@ -25,7 +25,7 @@ const inputStyle: React.CSSProperties = {
   border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
   fontFamily: 'var(--cth-font-ui)',
-  fontSize: 13,
+  fontSize: 'var(--cth-text-md)',
   color: 'var(--cth-ink-900)',
   outline: 'none'
 };
@@ -61,12 +61,12 @@ export function AgentMcpGrants({ config }: { config: HarnessConfig }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-agent-mcp-grants>
       <div>
         <div style={{ ...labelStyle, marginBottom: 6 }}>{t('mcpGrants.title', 'Per agent')}</div>
-        <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
           {t('mcpGrants.desc', 'Give one agent a server the floor does not have, or take one away from it. Follow floor uses the default above.')}
         </span>
       </div>
       {agents.length === 0 ? (
-        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('mcpGrants.noAgents', 'No agents on the floor yet.')}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('mcpGrants.noAgents', 'No agents on the floor yet.')}</span>
       ) : (
         <>
           <select
@@ -90,9 +90,9 @@ export function AgentMcpGrants({ config }: { config: HarnessConfig }) {
                     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
                   }}
                 >
-                  <span style={{ fontSize: 12, lineHeight: '18px', color: 'var(--cth-ink-900)', minWidth: 0 }}>
+                  <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '18px', color: 'var(--cth-ink-900)', minWidth: 0 }}>
                     {entry.label}
-                    <code style={{ marginLeft: 6, fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{entry.id}</code>
+                    <code style={{ marginLeft: 6, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{entry.id}</code>
                   </span>
                   <select
                     value={choice}
@@ -112,7 +112,7 @@ export function AgentMcpGrants({ config }: { config: HarnessConfig }) {
           </div>
         </>
       )}
-      {note && <span style={{ fontSize: 12, color: 'var(--cth-ink-700)' }}>{note}</span>}
+      {note && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>{note}</span>}
     </div>
   );
 }

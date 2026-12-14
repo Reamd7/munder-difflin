@@ -42,10 +42,10 @@ const card: React.CSSProperties = {
 };
 const metaRow: React.CSSProperties = {
   display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontFamily: 'var(--cth-font-mono)',
-  fontSize: 11, color: 'var(--cth-ink-700)'
+  fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)'
 };
 const sectionHead: React.CSSProperties = {
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 700, textTransform: 'uppercase',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 700, textTransform: 'uppercase',
   letterSpacing: 0.5, color: 'var(--cth-ink-900)', margin: '2px 0'
 };
 
@@ -54,7 +54,7 @@ function StatusBadge({ w }: { w: WorkerSnapshot }) {
   const releasing = w.status === 'releasing';
   return (
     <span style={{
-      fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '1px 6px',
+      fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', padding: '1px 6px',
       textTransform: 'uppercase', letterSpacing: 0.5,
       color: releasing ? 'var(--cth-paper-100)' : 'var(--cth-ink-900)',
       background: releasing ? 'var(--cth-ink-700)' : 'var(--cth-green, #2f8f4e)',
@@ -130,7 +130,7 @@ export function WorkersTab() {
           </PixelButton>
         </div>
         {assignments.length === 0 ? (
-          <div style={{ ...card, marginTop: 6, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-ui)', fontSize: 12 }}>
+          <div style={{ ...card, marginTop: 6, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)' }}>
             {t('superagent.watchdog.noneActive')}
           </div>
         ) : (
@@ -151,7 +151,7 @@ export function WorkersTab() {
                 <div key={a.assignmentId} style={card}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{
-                      fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '1px 6px',
+                      fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', padding: '1px 6px',
                       background: bg, color: 'var(--cth-ink-900)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
                     }}>{badgeLabel}</span>
                     <button
@@ -159,7 +159,7 @@ export function WorkersTab() {
                       onClick={() => openTaskDetail(a.ticketId)}
                       style={{
                         border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-                        fontFamily: 'var(--cth-font-mono)', fontSize: 11, fontWeight: 700, color: 'var(--cth-ink-900)',
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', fontWeight: 700, color: 'var(--cth-ink-900)',
                         textDecoration: 'underline'
                       }}
                     >
@@ -179,7 +179,7 @@ export function WorkersTab() {
                       </PixelButton>
                     </div>
                   </div>
-                  <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)' }}>{a.ticketTitle}</div>
+                  <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)' }}>{a.ticketTitle}</div>
                   <div style={metaRow}>
                     <span>{a.workerId}</span>
                     {a.engine && <span>{a.engine}</span>}
@@ -195,16 +195,16 @@ export function WorkersTab() {
       <div>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
           <span style={sectionHead}>{t('workersTab.liveWorkers')}</span>
-          <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-700)' }}>
+          <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)' }}>
             {live.length} / {max}
           </span>
         </div>
-        <p style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)', margin: '2px 0 8px' }}>
+        <p style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', margin: '2px 0 8px' }}>
           {t('workersTab.liveIntro', { godName })}
         </p>
 
         {live.length === 0 ? (
-          <div style={{ ...card, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-ui)', fontSize: 12 }}>
+          <div style={{ ...card, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)' }}>
             {t('workersTab.noneRunning')}
           </div>
         ) : (
@@ -215,12 +215,12 @@ export function WorkersTab() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                     <StatusBadge w={w} />
                     <span style={{
-                      fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)',
+                      fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 600, color: 'var(--cth-ink-900)',
                       whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                     }}>{w.name}</span>
                     {w.hasSlack && (
                       <span title={t('workersTab.repliesToSlack')} style={{
-                        fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-700)',
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', padding: '0 5px'
                       }}>slack</span>
                     )}
@@ -252,13 +252,13 @@ export function WorkersTab() {
       {preserved.length > 0 && (
         <div>
           <span style={sectionHead}>{t('workersTab.preserved', { count: preserved.length })}</span>
-          <p style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)', margin: '2px 0 8px' }}>
+          <p style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', margin: '2px 0 8px' }}>
             {t('workersTab.preservedIntro')}
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {preserved.map((p) => (
               <div key={p.wtPath} style={card}>
-                <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink-900)' }}>
+                <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>
                   {p.workerId}
                 </div>
                 <div style={metaRow}>

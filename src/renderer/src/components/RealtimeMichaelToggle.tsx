@@ -316,7 +316,7 @@ export function RealtimeMichaelToggle({ compact = false }: RealtimeMichaelToggle
                 // as part of whichever card it happens to cover.
                 boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500), 4px 4px 0 rgba(26,19,32,0.25)',
                 fontFamily: 'var(--cth-font-ui)',
-                fontSize: 11,
+                fontSize: 'var(--cth-text-sm)',
                 lineHeight: '15px',
                 color: 'var(--cth-ink-900)',
                 textAlign: 'left',
@@ -346,7 +346,7 @@ export function RealtimeMichaelToggle({ compact = false }: RealtimeMichaelToggle
                   style={{
                     flex: 1, minWidth: 0, height: 24, padding: '0 6px', boxSizing: 'border-box',
                     border: 'none', boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500)',
-                    background: 'var(--cth-cream-50)', fontFamily: 'var(--cth-font-mono)', fontSize: 11,
+                    background: 'var(--cth-cream-50)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)',
                     color: 'var(--cth-ink-900)', outline: 'none'
                   }}
                 />
@@ -361,7 +361,7 @@ export function RealtimeMichaelToggle({ compact = false }: RealtimeMichaelToggle
                 style={{
                   border: 'none', background: 'none', padding: 0, cursor: 'pointer',
                   alignSelf: 'flex-start',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 11, lineHeight: '15px',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', lineHeight: '15px',
                   color: 'var(--cth-ink-900)', textDecoration: 'underline'
                 }}
               >

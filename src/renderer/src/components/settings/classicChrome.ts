@@ -72,7 +72,7 @@ export const settingsKit: SettingsChrome = {
     border: 'none',
     boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
     fontFamily: 'var(--cth-font-ui)',
-    fontSize: 13,
+    fontSize: 'var(--cth-text-md)',
     color: 'var(--cth-ink-900)',
     outline: 'none'
   },
@@ -135,7 +135,7 @@ export const settingsKit: SettingsChrome = {
   }),
   chip: (selected) => ({
     padding: '3px 8px 1px', border: 'none', cursor: 'pointer',
-    fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)',
     background: selected ? 'var(--cth-sky-light)' : 'var(--cth-cream-100)',
     boxShadow: `inset 0 0 0 1px ${selected ? 'var(--cth-ink-500)' : 'var(--cth-ink-100)'}`
   }),
@@ -145,13 +145,13 @@ export const settingsKit: SettingsChrome = {
     border: 'none', borderRadius: 'var(--cth-radius-pill, 999px)',
     background: open ? 'var(--cth-ink-700)' : 'var(--cth-ink-300)',
     color: open ? 'var(--cth-paper-100)' : 'var(--cth-ink-900)',
-    fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '16px'
+    fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '16px'
   }),
   codeBox: {
     margin: 0, padding: 10, whiteSpace: 'pre-wrap',
     background: 'var(--cth-paper-100)',
     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-    fontFamily: 'var(--cth-font-mono)', fontSize: 11, lineHeight: '16px',
+    fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', lineHeight: '16px',
     color: 'var(--cth-ink-700)'
   },
   statusDot: (on) => ({
@@ -170,5 +170,5 @@ export const settingsKit: SettingsChrome = {
     fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
     color: 'var(--cth-status-blocked)'
   },
-  errorText: { fontSize: 12, lineHeight: '18px', color: 'var(--cth-status-blocked)' }
+  errorText: { fontSize: 'var(--cth-text-base)', lineHeight: '18px', color: 'var(--cth-status-blocked)' }
 };

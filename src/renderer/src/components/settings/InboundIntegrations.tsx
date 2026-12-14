@@ -182,16 +182,16 @@ export function WebhookSetup({ api, hook: w }: { api: InboundHooks; hook: Webhoo
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, ...(gone ? { opacity: 0.75 } : {}) }} data-integ-row={w.id} data-integ-source={s} data-integ-address={addr} {...(gone ? { 'data-integ-removed': 'true' } : {})}>
       {stale && (
-        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13, color: 'var(--cth-status-blocked)' }} data-inbound-stale>
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 'var(--cth-text-md)', color: 'var(--cth-status-blocked)' }} data-inbound-stale>
           <span style={{ flex: 1, minWidth: 200 }}>{t('settings.conn.inbound.changedByAgent')}</span>
           <PixelButton variant="secondary" size="sm" onClick={reload} dataAttrs={{ 'data-inbound-reload': 'true' }}>{t('settings.conn.inbound.reload')}</PixelButton>
         </div>
       )}
       {gone
-        ? <span style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }} data-integ-removed-note>{t('settings.conn.inbound.deleteOnSave')}</span>
+        ? <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }} data-integ-removed-note>{t('settings.conn.inbound.deleteOnSave')}</span>
         : <AddressLine state={addr} url={urlOf(w.id)} error={status?.error} retrying={retrying} onRetry={retry} />}
       {running && <BoundPortNote bound={status} />}
-      {s !== 'custom' && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-integ-inbound>{t(`settings.integ.${s}.inboundOnly`)}</span>}
+      {s !== 'custom' && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} data-integ-inbound>{t(`settings.integ.${s}.inboundOnly`)}</span>}
       <EndpointEditor
         hook={w}
         url={urlOf(w.id)}
@@ -205,7 +205,7 @@ export function WebhookSetup({ api, hook: w }: { api: InboundHooks; hook: Webhoo
         </Disclosure>
       )}
       {/* The same list the Automations screen shows. */}
-      <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.integ.list.same')}</span>
+      <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('settings.integ.list.same')}</span>
     </div>
   );
 }
@@ -233,13 +233,13 @@ export function WebhookWhoAnswers({ api, hook: w, godName }: { api: InboundHooks
   const { responder, patchHook } = api;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-webhook-who>
-      <p style={{ margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)', maxWidth: 560 }}>{t('integrations.screen.who.webhookLead', { godName })}</p>
+      <p style={{ margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-700)', maxWidth: 560 }}>{t('integrations.screen.who.webhookLead', { godName })}</p>
       <FieldRow label={t('integrations.screen.who.thisWebhook')}>
         <AgentPicker value={w.to ?? ''} onChange={(to) => patchHook(w.id, { to })} label={t('settings.conn.answeredBy')} godName={godName} />
       </FieldRow>
       <FieldRow label={t('settings.conn.inbound.defaultAgent')} info={t('settings.conn.webhook.answeredByInfo', { godName })}>
         <AgentPicker value={responder} onChange={(id) => draft?.stage({ webhookResponder: id })} label={t('settings.conn.inbound.defaultAgent')} godName={godName} />
-        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('integrations.screen.who.defaultShared')}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('integrations.screen.who.defaultShared')}</span>
       </FieldRow>
     </div>
   );
@@ -268,7 +268,7 @@ export function AddInboundSheet({ initial, godName, onClose, onAdd }: {
   return (
     <ClassicSheet onClose={onClose} width={600} zIndex={1300} title={t('settings.conn.inbound.form.title')}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 18px 10px', boxShadow: 'inset 0 -1px 0 var(--cth-ink-300)' }}>
-        <h2 style={{ margin: 0, fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', textTransform: 'uppercase', color: 'var(--cth-ink-900)', flex: 1 }}>{t('settings.conn.inbound.form.title')}</h2>
+        <h2 style={{ margin: 0, fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', textTransform: 'uppercase', color: 'var(--cth-ink-900)', flex: 1 }}>{t('settings.conn.inbound.form.title')}</h2>
         <CloseButton onClick={onClose} title={t('common.cancel')} />
       </div>
       <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto', minHeight: 0 }} data-inbound-form>
@@ -291,10 +291,10 @@ export function AddInboundSheet({ initial, godName, onClose, onAdd }: {
               <JsonEditor value={f.schema} onChange={(schema) => set({ schema })} />
             </div>
           ) : (
-            <span style={{ fontSize: 13, color: 'var(--cth-ink-700)' }} data-inbound-accepts={f.source}>{t(`settings.conn.inbound.form.acceptsService.${f.source}`)}</span>
+            <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-700)' }} data-inbound-accepts={f.source}>{t(`settings.conn.inbound.form.acceptsService.${f.source}`)}</span>
           )}
         </FieldRow>
-        {problem === 'schema' && <span style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }}>{t('settings.conn.inbound.form.badSchema')}</span>}
+        {problem === 'schema' && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }}>{t('settings.conn.inbound.form.badSchema')}</span>}
         <FieldRow label={t('settings.conn.inbound.form.auth')}>
           {custom ? (
             <>
@@ -304,7 +304,7 @@ export function AddInboundSheet({ initial, godName, onClose, onAdd }: {
               <pre style={{ ...codeBox, margin: 0 }} data-inbound-auth-example>{authHeaderExample(f.auth)}</pre>
             </>
           ) : (
-            <span style={{ fontSize: 13, color: 'var(--cth-ink-700)' }}>{t(`settings.conn.inbound.form.authService.${f.source}`)}</span>
+            <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-700)' }}>{t(`settings.conn.inbound.form.authService.${f.source}`)}</span>
           )}
         </FieldRow>
         {f.source === 'telegram' && (
@@ -318,7 +318,7 @@ export function AddInboundSheet({ initial, godName, onClose, onAdd }: {
         <FieldRow label={t('settings.conn.inbound.form.prompt')} info={t('settings.integ.promptInfo')}>
           <textarea value={f.prompt} onChange={(e) => set({ prompt: e.target.value })} placeholder={t(`settings.integ.promptPlaceholder.${f.source}`)} style={{ ...textareaStyle, minHeight: 64 }} data-inbound-prompt />
         </FieldRow>
-        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.conn.inbound.form.afterSave')}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('settings.conn.inbound.form.afterSave')}</span>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '10px 18px', boxShadow: 'inset 0 1px 0 var(--cth-ink-300)' }}>
         <PixelButton variant="secondary" onClick={onClose}>{t('common.cancel')}</PixelButton>
@@ -361,7 +361,7 @@ function EndpointEditor({ hook: w, url, onPatch, telegramToken, onTelegramToken 
           <select aria-label={t('settings.conn.inbound.form.auth')} value={auth} onChange={(e) => onPatch({ auth: e.target.value as WebhookAuth })} style={{ ...inputStyle, maxWidth: 320 }} data-integ-auth>
             {WEBHOOK_AUTHS.map((a) => <option key={a} value={a}>{t(`settings.conn.inbound.form.authChoice.${a}`)}</option>)}
           </select>
-          <span style={{ fontSize: 12, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>{authHeaderExample(auth)}</span>
+          <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>{authHeaderExample(auth)}</span>
         </FieldRow>
       )}
       {w.source !== 'telegram' && (
@@ -392,7 +392,7 @@ function EndpointEditor({ hook: w, url, onPatch, telegramToken, onTelegramToken 
         </FieldRow>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <OnOff on={w.guardrails === true} onChange={(guardrails) => onPatch({ guardrails })} label={t('settings.integ.guardrails')} />
-          <span style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>{t('settings.integ.guardrails')}</span>
+          <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>{t('settings.integ.guardrails')}</span>
         </div>
       </Disclosure>
     </div>
@@ -418,26 +418,26 @@ export function DeleteControl({ gone, name, onDelete, onUndo }: { gone: boolean;
  *  exists, red with Retry when the start failed. */
 function AddressLine({ state, url, error, retrying, onRetry }: { state: RowAddressState; url: string; error?: string; retrying: boolean; onRetry: () => void }) {
   const { t } = useTranslation();
-  if (state === 'unsaved') return <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-integ-address-line="unsaved">{t('settings.integ.urlAfterSave')}</span>;
+  if (state === 'unsaved') return <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} data-integ-address-line="unsaved">{t('settings.integ.urlAfterSave')}</span>;
   if (state === 'off') return null;
   if (state === 'ready') {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }} data-integ-address-line="ready">
-        <code style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{url}</code>
+        <code style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{url}</code>
         <PixelButton size="sm" variant="ghost" onClick={() => { void window.cth.copyToClipboard(url); }}>{t('common.copy')}</PixelButton>
       </div>
     );
   }
   if (state === 'creating' || retrying) {
     return (
-      <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--cth-ink-700)' }} data-integ-address-line="creating">
+      <span role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }} data-integ-address-line="creating">
         <span aria-hidden>…</span>
         {t('settings.conn.inbound.creatingAddress')}
       </span>
     );
   }
   return (
-    <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--cth-status-blocked)' }} data-integ-address-line="failed">
+    <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }} data-integ-address-line="failed">
       <span style={{ flex: 1, minWidth: 160 }}>{error ? t('settings.conn.inbound.addressFailed', { error }) : t('settings.conn.inbound.addressTimedOut')}</span>
       <PixelButton variant="secondary" size="sm" onClick={onRetry} dataAttrs={{ 'data-integ-retry': 'true' }}>{t('settings.conn.inbound.retry')}</PixelButton>
     </div>

@@ -24,7 +24,7 @@ export function StuckQueueNotice({ agentId, agentName, message }: { agentId: str
   const word = stuck.moved ? 'moved' : stuck.boxGone ? 'boxGone' : 'stuck';
   const action = {
     border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-    fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
     color: 'var(--cth-ink-900)', textDecoration: 'underline'
   } as const;
   return (
@@ -33,7 +33,7 @@ export function StuckQueueNotice({ agentId, agentName, message }: { agentId: str
         title={t(`queueComposer.${word}Title`, { name: agentName })}
         style={{
           display: 'inline-flex', alignItems: 'center', padding: '0 6px',
-          fontFamily: 'var(--cth-font-ui)', fontSize: 11, lineHeight: '16px',
+          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', lineHeight: '16px',
           color: 'var(--cth-ink-900)',
           background: 'var(--cth-status-waiting-tint, transparent)',
           boxShadow: 'inset 0 0 0 1px var(--cth-status-waiting)'

@@ -115,7 +115,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
                 <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {m.inName && m.start >= 0 ? <Marked text={m.name} start={m.start} length={m.length} /> : m.name}
                 </span>
-                <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, marginLeft: 'auto', maxWidth: 110 }}>{m.dir}</span>
+                <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, marginLeft: 'auto', maxWidth: 110 }}>{m.dir}</span>
               </Row>
             ))}
           </>
@@ -129,7 +129,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
               </span>
               <FileIcon rel={g.rel} size={14} />
               <span style={{ whiteSpace: 'nowrap' }}>{g.rel.split('/').pop()}</span>
-              <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1, fontWeight: 400 }}>{g.rel.includes('/') ? g.rel.slice(0, g.rel.lastIndexOf('/')) : ''}</span>
+              <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1, fontWeight: 400 }}>{g.rel.includes('/') ? g.rel.slice(0, g.rel.lastIndexOf('/')) : ''}</span>
               <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)', borderRadius: 8, padding: '0 6px', lineHeight: '16px', fontFamily: 'var(--cth-font-mono)', flexShrink: 0 }}>{g.hits.length}</span>
             </Row>
             {!collapsed[g.rel] && g.hits.map((h, i) => (
@@ -147,7 +147,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
               >
                 <span style={{ color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', flexShrink: 0, width: 26, textAlign: 'end', fontVariantNumeric: 'tabular-nums' }}>{h.line}</span>
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontFamily: 'var(--cth-font-mono)', fontSize: 11 }}>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)' }}>
                   <Marked text={h.text} start={h.col - 1} length={h.length} />
                 </span>
               </button>
@@ -191,7 +191,7 @@ function Row({ onClick, title, indent, strong, children }: { onClick: () => void
       type="button" onClick={onClick} title={title}
       style={{
         display: 'flex', alignItems: 'center', gap: 6, width: '100%', minWidth: 0, height: 24, paddingLeft: indent, paddingRight: 8,
-        border: 'none', background: 'transparent', font: 'inherit', fontSize: 12, fontWeight: strong ? 500 : 400,
+        border: 'none', background: 'transparent', font: 'inherit', fontSize: 'var(--cth-text-base)', fontWeight: strong ? 500 : 400,
         color: 'var(--cth-ink-900)', cursor: 'pointer', textAlign: 'start', whiteSpace: 'nowrap'
       }}
       onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--cth-surface-active, var(--cth-cream-200))'; }}

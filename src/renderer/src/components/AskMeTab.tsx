@@ -239,11 +239,11 @@ export function AskMeTab() {
                     {item.channel.toUpperCase()}
                   </span>
                 )}
-                <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 700, color: 'var(--cth-ink-900)' }}>
+                <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 700, color: 'var(--cth-ink-900)' }}>
                   {item.title}
                 </span>
               </div>
-              <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap' }}>
+              <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap' }}>
                 {item.body}
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -289,9 +289,9 @@ export function AskMeTab() {
       )}
 
       {cards.length === 0 && attention.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
+        <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-base)' }}>
           {translate('askMe.emptyTitle')}<br />
-          <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>
+          <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
             {translate('askMe.emptySub')}
           </span>
         </div>
@@ -320,7 +320,7 @@ export function AskMeTab() {
                 title={translate('askMe.openDetail')}
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left',
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 15, color: 'var(--cth-ink-900)',
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-lg)', color: 'var(--cth-ink-900)',
                   flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                 }}
               >
@@ -340,7 +340,7 @@ export function AskMeTab() {
                   display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
                   border: 'none', cursor: sending === t.id ? 'default' : 'pointer',
                   background: 'transparent', color: 'var(--cth-ink-500)',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 13
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)'
                 }}
                 onMouseEnter={(e) => { if (sending !== t.id) e.currentTarget.style.color = 'var(--cth-coral)'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--cth-ink-500)'; }}
@@ -377,7 +377,7 @@ export function AskMeTab() {
                   width: '100%', boxSizing: 'border-box', padding: '6px 8px', resize: 'vertical',
                   background: 'var(--cth-paper-100)', border: 'none',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 15, lineHeight: '18px',
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-lg)', lineHeight: '18px',
                   color: 'var(--cth-ink-900)', outline: 'none'
                 }}
               />
@@ -396,7 +396,7 @@ export function AskMeTab() {
                     title={translate('askMe.viewAnswersHistory')}
                     style={{
                       border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-                      fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-label)',
+                      fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-label)',
                       textDecoration: 'underline'
                     }}
                   >
@@ -423,16 +423,16 @@ export function AskMeTab() {
                     <div key={d.id} style={{
                       display: 'flex', alignItems: 'center', gap: 6,
                       paddingLeft: 8 + Math.min(i, 3) * 8,
-                      fontSize: 12, color: 'var(--cth-ink-700)'
+                      fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)'
                     }}>
                       <span style={{ color: 'var(--cth-ink-300)' }}>└</span>
                       <span style={{ width: 7, height: 7, flexShrink: 0, background: d.status === 'blocked' ? 'var(--cth-coral)' : 'var(--cth-sky)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }} />
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</span>
-                      {nameFor(d.assignee) && <span style={{ fontSize: 10, color: 'var(--cth-ink-500)' }}>({nameFor(d.assignee)})</span>}
+                      {nameFor(d.assignee) && <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>({nameFor(d.assignee)})</span>}
                     </div>
                   ))}
                   {stuck.length > 6 && (
-                    <div style={{ paddingLeft: 14, fontSize: 11, color: 'var(--cth-ink-300)' }}>{translate('askMe.more', { count: stuck.length - 6 })}</div>
+                    <div style={{ paddingLeft: 14, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>{translate('askMe.more', { count: stuck.length - 6 })}</div>
                   )}
                 </div>
               )}

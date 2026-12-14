@@ -93,14 +93,14 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
         <div style={{
           display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
           padding: '4px 6px', background: assignment.health === 'stalled' ? 'var(--cth-lemon-light)' : 'var(--cth-cream-100)',
-          boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)', fontSize: 11
+          boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)', fontSize: 'var(--cth-text-sm)'
         }}>
           <button
             type="button"
             onClick={() => openTaskDetail(assignment.ticketId)}
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-              fontFamily: 'var(--cth-font-mono)', fontSize: 11, fontWeight: 700, color: 'var(--cth-ink-900)', textDecoration: 'underline'
+              fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', fontWeight: 700, color: 'var(--cth-ink-900)', textDecoration: 'underline'
             }}
           >
             {assignment.ticketId} · #{assignment.attempt}
@@ -152,10 +152,10 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
         {/* v0.3.4: the auto-delivery switch moved to the god's Command Center
             header — ONE floor-wide control instead of a per-agent toggle. */}
         {snap?.autoDeliveryPaused && (
-          <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.deliveryPaused')}</span>
+          <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('agentControl.deliveryPaused')}</span>
         )}
-        {snap?.halted && <span style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{t('agentControl.halting')}</span>}
-        {!!snap?.pendingSteers && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('agentControl.steersQueued', { count: snap.pendingSteers })}</span>}
+        {snap?.halted && <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)' }}>{t('agentControl.halting')}</span>}
+        {!!snap?.pendingSteers && <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('agentControl.steersQueued', { count: snap.pendingSteers })}</span>}
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
         <input
@@ -167,7 +167,7 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
           style={{
             flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
             fontFamily: 'var(--cth-font-ui)',
-            fontSize: 12, color: 'var(--cth-ink-900)', outline: 'none'
+            fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', outline: 'none'
           }}
         />
         <PixelButton variant="secondary" size="sm" onClick={sendSteer} disabled={!steer.trim()}>
@@ -178,7 +178,7 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
           >{t('agentControl.steer')}</span>
         </PixelButton>
       </div>
-      {note && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{note}</span>}
+      {note && <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{note}</span>}
     </div>
   );
 }

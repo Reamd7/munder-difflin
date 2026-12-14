@@ -32,7 +32,7 @@ export function AskTags({ entry, answered }: { entry: HumanQA; answered?: boolea
     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
       <span style={tagStyle(kind.bg)}>{kind.text}</span>
       {choice && entry.multi && !answered && <span style={tagStyle('var(--cth-lilac-light)')}>{t('askMe.pickAny')}</span>}
-      {when && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)' }}>{t('askMe.asked', { when })}</span>}
+      {when && <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)' }}>{t('askMe.asked', { when })}</span>}
     </div>
   );
 }
@@ -89,11 +89,11 @@ export function AskOptions({ entry, picked, onToggle, answered, closed, disabled
               boxShadow: 'inset 0 0 0 2px var(--cth-ink-500)', background: on ? 'var(--cth-mint)' : 'var(--cth-paper-100)',
             }} />
             <span dir={rtl ? 'auto' : undefined} style={{ minWidth: 0 }}>
-              <b style={{ fontSize: 13, lineHeight: '18px' }}>{answered && on ? '✓ ' : ''}{o.label}</b>
+              <b style={{ fontSize: 'var(--cth-text-md)', lineHeight: '18px' }}>{answered && on ? '✓ ' : ''}{o.label}</b>
               {entry.recommended === i && (
                 <span style={{ ...tagStyle('var(--cth-lemon-light)'), marginInlineStart: 6, verticalAlign: 1 }}>{t('askMe.recommended')}</span>
               )}
-              {o.detail && <small style={{ display: 'block', fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-700)' }}>{o.detail}</small>}
+              {o.detail && <small style={{ display: 'block', fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-700)' }}>{o.detail}</small>}
             </span>
           </button>
         );
@@ -110,9 +110,9 @@ export function AskAnswered({ entry }: { entry: HumanQA }) {
   return (
     <div style={{
       padding: '7px 9px', background: 'var(--cth-mint-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-      display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13,
+      display: 'flex', flexDirection: 'column', gap: 4, fontSize: 'var(--cth-text-md)',
     }}>
-      {when && <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('askMe.answeredAt', { when })}</span>}
+      {when && <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('askMe.answeredAt', { when })}</span>}
       <div dir={rtl ? 'auto' : undefined}><MarkdownPreview source={entry.a ?? ''} variant="card" /></div>
     </div>
   );

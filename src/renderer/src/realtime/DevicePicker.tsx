@@ -52,7 +52,7 @@ const labelStyle: React.CSSProperties = {
 };
 const selectStyle: React.CSSProperties = {
   fontFamily: 'var(--cth-font-mono)',
-  fontSize: 12,
+  fontSize: 'var(--cth-text-base)',
   padding: '6px 8px',
   border: '2px solid var(--cth-ink-300)',
   background: 'var(--cth-paper-100)',
@@ -125,7 +125,7 @@ export function RealtimeDevicePicker(): React.ReactElement {
       )}
 
       {!labelled && (
-        <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
           {t('devicePicker.namesHint')}
         </span>
       )}

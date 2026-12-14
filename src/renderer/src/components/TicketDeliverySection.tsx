@@ -23,7 +23,7 @@ function renderUnifiedDiff(diff: string) {
       background: 'var(--cth-paper-100)',
       boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
       fontFamily: 'var(--cth-font-mono)',
-      fontSize: 11,
+      fontSize: 'var(--cth-text-sm)',
       lineHeight: '15px',
       overflowX: 'auto',
       maxHeight: 280,
@@ -84,13 +84,13 @@ function VerificationRunCard({ run, defaultOpen }: { run: TicketVerificationRow;
         }}>
           {run.passed ? t('superagent.delivery.verifyPassed') : t('superagent.delivery.verifyFailed')}
         </span>
-        <span style={{ fontSize: 11, color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)', fontWeight: 600 }}>
+        <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)', fontWeight: 600 }}>
           {run.summary}
         </span>
         {run.remoteMachineId && (
           <span style={{
             fontFamily: 'var(--cth-font-mono)',
-            fontSize: 10,
+            fontSize: 'var(--cth-text-xs)',
             padding: '1px 4px',
             background: 'var(--cth-sky-light, #d7ebf7)',
             color: 'var(--cth-ink-700)'
@@ -98,7 +98,7 @@ function VerificationRunCard({ run, defaultOpen }: { run: TicketVerificationRow;
             {t('superagent.delivery.remoteBadge')}
           </span>
         )}
-        <span style={{ marginLeft: 'auto', fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)' }}>
+        <span style={{ marginLeft: 'auto', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
           {new Date(run.createdAt).toLocaleTimeString()}
         </span>
       </div>
@@ -121,7 +121,7 @@ function VerificationRunCard({ run, defaultOpen }: { run: TicketVerificationRow;
                 padding: '3px 6px',
                 cursor: 'pointer',
                 fontFamily: 'var(--cth-font-mono)',
-                fontSize: 11,
+                fontSize: 'var(--cth-text-sm)',
                 color: 'var(--cth-ink-900)'
               }}
             >
@@ -131,14 +131,14 @@ function VerificationRunCard({ run, defaultOpen }: { run: TicketVerificationRow;
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 $ {r.command}
               </span>
-              <span style={{ fontSize: 10, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
+              <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', flexShrink: 0 }}>
                 {r.maskedRejected
                   ? t('superagent.delivery.maskedRejected')
                   : r.timedOut
                     ? t('superagent.delivery.timedOut')
                     : `exit ${r.exitCode ?? '?'} · ${(r.durationMs / 1000).toFixed(1)}s`}
               </span>
-              <span style={{ fontSize: 10, color: 'var(--cth-ink-500)' }}>{open ? '▾' : '▸'}</span>
+              <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>{open ? '▾' : '▸'}</span>
             </button>
             {open && (
               <pre style={{
@@ -146,7 +146,7 @@ function VerificationRunCard({ run, defaultOpen }: { run: TicketVerificationRow;
                 padding: '6px 8px',
                 background: 'var(--cth-paper-200)',
                 fontFamily: 'var(--cth-font-mono)',
-                fontSize: 11,
+                fontSize: 'var(--cth-text-sm)',
                 lineHeight: '15px',
                 color: 'var(--cth-ink-900)',
                 whiteSpace: 'pre-wrap',
@@ -264,7 +264,8 @@ export function TicketDeliverySection({
       gap: 8,
       padding: 8,
       background: 'var(--cth-paper-200)',
-      boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+      boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+      fontVariantEastAsian: 'proportional-width'
     }}>
       {/* Section Header + One-Click Acceptance Action Bar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -274,7 +275,7 @@ export function TicketDeliverySection({
         {delivery?.branch && (
           <span style={{
             fontFamily: 'var(--cth-font-mono)',
-            fontSize: 10,
+            fontSize: 'var(--cth-text-xs)',
             padding: '1px 5px',
             background: 'var(--cth-paper-100)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
@@ -311,8 +312,8 @@ export function TicketDeliverySection({
             target="_blank"
             rel="noreferrer"
             style={{
-              fontFamily: 'var(--cth-font-mono)',
-              fontSize: 11,
+              fontFamily: 'var(--cth-font-ui)',
+              fontSize: 'var(--cth-text-sm)',
               color: '#1e4e79',
               textDecoration: 'underline'
             }}
@@ -351,7 +352,7 @@ export function TicketDeliverySection({
           padding: '5px 8px',
           background: notice.ok ? 'var(--cth-mint-light, #d9eed9)' : 'var(--cth-coral-light, #f7d9d4)',
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-          fontSize: 11,
+          fontSize: 'var(--cth-text-sm)',
           fontFamily: 'var(--cth-font-mono)',
           color: 'var(--cth-ink-900)',
           whiteSpace: 'pre-wrap'
@@ -389,7 +390,7 @@ export function TicketDeliverySection({
               border: 'none',
               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
               fontFamily: 'var(--cth-font-mono)',
-              fontSize: 12,
+              fontSize: 'var(--cth-text-base)',
               color: 'var(--cth-ink-900)',
               resize: 'vertical'
             }}
@@ -404,7 +405,7 @@ export function TicketDeliverySection({
                 border: 'none',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                 fontFamily: 'var(--cth-font-ui)',
-                fontSize: 11,
+                fontSize: 'var(--cth-text-sm)',
                 color: 'var(--cth-ink-900)'
               }}
             >
@@ -459,7 +460,7 @@ export function TicketDeliverySection({
           ))}
         </div>
       ) : (
-        <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
+        <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
           {t('superagent.delivery.noVerifyYet')}
         </div>
       )}
@@ -471,26 +472,26 @@ export function TicketDeliverySection({
             <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
               {t('superagent.delivery.diffTitle', { count: delivery.files.length })}
             </span>
-            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: '#1a7f37' }}>
+            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: '#1a7f37' }}>
               +{delivery.totalAdditions}
             </span>
-            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-coral)' }}>
+            <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)' }}>
               -{delivery.totalDeletions}
             </span>
             {delivery.aheadCount > 0 && (
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)' }}>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
                 {t('superagent.delivery.commitsAhead', { count: delivery.aheadCount })}
               </span>
             )}
             {delivery.dirty && (
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)' }}>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
                 ({t('superagent.delivery.uncommitted')})
               </span>
             )}
           </div>
 
           {delivery.files.length === 0 ? (
-            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
+            <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
               {t('superagent.delivery.noChanges')}
             </div>
           ) : (
@@ -515,7 +516,7 @@ export function TicketDeliverySection({
                         background: 'var(--cth-paper-100)',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
                         fontFamily: 'var(--cth-font-mono)',
-                        fontSize: 11,
+                        fontSize: 'var(--cth-text-sm)',
                         color: 'var(--cth-ink-900)'
                       }}
                     >
@@ -531,9 +532,9 @@ export function TicketDeliverySection({
                       <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
                       </span>
-                      <span style={{ color: '#1a7f37', fontSize: 10 }}>+{f.additions}</span>
-                      <span style={{ color: 'var(--cth-coral)', fontSize: 10 }}>-{f.deletions}</span>
-                      <span style={{ color: 'var(--cth-ink-500)', fontSize: 10 }}>{open ? '▾' : '▸'}</span>
+                      <span style={{ color: '#1a7f37', fontSize: 'var(--cth-text-xs)' }}>+{f.additions}</span>
+                      <span style={{ color: 'var(--cth-coral)', fontSize: 'var(--cth-text-xs)' }}>-{f.deletions}</span>
+                      <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-xs)' }}>{open ? '▾' : '▸'}</span>
                     </button>
                     {open && renderUnifiedDiff(f.diff)}
                   </div>

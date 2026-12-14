@@ -167,7 +167,7 @@ export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGra
               paddingRight: 8,
               minWidth: 0,
               cursor: onCommitClick ? 'pointer' : 'default',
-              fontSize: 12,
+              fontSize: 'var(--cth-text-base)',
               lineHeight: `${ROW_H}px`,
               whiteSpace: 'nowrap'
             }}
@@ -187,7 +187,7 @@ export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGra
               <span style={{
                 flexShrink: 1, minWidth: 0, maxWidth: '38%',
                 overflow: 'hidden', textOverflow: 'ellipsis',
-                padding: '0 5px', fontSize: 11,
+                padding: '0 5px', fontSize: 'var(--cth-text-sm)',
                 fontFamily: 'var(--cth-font-mono)',
                 color: isCurrent ? 'var(--cth-ink-900)' : 'var(--cth-ink-700)',
                 background: isCurrent ? 'var(--cth-lemon-light)' : 'transparent',
@@ -195,14 +195,14 @@ export function CommitGraph({ commits, currentBranch, onCommitClick }: CommitGra
               }}>{head}</span>
             )}
             {refs.length > 1 && (
-              <span style={{ flexShrink: 0, fontSize: 11, color: 'var(--cth-ink-500)' }}>
+              <span style={{ flexShrink: 0, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                 +{refs.length - 1}
               </span>
             )}
 
             <span style={{
               flexShrink: 0, fontFamily: 'var(--cth-font-mono)',
-              fontSize: 11, color: 'var(--cth-ink-500)'
+              fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)'
             }}>{relTime(c.time * 1000)}</span>
           </div>
         );

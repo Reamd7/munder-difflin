@@ -51,19 +51,19 @@ export function UnsavedDialog({ scope, files, saving, failed, onSave, onDiscard,
           boxShadow: 'var(--cth-shadow-hard)', fontFamily: 'var(--cth-font-ui)'
         }}
       >
-        <div style={{ fontSize: 14, fontWeight: 600 }}>{t('idePanel.unsaved.title')}</div>
+        <div style={{ fontSize: 'var(--cth-text-lg)', fontWeight: 600 }}>{t('idePanel.unsaved.title')}</div>
         <div style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.5, color: 'var(--cth-ink-700)' }}>
           {scope === 'tab' ? t('idePanel.unsaved.tabBody', { file: files[0] ?? '' }) : t('idePanel.unsaved.ideBody')}
         </div>
         {scope === 'ide' && (
           <ul data-ide-unsaved-files style={{ margin: 0, padding: '6px 10px', listStyle: 'none', maxHeight: 180, overflowY: 'auto', border: '1px solid var(--cth-ink-300)', borderRadius: 6, background: 'var(--cth-paper-100)' }}>
             {files.map((rel) => (
-              <li key={rel} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '20px', overflowWrap: 'anywhere', color: failed.includes(rel) ? 'var(--cth-coral)' : 'var(--cth-ink-900)' }}>{rel}</li>
+              <li key={rel} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '20px', overflowWrap: 'anywhere', color: failed.includes(rel) ? 'var(--cth-coral)' : 'var(--cth-ink-900)' }}>{rel}</li>
             ))}
           </ul>
         )}
         {failed.length > 0 && (
-          <div role="alert" style={{ fontSize: 12, lineHeight: 1.4, color: 'var(--cth-coral)' }}>{t('idePanel.unsaved.failed', { files: failed.join(', ') })}</div>
+          <div role="alert" style={{ fontSize: 'var(--cth-text-base)', lineHeight: 1.4, color: 'var(--cth-coral)' }}>{t('idePanel.unsaved.failed', { files: failed.join(', ') })}</div>
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
           <button type="button" onClick={onCancel} disabled={saving} style={textBtn}>{t('idePanel.unsaved.cancel')}</button>

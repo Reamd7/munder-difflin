@@ -49,7 +49,7 @@ export function UpdateBadge() {
         // 'latest' is a quiet word after the version, not a chip asking for a click.
         boxShadow: view.label && view.tone !== 'idle' ? 'inset 0 0 0 1px var(--cth-ink-300)' : 'none',
         fontFamily: 'var(--cth-font-ui)',
-        fontSize: 13,
+        fontSize: 'var(--cth-text-md)',
         lineHeight: '18px',
         color: view.tone === 'idle' ? 'var(--cth-ink-500)' : 'var(--cth-ink-900)',
         cursor: interactive ? 'pointer' : 'default'
@@ -80,11 +80,11 @@ export function UpdateBadge() {
           fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)', lineHeight: 1.5, textAlign: 'left'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--cth-font-mono, monospace)', fontWeight: 700, fontSize: 13 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--cth-font-mono, monospace)', fontWeight: 700, fontSize: 'var(--cth-text-md)' }}>
           <span aria-hidden style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: 18, height: 18, borderRadius: 'var(--cth-radius-pill, 999px)',
-            background: 'var(--cth-mint-light, #d0f0e0)', color: 'var(--cth-ink-900)', fontSize: 12
+            background: 'var(--cth-mint-light, #d0f0e0)', color: 'var(--cth-ink-900)', fontSize: 'var(--cth-text-base)'
           }}>&#10003;</span>
           You are on the latest version.
         </div>

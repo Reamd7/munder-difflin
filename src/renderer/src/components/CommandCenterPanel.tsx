@@ -164,13 +164,13 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             wide buttons — everything here is single-line by construction. */}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{
-            fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
+            fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', color: 'var(--cth-ink-900)',
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
           }}>{t('commandCenter.title')}</div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1, minWidth: 0 }}>
             <PixelBadge status={agent.status} />
             <span style={{
-              fontSize: 12, color: 'var(--cth-ink-500)',
+              fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
             }}>{t('commandCenter.runsTheFloor', { name: agent.name })}</span>
           </div>
@@ -272,7 +272,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
               boxShadow: tab === tabDef.key
                 ? 'inset 0 0 0 1px var(--cth-ink-300)'
                 : 'inset 0 0 0 1px var(--cth-ink-100)',
-              fontFamily: 'var(--cth-font-ui)', fontSize: 13
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)'
             }}
           >
             <Icon name={tabDef.icon} /> {t(tabDef.labelKey)}
@@ -736,7 +736,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
           <PixelButton variant="primary" size="sm" onClick={dispatch} disabled={!dispatchText.trim()}>
             {t('commandCenter.dispatch')}
           </PixelButton>
-          {dispatchMsg && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}
+          {dispatchMsg && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{dispatchMsg}</span>}
         </div>
       </Section>
 
@@ -790,22 +790,22 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                 onClick={() => select(a.id)}
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
                 }}
               >{a.name}{a.isGod ? t('commandCenter.godTag') : ''}</button>
               <PixelBadge status={armed ? 'looping' : a.status} />
-              {armed && <span title={breaker?.reason} style={{ color: 'var(--cth-coral)', fontSize: 12 }}>⚠</span>}
-              <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-500)' }}>
+              {armed && <span title={breaker?.reason} style={{ color: 'var(--cth-coral)', fontSize: 'var(--cth-text-base)' }}>⚠</span>}
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                 {t('commandCenter.toolCalls', { count: toolCounts[a.id] ?? 0 })}
               </span>
               {!a.isGod && <TokenLimitEditor value={agentCap} onSet={(n) => setAgentCap(a.id, n)} />}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
+            <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
             {/* Live telemetry (folded in from the old Fleet tab) */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {hasSpark ? (
                 <span style={{ flex: 1, minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{rateLabel}</span>
+                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', flexShrink: 0 }}>{rateLabel}</span>
                   <Sparkline series={sparkSeries} />
                 </span>
               ) : (
@@ -813,11 +813,11 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
               )}
               {lastTool[a.id] && (
                 <span style={{
-                  fontSize: 10, lineHeight: '14px', padding: '0 5px', flexShrink: 0,
+                  fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 5px', flexShrink: 0,
                   background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-700)'
                 }}>{lastTool[a.id]}</span>
               )}
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', textAlign: 'right', flexShrink: 0 }}>{fmtTokens(tokens)} {t('costHud.tok')}</span>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', textAlign: 'right', flexShrink: 0 }}>{fmtTokens(tokens)} {t('costHud.tok')}</span>
               {/* Against the agent's own cap, when it has one: work tokens, as the breaker counts them. */}
               {capPct !== null && (
                 <>
@@ -833,7 +833,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   >
                     <div style={{ width: `${capPct}%`, height: '100%', background: capColor }} />
                   </div>
-                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{capPct}%</span>
+                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{capPct}%</span>
                 </>
               )}
             </div>
@@ -844,13 +844,13 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                 spend, this one is headroom before compaction. */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ flex: 1 }} />
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.ctx')}</span>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.ctx')}</span>
               {a.contextTokens !== undefined && a.contextLimit ? (() => {
                 const cpct = Math.min(100, Math.round((a.contextTokens! / a.contextLimit!) * 100));
                 const ccolor = cpct >= 88 ? 'var(--cth-coral)' : cpct >= 75 ? 'var(--cth-lemon)' : `var(--cth-${a.accent})`;
                 return (
                   <>
-                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>
+                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>
                       {fmtTokens(a.contextTokens!)}
                     </span>
                     <div
@@ -863,11 +863,11 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                     >
                       <div style={{ width: `${cpct}%`, height: '100%', background: ccolor }} />
                     </div>
-                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{cpct}%</span>
+                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{cpct}%</span>
                   </>
                 );
               })() : (
-                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-300)' }}>
+                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
                   {t('commandCenter.noStatusTick')}
                 </span>
               )}
@@ -924,7 +924,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   </optgroup>
                 ))}
               </Select>
-              <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+              <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                 {restarting === a.id
                   ? t('common.restarting')
                   : t('commandCenter.modelRestarts', { provider: agentPreset.label })}
@@ -970,20 +970,20 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                 >
                   {restarting === a.id ? t('common.restarting') : t('commandCenter.restartOnLine')}
                 </PixelButton>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                   {draftDirty ? t('pro.agent.restartToApply') : t('commandCenter.commandLineHint')}
                 </span>
               </div>
             </div>
             )}
             {restartErrors[a.id] && (
-              <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>
+              <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)' }}>
                 {restartErrors[a.id]}
               </div>
             )}
             {a.isGod && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('commandCenter.engine')}</span>
+                <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', flexShrink: 0 }}>{t('commandCenter.engine')}</span>
                 <Select
                   value={engineProvider}
                   disabled={restarting === a.id}
@@ -1022,7 +1022,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   style={{
                     width: 150, padding: '3px 6px', background: 'var(--cth-paper-100)', border: 'none',
                     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
-                    fontSize: 11, color: 'var(--cth-ink-900)'
+                    fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
                   }}
                 />
                 <PixelButton
@@ -1069,7 +1069,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         <div style={{
           display: 'flex', gap: 14, marginTop: 2, padding: '6px 8px',
           background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-          fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', flexWrap: 'wrap'
+          fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', flexWrap: 'wrap'
         }}>
           <span>Σ <strong>{fmtTokens(sumTokens)}</strong> {t('costHud.tok')}</span>
           <span style={{ color: 'var(--cth-ink-700)' }}>{t('commandCenter.fleetInputs', { value: fmtTokens(sumInput), pct: fleetCachePct })}</span>
@@ -1089,7 +1089,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         {repos.length === 0 && <Muted>{t('commandCenter.noRepos')}</Muted>}
         {repos.map((r) => (
           <div key={r} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-            <span style={{ flex: 1, fontSize: 12, color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>{r}</span>
+            <span style={{ flex: 1, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>{r}</span>
             <button
               onClick={() => window.cth.openTerminalAt(r)}
               title={t('commandCenter.openInTerminal')}
@@ -1115,7 +1115,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
             </div>
             {issuesError && (
               <div style={{
-                fontSize: 12, color: 'var(--cth-ink-700)', marginBottom: 6,
+                fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginBottom: 6,
                 padding: 6, background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                 wordBreak: 'break-word'
               }}>{issuesError}</div>
@@ -1128,7 +1128,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                 background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
               }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-                  <span style={{ fontSize: 12, color: 'var(--cth-ink-900)', flex: 1, wordBreak: 'break-word' }}>
+                  <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', flex: 1, wordBreak: 'break-word' }}>
                     <strong>#{issue.number}</strong> {issue.title}
                   </span>
                   <PixelButton variant="secondary" size="sm" onClick={() => assignIssue(issue)}>
@@ -1139,7 +1139,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     {issue.labels.map((label) => (
                       <span key={label} style={{
-                        fontSize: 10, lineHeight: '14px', padding: '0 5px',
+                        fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 5px',
                         background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                         color: 'var(--cth-ink-700)'
                       }}>{label}</span>
@@ -1177,7 +1177,7 @@ function ArchivedSection() {
           display: 'inline-flex', alignItems: 'center', gap: 4,
           padding: '2px 8px 1px', border: 'none', cursor: 'pointer',
           background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-          fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)',
           marginBottom: open ? 6 : 0
         }}
       >{open ? '▾' : '▸'} {open ? t('commandCenter.hideClosed') : t('commandCenter.showClosed')}</button>
@@ -1196,8 +1196,8 @@ function ArchivedSection() {
               <SpritePortrait character={a.character} scale={1} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>{a.name}</div>
-              <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
+              <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>{a.name}</div>
+              <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
             </div>
             {/* God has its own boot path (useHive); only workers reopen here. */}
             {!a.isGod && (
@@ -1215,7 +1215,7 @@ function ArchivedSection() {
             ><Icon name="x" /></button>
           </div>
           {errors[a.id] && (
-            <div style={{ fontSize: 11, color: 'var(--cth-coral)', wordBreak: 'break-word' }}>{errors[a.id]}</div>
+            <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)', wordBreak: 'break-word' }}>{errors[a.id]}</div>
           )}
         </div>
       ))}
@@ -1328,7 +1328,7 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
                 border: 'none', cursor: 'pointer', padding: '3px 8px',
                 background: active ? 'var(--cth-lemon-light)' : 'transparent',
                 boxShadow: active ? 'inset 0 0 0 1px var(--cth-ink-500)' : 'none',
-                fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+                fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
               }}
             >{t(labelKey)}</button>
           );
@@ -1390,7 +1390,7 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
                   dir={rtl ? 'auto' : undefined}
                   style={textareaStyle}
                 />
-                {note && <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{note}</div>}
+                {note && <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)' }}>{note}</div>}
                 <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                   <PixelButton variant="ghost" size="sm" onClick={() => setAddOpen(false)}>{t('superagent.memory.cancel')}</PixelButton>
                   <PixelButton variant="primary" size="sm" onClick={() => void addMemory()} disabled={!newContent.trim()}>{t('superagent.memory.save')}</PixelButton>
@@ -1422,7 +1422,7 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
                   border: 'none', cursor: 'pointer', padding: '2px 7px',
                   background: scopeFilter === p.key ? 'var(--cth-lemon-light)' : 'var(--cth-paper-100)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
                 }}
               >{t(p.labelKey)}</button>
             ))}
@@ -1436,20 +1436,20 @@ function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: 
                 <div key={entry.id} style={{ padding: '7px 8px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{
-                      fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '0 5px', textTransform: 'uppercase',
+                      fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', padding: '0 5px', textTransform: 'uppercase',
                       background: entry.scope === 'rule' ? 'var(--cth-lemon-light)' : 'var(--cth-cream-200)',
                       boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-900)'
                     }}>{entry.scope}</span>
-                    <strong style={{ fontSize: 12, color: 'var(--cth-ink-900)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <strong style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {entry.title || entry.id}
                     </strong>
-                    {entry.pinned && <span style={{ fontSize: 10, color: 'var(--cth-ink-500)' }}>📌 {t('superagent.memory.pinned')}</span>}
-                    {entry.tainted && <span style={{ fontSize: 10, color: 'var(--cth-coral)' }}>⚠ {t('superagent.memory.tainted')}</span>}
+                    {entry.pinned && <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>📌 {t('superagent.memory.pinned')}</span>}
+                    {entry.tainted && <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-coral)' }}>⚠ {t('superagent.memory.tainted')}</span>}
                   </div>
-                  <div dir={rtl ? 'auto' : undefined} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  <div dir={rtl ? 'auto' : undefined} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {excerpt}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                     <span>{entry.ticketId ? `Ticket ${entry.ticketId}` : entry.agentId ? `agent:${entry.agentId}` : entry.scope}</span>
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
                       <PixelButton variant="ghost" size="sm" onClick={() => void togglePin(entry.id, entry.pinned)}>
@@ -1480,7 +1480,7 @@ function Sparkline({ series }: { series: number[] }) {
     ? series.map((v) => blocks[Math.min(blocks.length - 1, Math.round((v / max) * (blocks.length - 1)))]).join('')
     : '▁▁▁▁▁▁';
   return (
-    <span style={{ flex: 1, fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '12px', color: 'var(--cth-sky)', whiteSpace: 'nowrap', overflow: 'hidden', minWidth: 0 }}>
+    <span style={{ flex: 1, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '12px', color: 'var(--cth-sky)', whiteSpace: 'nowrap', overflow: 'hidden', minWidth: 0 }}>
       {text}
     </span>
   );
@@ -1512,7 +1512,7 @@ function TokenLimitEditor({ value, onSet }: { value?: number; onSet: (tokens: nu
           flexShrink: 0, padding: '1px 6px', border: 'none', cursor: 'pointer',
           background: value && value > 0 ? 'var(--cth-lemon)' : 'var(--cth-cream-200)',
           boxShadow: `inset 0 0 0 1px ${value && value > 0 ? 'var(--cth-ink-900)' : 'var(--cth-ink-700)'}`,
-          fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
+          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
         }}
       >{value && value > 0
         ? t('commandCenter.tokenLimit', { value: fmtTokens(value), defaultValue: 'limit {{value}}' })
@@ -1534,13 +1534,13 @@ function TokenLimitEditor({ value, onSet }: { value?: number; onSet: (tokens: nu
         style={{
           width: 84, padding: '2px 4px', background: 'var(--cth-paper-100)', border: 'none',
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', fontFamily: 'var(--cth-font-mono)',
-          fontSize: 11, color: 'var(--cth-ink-900)', outline: 'none'
+          fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', outline: 'none'
         }}
       />
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()} onClick={commit} title={t('commandCenter.saveLimit')}
-        style={{ flexShrink: 0, padding: '1px 5px', border: 'none', cursor: 'pointer', background: 'var(--cth-mint)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: 11, color: 'var(--cth-ink-900)' }}
+        style={{ flexShrink: 0, padding: '1px 5px', border: 'none', cursor: 'pointer', background: 'var(--cth-mint)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}
       >✓</button>
     </span>
   );
@@ -1589,7 +1589,7 @@ function ActivityTab() {
       <Section title={t('commandCenter.activity')}>
         {log.length === 0 && <Muted>{t('commandCenter.nothingYet')}</Muted>}
         {[...log].reverse().map((e, i) => (
-          <div key={i} style={{ fontSize: 12, color: 'var(--cth-ink-700)', padding: '2px 0', display: 'flex', gap: 6 }}>
+          <div key={i} style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', padding: '2px 0', display: 'flex', gap: 6 }}>
             <span style={{ color: 'var(--cth-ink-300)', flexShrink: 0 }}>{e.kind ?? '·'}</span>
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fmt(e)}</span>
           </div>
@@ -1624,14 +1624,14 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Centered({ children }: { children: React.ReactNode }) {
   return (
-    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, textAlign: 'center', color: 'var(--cth-ink-700)', fontSize: 13, background: 'var(--cth-paper-200)' }}>
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, textAlign: 'center', color: 'var(--cth-ink-700)', fontSize: 'var(--cth-text-md)', background: 'var(--cth-paper-200)' }}>
       {children}
     </div>
   );
 }
 
 function Muted({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{children}</div>;
+  return <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{children}</div>;
 }
 
 function Pre({ children }: { children: React.ReactNode }) {
@@ -1640,7 +1640,7 @@ function Pre({ children }: { children: React.ReactNode }) {
     <pre style={{
       margin: '6px 0 0', padding: 8, maxHeight: 200, overflow: 'auto',
       background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-      fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '16px',
+      fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
       color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap', wordBreak: 'break-word'
     }} dir={rtl ? 'auto' : undefined}>{children}</pre>
   );
@@ -1650,7 +1650,7 @@ const textareaStyle: React.CSSProperties = {
   flex: 1, width: '100%', resize: 'none', padding: '6px 8px',
   background: 'var(--cth-paper-100)', border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-  fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '17px',
+  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '17px',
   color: 'var(--cth-ink-900)', outline: 'none', boxSizing: 'border-box'
 };
 
@@ -1665,7 +1665,7 @@ function Select({ value, onChange, disabled, children }: {
       style={{
         padding: '3px 6px', background: 'var(--cth-paper-100)',
         border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)', cursor: 'pointer',
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', cursor: 'pointer',
         // Never let a long option name push the sidebar wider than it is.
         minWidth: 0, maxWidth: '100%'
       }}

@@ -34,8 +34,8 @@ export function CodexMemorySwitches({ config }: { config: HarnessConfig }) {
   return (
     <div data-codex-memory style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.memory.codex.title')}</span>
-        <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.memory.codex.desc')}</span>
+        <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>{t('settings.memory.codex.title')}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.memory.codex.desc')}</span>
       </div>
       {codex.map((a) => {
         const isOn = on.includes(a.id);
@@ -50,7 +50,7 @@ export function CodexMemorySwitches({ config }: { config: HarnessConfig }) {
             }}
           >
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
+              <span style={{ fontSize: 'var(--cth-text-md)', fontWeight: 500, color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
               <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{isOn ? t('settings.memory.codex.on') : t('settings.memory.codex.off')}</span>
             </span>
             <span style={{ opacity: busy === a.id ? 0.5 : 1 }}>

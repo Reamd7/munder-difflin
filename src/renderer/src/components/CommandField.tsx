@@ -35,7 +35,7 @@ export function CommandField({ value, resolved, onChange, ariaLabel, placeholder
           aria-invalid={error ? true : undefined}
           spellCheck={false} autoCapitalize="off" autoCorrect="off"
           onChange={(e) => onChange(e.target.value)}
-          style={{ ...settingsKit.input, fontFamily: 'var(--cth-font-mono)', fontSize: 12, flex: '1 1 240px', minWidth: 0 }}
+          style={{ ...settingsKit.input, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', flex: '1 1 240px', minWidth: 0 }}
         />
         {resolved && value.trim() !== resolved.trim() && (
           <PixelButton size="sm" variant="ghost" disabled={disabled} onClick={() => onChange(resolved)}>{t('pro.sheet.useResolved', 'Use the resolved command')}</PixelButton>

@@ -137,8 +137,8 @@ export function SlackPostSwitch({ config, label, line }: { config: HarnessConfig
       {/* Off and greyed with the line off: nothing posts then (slack:reply in main). What it was set to is kept. */}
       <OnOff on={on && get('slackProactivePosting', false)} disabled={!on} onChange={(v) => stageSlack(draft, { slackProactivePosting: v })} label={label} />
       <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <span style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>{label}</span>
-        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{line}</span>
+        <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>{label}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{line}</span>
       </span>
     </div>
   );
@@ -197,10 +197,10 @@ export function SlackSetup({ config, live, onRecheck }: { config: HarnessConfig;
         <div role="note" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px 6px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-status-waiting)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <ToneDot tone="waiting" />
-            <b style={{ flex: 1, minWidth: 160, fontSize: 13, color: 'var(--cth-ink-900)' }}>{t('integrations.screen.slack.needsEvents', { events: live.liveMissing.join(', ') })}</b>
+            <b style={{ flex: 1, minWidth: 160, fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>{t('integrations.screen.slack.needsEvents', { events: live.liveMissing.join(', ') })}</b>
             {onRecheck && <PixelButton variant="secondary" size="sm" onClick={onRecheck}>{t('integrations.screen.slack.checkAgain')}</PixelButton>}
           </div>
-          <span style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--cth-ink-700)' }} data-slack-live-missing>{t('settings.conn.slack.liveMissing', { events: live.liveMissing.join(', ') })}</span>
+          <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: 1.5, color: 'var(--cth-ink-700)' }} data-slack-live-missing>{t('settings.conn.slack.liveMissing', { events: live.liveMissing.join(', ') })}</span>
         </div>
       )}
 
@@ -217,7 +217,7 @@ export function SlackSetup({ config, live, onRecheck }: { config: HarnessConfig;
         <select aria-label={t('settings.conn.slack.wayLabel')} value={way} onChange={(e) => setWay(e.target.value as SlackWay)} style={{ ...inputStyle, maxWidth: 280 }} data-slack-way>
           {(['auto', ...SLACK_MODES] as const).map((w) => <option key={w} value={w}>{t(`settings.conn.slack.wayChoice.${w}`)}</option>)}
         </select>
-        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-slack-mode={mode}>{t(`settings.conn.slack.way.${mode}`)}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} data-slack-mode={mode}>{t(`settings.conn.slack.way.${mode}`)}</span>
       </FieldRow>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }} data-slack-fields={shown.join(' ')}>
@@ -293,13 +293,13 @@ export function SlackSetup({ config, live, onRecheck }: { config: HarnessConfig;
           {manifestCopied ? t('settings.conn.slack.manifestCopied') : t('settings.conn.slack.copyManifest')}
         </PixelButton>
       </div>
-      {testNote && <span style={{ fontSize: 12, color: 'var(--cth-ink-700)' }} data-slack-test>{testNote}</span>}
-      {live?.lastError && <span style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }} data-slack-error>{live.lastError}</span>}
-      {running && live?.catchupError && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-slack-catchup-off>{t('settings.conn.slack.catchupOff', { error: live.catchupError })}</span>}
-      {pending && <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }} data-slack-pending>{t('settings.conn.appliesOnSave')}</span>}
+      {testNote && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }} data-slack-test>{testNote}</span>}
+      {live?.lastError && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }} data-slack-error>{live.lastError}</span>}
+      {running && live?.catchupError && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} data-slack-catchup-off>{t('settings.conn.slack.catchupOff', { error: live.catchupError })}</span>}
+      {pending && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }} data-slack-pending>{t('settings.conn.appliesOnSave')}</span>}
 
       <Disclosure title={t('settings.conn.slack.howTo')} dataAttr="slack-howto">
-        <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.conn.slack.manifestInfo')}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('settings.conn.slack.manifestInfo')}</span>
         <pre style={codeBox} data-slack-steps>{t('settings.conn.slack.steps', { scopes: SLACK_BOT_SCOPES.socket.join(', '), events: SLACK_BOT_EVENTS.join(', '), handle: SLACK_BOT_HANDLE })}</pre>
       </Disclosure>
     </div>
@@ -338,8 +338,8 @@ function SlackChannelPicker({ label, channels, picked, typed, onPick, onType }: 
   const summary = all ? t('settings.conn.slack.allChannels')
     : picked.length === 0 ? t('settings.conn.slack.pickChannels')
       : picked.length <= 2 ? picked.map(nameOf).join(', ') : t('settings.conn.slack.channelsCount', { n: picked.length });
-  const row = { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 6px', fontSize: 12 } as const;
-  const hint = { fontSize: 12, color: 'var(--cth-ink-500)', padding: '4px 6px' } as const;
+  const row = { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 6px', fontSize: 'var(--cth-text-base)' } as const;
+  const hint = { fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', padding: '4px 6px' } as const;
 
   return (
     <div ref={boxRef} style={{ position: 'relative' }} data-slack-channels>

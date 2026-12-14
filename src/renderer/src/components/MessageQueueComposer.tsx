@@ -218,7 +218,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       )}
       {doubt.length > 0 && (
         <div data-testid="wake-unconfirmed" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+          <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
             {t('queueComposer.wakeUnconfirmed', { name: agent.name })}
           </span>
           <button
@@ -227,7 +227,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             title={t('queueComposer.wakeUnconfirmedTitle', { name: agent.name })}
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-              fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
               color: 'var(--cth-ink-900)', textDecoration: 'underline'
             }}
           >{t('queueComposer.typeAgain')}</button>
@@ -242,7 +242,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
         }}>{t('queueComposer.queue')}</span>
         {queue.length > 0 && (
           <span style={{
-            fontSize: 11, padding: '1px 6px 0',
+            fontSize: 'var(--cth-text-sm)', padding: '1px 6px 0',
             background: 'var(--cth-cream-200)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
             fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)'
@@ -254,7 +254,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
               ? t('queueComposer.pausedTitle')
               : statusHint}
             style={{
-              fontSize: 12,
+              fontSize: 'var(--cth-text-base)',
               color: idle ? 'var(--cth-ink-700)' : 'var(--cth-ink-500)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
             }}
@@ -279,7 +279,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
               : "Move the leftover text on this agent's prompt into this box so queued messages can be delivered"}
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-              fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
               color: 'var(--cth-ink-900)', textDecoration: 'underline'
             }}
           >{block === 'picker' ? t('queueComposer.closePicker') : t('queueComposer.recoverPrompt')}</button>
@@ -291,7 +291,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             style={{
               marginLeft: 'auto', flexShrink: 0, whiteSpace: 'nowrap',
               border: 'none', background: 'transparent', cursor: 'pointer',
-              fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
               color: 'var(--cth-ink-500)'
             }}
           >{t('queueComposer.clearAll')}</button>
@@ -332,7 +332,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
                 padding: '2px 4px 2px 6px',
                 background: 'var(--cth-cream-200)',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-                fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '16px',
+                fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
                 color: 'var(--cth-ink-900)'
               }}
             >
@@ -529,7 +529,7 @@ function QueuedMessageRow(
       boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
     }}>
       <span style={{
-        fontFamily: 'var(--cth-font-mono)', fontSize: 12,
+        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)',
         color: 'var(--cth-ink-500)', lineHeight: '18px', flexShrink: 0
       }}>{`${index + 1}.`}</span>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -538,7 +538,7 @@ function QueuedMessageRow(
           dir={rtl ? 'auto' : undefined}
           title={expanded ? undefined : message.text}
           style={{
-            fontSize: 12, lineHeight: '18px',
+            fontSize: 'var(--cth-text-base)', lineHeight: '18px',
             color: 'var(--cth-ink-900)',
             whiteSpace: 'pre-wrap', wordBreak: 'break-word',
             ...(expanded
@@ -560,7 +560,7 @@ function QueuedMessageRow(
                 title={expanded ? t('queueComposer.collapse') : t('queueComposer.showFull')}
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
                   color: 'var(--cth-ink-500)', textDecoration: 'underline'
                 }}
               >{expanded ? t('queueComposer.seeLess') : t('queueComposer.seeMore')}</button>
@@ -571,13 +571,13 @@ function QueuedMessageRow(
                 title={t('queueComposer.sendNowTitle')}
                 style={{
                   border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
                   color: 'var(--cth-ink-900)', textDecoration: 'underline'
                 }}
               >{t('queueComposer.sendNow')}</button>
             )}
             {paused && message.manual && (
-              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+              <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
                 {t('queueComposer.sendingWhenFree')}
               </span>
             )}

@@ -143,7 +143,7 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
   return (
     <aside data-ide-project-agents style={{ width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', borderInlineStart: LINE, background: 'var(--cth-cream-50)', display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 12px 6px' }}>
-        <span style={{ fontSize: 12, fontWeight: 600, flex: 1 }}>{t('projectIde.title')}</span>
+        <span style={{ fontSize: 'var(--cth-text-base)', fontWeight: 600, flex: 1 }}>{t('projectIde.title')}</span>
         <button type="button" onClick={() => setNonce((n) => n + 1)} title={t('projectIde.refresh')} aria-label={t('projectIde.refresh')} style={{ ...btn, border: 'none', background: 'transparent', padding: 0, width: 24, justifyContent: 'center' }}><IdeIcon name="refresh" size={13} /></button>
       </div>
 
@@ -152,7 +152,7 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <IdeIcon name="folder" size={13} style={{ color: 'var(--cth-ink-500)' }} />
           <span style={{ fontWeight: 600, fontSize: 'var(--cth-text-md)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folderName(project)}</span>
-          {rootBranch ? <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{rootBranch}</span> : null}
+          {rootBranch ? <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{rootBranch}</span> : null}
         </div>
         {isRepo && rootChanged !== null ? <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginTop: 4 }}>{t('projectIde.uncommitted', { count: rootChanged })}</div> : null}
         {!atRoot ? <button type="button" data-project-back onClick={() => onOpenFiles({ agent: null, cwd: project })} style={{ ...btn, marginTop: 8 }}>{t('projectIde.backToProject')}</button> : null}
@@ -182,7 +182,7 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
               <span style={{ flex: 1 }} />
               <span data-chip="state" style={chip(c.working)}>{c.working ? t('projectIde.working') : t('projectIde.idle')}</span>
             </div>
-            {c.branch ? <div style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', marginTop: 3 }}>{c.branch}</div> : null}
+            {c.branch ? <div style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', marginTop: 3 }}>{c.branch}</div> : null}
             {isRepo === false ? <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginTop: 3 }}>{c.folderRel ? t('projectIde.worksIn', { folder: c.folderRel }) : t('projectIde.wholeFolder')}</div> : null}
             {w ? (
               <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginTop: 4, display: 'grid', gap: 1 }}>

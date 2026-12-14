@@ -41,13 +41,13 @@ export function SleepOverlay({ ptyId }: { ptyId: string }) {
       <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)', textTransform: 'uppercase', color: 'var(--cth-ink-900)' }}>
         {waking ? t('pro.agentSleep.waking', 'Waking up') : t('pro.status.sleeping', 'Sleeping')}
       </span>
-      <span style={{ fontSize: 12, lineHeight: '16px' }}>
+      <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px' }}>
         {waking
           ? t('pro.agentSleep.wakingDetail', 'Resuming this agent’s session. Your message stays queued until it is ready.')
           : t('pro.agentSleep.detail', 'This agent is resting to save resources. Send a message to wake it and continue the same conversation.')}
       </span>
       {failed && (
-        <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-status-blocked)' }}>
+        <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-status-blocked)' }}>
           {t('pro.agentSleep.wakeFailed', { name: agent.name, defaultValue: 'Could not wake {{name}}.' })}
         </span>
       )}

@@ -249,7 +249,7 @@ export function TasksKanban() {
         <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
           {t('kanban.count', { count: tasks.length })}
         </span>
-        <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-300)' }}>
+        <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
           {t('kanban.newWorkHint')}
         </span>
       </div>
@@ -271,11 +271,11 @@ export function TasksKanban() {
                 fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)'
               }}>
                 {t(col.labelKey)}
-                <span style={{ marginLeft: 'auto', fontSize: 11, fontFamily: 'var(--cth-font-ui)' }}>{cards.length}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-sm)', fontFamily: 'var(--cth-font-ui)' }}>{cards.length}</span>
               </div>
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {cards.length === 0 && (
-                  <div style={{ fontSize: 12, color: 'var(--cth-ink-300)', textAlign: 'center', padding: '8px 0' }}>—</div>
+                  <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-300)', textAlign: 'center', padding: '8px 0' }}>—</div>
                 )}
                 {cards.map((t) => {
                   const ticket = saTickets.find((st) => st.id === t.id || st.hiveTaskId === t.id);
@@ -337,7 +337,7 @@ function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
               column, so the 18px right padding keeps it clear of the ✕ and
               the '?' badge. */}
           <span style={{
-            fontFamily: 'var(--cth-font-mono)', fontSize: 10,
+            fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)',
             color: 'var(--cth-ink-500)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap'
           }}>
             <span>{task.id}</span>
@@ -353,12 +353,12 @@ function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
             )}
           </span>
           <span style={{
-            fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+            fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
             color: 'var(--cth-ink-900)',
             display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden'
           }}>{task.title}</span>
           {assigneeName && (
-            <span style={{ fontSize: 10, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-label)' }}>
+            <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-label)' }}>
               {assigneeName.toUpperCase()}
             </span>
           )}
@@ -366,7 +366,7 @@ function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
         {waitsOnHuman(task) && (
           <span title={t('kanban.needsYouTitle')} style={{
             alignSelf: 'center', marginRight: 18, flexShrink: 0,
-            fontFamily: 'var(--cth-font-label)', fontSize: 10, padding: '2px 5px 1px',
+            fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', padding: '2px 5px 1px',
             background: 'var(--cth-lilac)', color: 'var(--cth-ink-900)',
             boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
           }}>?</span>
@@ -381,7 +381,7 @@ function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
           position: 'absolute', top: 0, right: 0, width: 16, height: 16, padding: 0,
           display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
           border: 'none', cursor: 'pointer', background: 'transparent',
-          color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)', fontSize: 12
+          color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)'
         }}
         onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--cth-coral)'; }}
         onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--cth-ink-500)'; }}
@@ -433,7 +433,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
           <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
             {/* Title under a status-colored bar */}
             <div style={{ borderLeft: `4px solid ${col.accent}`, paddingLeft: 8 }}>
-              <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 15, lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
+              <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-lg)', lineHeight: '20px', color: 'var(--cth-ink-900)' }}>
                 {task.title}
               </div>
             </div>
@@ -444,7 +444,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                   it is the handle every dispatch and every message uses to name
                   this task, so it should be the first thing here too. */}
               <span style={{
-                fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)'
+                fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)'
               }}>{task.id}</span>
               <span style={{
                 fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', padding: '2px 6px 1px',
@@ -452,9 +452,9 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
               }}>{t(col.labelKey)}</span>
               {assigneeName
                 ? <PixelBadge status="working" label={assigneeName} />
-                : <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>{t('kanban.unassigned')}</span>}
+                : <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>{t('kanban.unassigned')}</span>}
               <PriorityDots level={Math.max(1, Math.min(5, task.priority))} />
-              <span style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-label)' }}>
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-label)' }}>
                 {isNaN(created.getTime()) ? '' : created.toLocaleString()}
               </span>
             </div>
@@ -463,7 +463,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
             <div style={{
               padding: 10, background: 'var(--cth-paper-100)',
               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '18px',
+              fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', lineHeight: '18px',
               color: 'var(--cth-ink-900)', whiteSpace: 'pre-wrap', wordBreak: 'break-word'
             }} dir={rtl ? 'auto' : undefined}>
               {task.description?.trim() || <span style={{ color: 'var(--cth-ink-300)' }}>{t('kanban.noDescription')}</span>}
@@ -483,7 +483,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                       display: 'flex', gap: 6, padding: '5px 7px',
                       background: 'var(--cth-lilac-light, #ece2f5)',
                       boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                      fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)'
+                      fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-900)'
                     }}>
                       <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', flexShrink: 0, marginTop: 2 }}>Q</span>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -495,7 +495,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                         display: 'flex', gap: 6, padding: '5px 7px',
                         background: 'var(--cth-mint-light, #d9eed9)',
                         boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                        fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)'
+                        fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-900)'
                       }}>
                         <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', flexShrink: 0, marginTop: 2 }}>A</span>
                         <div style={{ flex: 1, minWidth: 0 }}>
@@ -503,7 +503,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                         </div>
                       </div>
                     ) : (
-                      <div style={{ fontSize: 11, color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-label)' }}>
+                      <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-label)' }}>
                         {t('kanban.awaitingAnswer')}
                       </div>
                     )}
@@ -524,7 +524,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                     <div key={d.id} style={{
                       display: 'flex', alignItems: 'center', gap: 6, padding: '3px 6px',
                       background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                      fontSize: 12, color: 'var(--cth-ink-700)'
+                      fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)'
                     }}>
                       <span style={{ width: 8, height: 8, background: dc.accent, boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }} />
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</span>
@@ -550,7 +550,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                     <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
                       {t('superagent.ticketDetail.originThread')}
                     </span>
-                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}>
+                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}>
                       [{superagentDetail.thread.channel}] {superagentDetail.thread.externalRef}
                     </span>
                     {onRedispatch && (
@@ -569,7 +569,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                       {t('superagent.ticketDetail.recalledMemory')}
                     </div>
                     {superagentDetail.recalledMemories.map((m) => (
-                      <div key={m.id} style={{ fontSize: 11, color: 'var(--cth-ink-700)', padding: '3px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
+                      <div key={m.id} style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', padding: '3px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
                         <strong>[{m.scope}] {m.title || m.id}</strong>: {m.excerpt}
                       </div>
                     ))}
@@ -582,7 +582,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                       {t('superagent.ticketDetail.assignments')}
                     </div>
                     {superagentDetail.assignments.map((a) => (
-                      <div key={a.id} style={{ fontSize: 11, color: 'var(--cth-ink-900)', padding: '4px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div key={a.id} style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)', padding: '4px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)' }}>
                           {t('superagent.ticketDetail.attempt', { n: a.attempt })}
                         </span>
@@ -600,7 +600,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                       {t('superagent.ticketDetail.outbox')}
                     </div>
                     {superagentDetail.outbox.map((o) => (
-                      <div key={o.id} style={{ fontSize: 11, color: 'var(--cth-ink-700)', padding: '3px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
+                      <div key={o.id} style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', padding: '3px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
                         <strong>{t(`superagent.outbox.${o.status}`, o.status)}</strong> · {o.body}
                       </div>
                     ))}
@@ -617,7 +617,7 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
                 style={{
                   flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-ui)',
-                  fontSize: 12, color: 'var(--cth-ink-900)', cursor: 'pointer'
+                  fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', cursor: 'pointer'
                 }}
               >
                 {COLUMNS.map((c) => (<option key={c.key} value={c.key}>{t(c.labelKey).toLowerCase()}</option>))}
@@ -656,13 +656,13 @@ function PriorityDots({ level }: { level: number }) {
 const inputStyle: React.CSSProperties = {
   width: '100%', padding: '6px 8px', background: 'var(--cth-paper-100)', border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', fontFamily: 'var(--cth-font-ui)',
-  fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-900)', outline: 'none', boxSizing: 'border-box'
+  fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-900)', outline: 'none', boxSizing: 'border-box'
 };
 
 const selectStyle: React.CSSProperties = {
   padding: '3px 6px', background: 'var(--cth-paper-100)', border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', fontFamily: 'var(--cth-font-ui)',
-  fontSize: 12, color: 'var(--cth-ink-900)', cursor: 'pointer'
+  fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', cursor: 'pointer'
 };
 
 const labelStyle: React.CSSProperties = {

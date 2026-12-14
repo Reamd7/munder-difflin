@@ -98,14 +98,14 @@ export function CharacterPicker({ value, onPick, accent, scale = 2, avatars: ava
 
 const linkBtn: CSSProperties = {
   background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-  fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-700)', textDecoration: 'underline'
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', textDecoration: 'underline'
 };
 
 function Group({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{title}</span>
+        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{title}</span>
         {right && <span style={{ marginInlineStart: 'auto' }}>{right}</span>}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{children}</div>

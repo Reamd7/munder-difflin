@@ -184,11 +184,11 @@ const iconBtn: CSSProperties = {
 const smallBtn: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, padding: '0 9px', borderRadius: RADIUS,
   border: LINE, background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', font: 'inherit',
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap'
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap'
 };
 const ghostBtn: CSSProperties = { ...smallBtn, border: '1px solid transparent', background: 'transparent', color: 'var(--cth-ink-500)' };
 const kbd: CSSProperties = {
-  fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)',
+  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)',
   border: LINE, borderRadius: 4, padding: '0 4px', lineHeight: '15px', whiteSpace: 'nowrap'
 };
 
@@ -945,7 +945,7 @@ export function IdePanel() {
                 {target.agent ? t('idePanel.workspace', { name: target.agent.name }) : target.project ? basename(target.project) : t('idePanel.noAgent')}
                 {target.inferred ? <span style={{ fontWeight: 400, color: 'var(--cth-ink-500)' }}> ({t('idePanel.assumed')})</span> : null}
               </span>
-              <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--cth-font-mono)' }}>
+              <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--cth-font-mono)' }}>
                 {root ? basename(root) : t('idePanel.noWorkspace')}
               </span>
             </span>
@@ -979,7 +979,7 @@ export function IdePanel() {
                       <SpritePortrait character={w.agent.character} size={20} />
                       <span style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{w.agent.name}{here ? ` · ${t('idePanel.here')}` : ''}</span>
                       <span style={{
-                        flex: 1, minWidth: 0, fontSize: 11, fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-500)',
+                        flex: 1, minWidth: 0, fontSize: 'var(--cth-text-sm)', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-500)',
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'start'
                       }}>{w.cwd}</span>
                     </button>
@@ -1044,9 +1044,9 @@ export function IdePanel() {
           gap: 8, padding: 24, textAlign: 'center', color: 'var(--cth-ink-500)'
         }}>
           <IdeIcon name="folder" size={28} style={{ color: IDE_YELLOW }} />
-          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('idePanel.noWorkspace')}</div>
-          <div style={{ fontSize: 13, maxWidth: 460, lineHeight: 1.5 }}>{t('idePanel.emptyWhy')}</div>
-          <ol style={{ margin: 0, paddingInlineStart: 20, textAlign: 'start', fontSize: 13, lineHeight: 1.6, color: 'var(--cth-ink-700)' }}>
+          <div style={{ fontSize: 'var(--cth-text-lg)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('idePanel.noWorkspace')}</div>
+          <div style={{ fontSize: 'var(--cth-text-md)', maxWidth: 460, lineHeight: 1.5 }}>{t('idePanel.emptyWhy')}</div>
+          <ol style={{ margin: 0, paddingInlineStart: 20, textAlign: 'start', fontSize: 'var(--cth-text-md)', lineHeight: 1.6, color: 'var(--cth-ink-700)' }}>
             <li>{t('idePanel.emptyStep1')}</li>
             <li>{t('idePanel.emptyStep2')}</li>
             <li>{t('idePanel.emptyStep3')}</li>
@@ -1270,7 +1270,7 @@ export function IdePanel() {
                     right={(
                       <>
                         <span style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 5, height: 20, padding: '0 7px', borderRadius: 6, fontSize: 11, fontWeight: 500,
+                          display: 'inline-flex', alignItems: 'center', gap: 5, height: 20, padding: '0 7px', borderRadius: 6, fontSize: 'var(--cth-text-sm)', fontWeight: 500,
                           fontFamily: activeTab.mode === 'revdiff' ? 'var(--cth-font-mono)' : undefined,
                           background: activeTab.mode === 'revdiff' ? 'var(--cth-lilac-light)' : 'var(--cth-sky-light)', color: 'var(--cth-ink-900)'
                         }}>
@@ -1317,7 +1317,7 @@ export function IdePanel() {
             })() : (
               <div data-ide-status style={{
                 height: 24, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 14, padding: '0 6px 0 12px',
-                borderTop: LINE, background: 'var(--cth-cream-50)', fontSize: 11, color: 'var(--cth-ink-500)',
+                borderTop: LINE, background: 'var(--cth-cream-50)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
                 fontFamily: 'var(--cth-font-mono)', fontVariantNumeric: 'tabular-nums'
               }}>
                 {branch && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontFamily: 'var(--cth-font-ui)' }}><IdeIcon name="git" size={12} />{branch}</span>}
@@ -1385,7 +1385,7 @@ function Centered({ children, tone }: { children: React.ReactNode; tone?: 'error
   return (
     <div style={{
       flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: 16, textAlign: 'center', fontSize: 13,
+      padding: 16, textAlign: 'center', fontSize: 'var(--cth-text-md)',
       color: tone === 'error' ? 'var(--cth-coral)' : 'var(--cth-ink-500)'
     }}>{children}</div>
   );

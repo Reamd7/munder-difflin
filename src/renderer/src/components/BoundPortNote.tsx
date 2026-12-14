@@ -17,7 +17,7 @@ export function BoundPortNote({ bound }: { bound: BoundPort | null | undefined }
       {lines.map((l) => (
         <span
           key={l.key} data-bound-port={l.warn ? 'moved' : 'same'}
-          style={{ fontSize: 12, lineHeight: '16px', color: l.warn ? 'var(--cth-status-blocked)' : 'var(--cth-ink-500)' }}
+          style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: l.warn ? 'var(--cth-status-blocked)' : 'var(--cth-ink-500)' }}
         >
           {t(`settings.connections.${l.key}`, { port: l.port, from: l.from })}
         </span>

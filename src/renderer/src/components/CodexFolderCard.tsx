@@ -30,7 +30,7 @@ const box: CSSProperties = {
   maxWidth: 560, width: '100%', display: 'flex', flexDirection: 'column', gap: 10, padding: 16,
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background: 'var(--cth-cream-50)',
 };
-const code: CSSProperties = { fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-900)', overflowWrap: 'anywhere' };
+const code: CSSProperties = { fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)', overflowWrap: 'anywhere' };
 // The pixel tag, as the dialog's own boxes.
 const classicTag: CSSProperties = {
   fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 5px', fontWeight: 400,
@@ -86,7 +86,7 @@ function groupOf(file: string): string | null {
  *  once; "and N more files" a row of its own at the end, as more counts the three together. */
 function EntryRows({ entry }: { entry: CodexFolderEntry }) {
   const { t } = useTranslation();
-  const words: CSSProperties = { color: 'var(--cth-ink-500)', fontSize: 12 };
+  const words: CSSProperties = { color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-base)' };
   const li: CSSProperties = { display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' };
   if (!entry.files.length) return <li style={li}><span style={{ ...words, color: 'var(--cth-ink-700)' }}>{t('codexLayer.unreadable')}</span></li>;
   const single = entry.files.filter((f) => !groupOf(f));
@@ -166,7 +166,7 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
           <span style={classicTag}>
             {t('codexLayer.tag')}
           </span>
-          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('codexLayer.title', { agent: agentName })}</span>
+          <span style={{ fontSize: 'var(--cth-text-lg)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('codexLayer.title', { agent: agentName })}</span>
         </div>
         <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{t('codexLayer.body', { agent: agentName })}</span>
         {/* In a dialog only the file list scrolls when it is long; the words and buttons always show. */}
@@ -182,7 +182,7 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
           ))}
         </div>
         <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{t('codexLayer.trust')}</span>
-        {refused && <span style={{ fontSize: 12 }}>{refused}</span>}
+        {refused && <span style={{ fontSize: 'var(--cth-text-base)' }}>{refused}</span>}
         <div ref={buttonsRef} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void allow()} dataAttrs={{ 'data-codex-allow': 'true' }}>{t(state.folders.length > 1 ? 'codexLayer.allowAll' : 'codexLayer.allow')}</PixelButton>
           <PixelButton variant="ghost" size="sm" disabled={busy} onClick={() => { setClosed(true); onNotNow?.(); }}>{t('codexLayer.notNow')}</PixelButton>

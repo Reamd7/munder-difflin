@@ -27,7 +27,7 @@ import { showToast } from './toast';
 import { settingsKit } from './settings/classicChrome';
 
 const inputStyle = settingsKit.input;
-const monoInputStyle: CSSProperties = { ...settingsKit.input, fontFamily: 'var(--cth-font-mono)', fontSize: 12 };
+const monoInputStyle: CSSProperties = { ...settingsKit.input, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)' };
 
 const scrim: CSSProperties = {
   position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
@@ -50,7 +50,7 @@ const linkText: CSSProperties = {
   display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', minWidth: 0
 };
 /** One line, clipped: the CLI's own words under the buttons. */
-const lineText: CSSProperties = { fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 };
+const lineText: CSSProperties = { fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 };
 
 export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginPrompt }) {
   const { t } = useTranslation();
@@ -94,7 +94,7 @@ export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginP
   return (
     <div style={scrim} data-cli-login={prompt.kind} data-cli-login-recipe={prompt.recipe} role="dialog" aria-label={title}>
       <div style={box}>
-        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{title}</span>
+        <span style={{ fontSize: 'var(--cth-text-lg)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>{title}</span>
         <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{what}</span>
         {prompt.code && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -133,7 +133,7 @@ export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginP
             <PixelButton variant="primary" size="sm" disabled={busy || !text.trim()} onClick={() => { void saveKey(); }}>{t('terminal.cliLogin.saveKey')}</PixelButton>
           </div>
         )}
-        {note && <span style={{ fontSize: 12 }}>{note}</span>}
+        {note && <span style={{ fontSize: 'var(--cth-text-base)' }}>{note}</span>}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <PixelButton variant="ghost" size="sm" onClick={dismiss} dataAttrs={{ 'data-cli-login-dismiss': 'true' }}>{t('terminal.cliLogin.useTerminal')}</PixelButton>
         </div>

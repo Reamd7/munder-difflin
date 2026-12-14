@@ -26,7 +26,7 @@ const PROVIDER_LABEL: Record<LocalSkill['provider'], string> = {
 function Chip({ text, tone = 'quiet' }: { text: string; tone?: 'quiet' | 'accent' }) {
   return (
     <span style={{
-      fontSize: 10, fontFamily: 'var(--cth-font-label)', letterSpacing: 0.4,
+      fontSize: 'var(--cth-text-xs)', fontFamily: 'var(--cth-font-label)', letterSpacing: 0.4,
       padding: '2px 6px', flexShrink: 0, textTransform: 'uppercase',
       color: 'var(--cth-ink-900)',
       background: tone === 'accent' ? 'var(--cth-mint-light)' : 'var(--cth-cream-200)',
@@ -145,7 +145,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
 
   const actionBtn = (kind: 'primary' | 'quiet' | 'danger'): React.CSSProperties => ({
     padding: '3px 9px 2px', border: 'none', cursor: 'pointer', flexShrink: 0,
-    fontFamily: 'var(--cth-font-ui)', fontSize: 11,
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)',
     color: 'var(--cth-ink-900)',
     background:
       kind === 'primary' ? 'var(--cth-mint-light)'
@@ -158,7 +158,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
 
   const tabBtn = (m: Mode, label: string): React.CSSProperties => ({
     padding: '4px 10px 3px', border: 'none', cursor: 'pointer',
-    fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
     background: mode === m ? 'var(--cth-lemon-light)' : 'var(--cth-cream-200)',
     boxShadow: `inset 0 0 0 1px ${mode === m ? 'var(--cth-lemon)' : 'var(--cth-ink-300)'}`,
     color: 'var(--cth-ink-900)'
@@ -185,7 +185,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
             flex: 1, minWidth: 140, padding: '4px 8px',
             background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
             border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-            fontFamily: 'var(--cth-font-ui)', fontSize: 12
+            fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)'
           }}
         />
         {mode === 'browse' && (
@@ -197,7 +197,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
               padding: '4px 6px', maxWidth: 210,
               background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
               border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              fontFamily: 'var(--cth-font-ui)', fontSize: 12
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)'
             }}
           >
             <option value="all">{t('skillsTab.allCategories')}</option>
@@ -212,7 +212,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
               padding: '4px 6px', maxWidth: 190,
               background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
               border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              fontFamily: 'var(--cth-font-ui)', fontSize: 12
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)'
             }}
           >
             <option value="all">{t('skillsTab.allPublishers')}</option>
@@ -242,14 +242,14 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
               {shownLocal.map((s) => (
                 <div key={s.id + s.path} style={rowStyle}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 11, flex: 1, minWidth: 0 }}>
+                    <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-sm)', flex: 1, minWidth: 0 }}>
                       {s.name.toUpperCase()}
                     </span>
                     <Chip text={PROVIDER_LABEL[s.provider]} />
                     <Chip text={s.scope} tone={s.scope === 'project' ? 'accent' : 'quiet'} />
                   </div>
                   {s.description && (
-                    <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
+                    <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
                       {s.description.length > 220 ? `${s.description.slice(0, 220)}…` : s.description}
                     </div>
                   )}
@@ -265,7 +265,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                       // Bundled skills ship inside the app and are re-copied into
                       // every agent on spawn, so "removing" one would silently come
                       // back. Say that instead of offering a button that lies.
-                      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                      <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
                         {t('skillsTab.shipsWithApp')}
                       </span>
                     ) : confirming === s.path ? (
@@ -283,7 +283,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                       >{action[s.path]?.busy ? t('skillsTab.removing') : t('skillsTab.uninstall')}</button>
                     )}
                     {action[s.path]?.error && (
-                      <span style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{action[s.path]?.error}</span>
+                      <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)' }}>{action[s.path]?.error}</span>
                     )}
                   </div>
                 </div>
@@ -295,13 +295,13 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
           <>
             {catalogMeta?.error && (
               <div style={{
-                marginBottom: 8, padding: 8, fontSize: 12, color: 'var(--cth-ink-900)',
+                marginBottom: 8, padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)',
                 background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)'
               }}>
                 {t('skillsTab.cachedCopy', { error: catalogMeta.error })}
               </div>
             )}
-            <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', marginBottom: 8 }}>
+            <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', marginBottom: 8 }}>
               {totalMatching > shownCatalog.length
                 ? t('skillsTab.matchingFirst', { count: totalMatching, shown: shownCatalog.length })
                 : t('skillsTab.matching', { count: totalMatching })}
@@ -311,13 +311,13 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
               {shownCatalog.map((s) => (
                 <div key={s.url + s.name} style={rowStyle}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 11, flex: 1, minWidth: 0 }}>
+                    <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-sm)', flex: 1, minWidth: 0 }}>
                       {s.name.toUpperCase()}
                     </span>
                     <Chip text={s.category} />
                     <Chip text={s.owner} />
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
+                  <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
                     {s.description}
                   </div>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -333,7 +333,7 @@ export function SkillsTab({ agentCwd }: { agentCwd?: string }) {
                       style={actionBtn('quiet')}
                     >{t('skillsTab.learnMore')}</button>
                     {action[s.url]?.error && (
-                      <span style={{ fontSize: 11, color: 'var(--cth-coral)', flex: 1, minWidth: 0 }}>
+                      <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-coral)', flex: 1, minWidth: 0 }}>
                         {action[s.url]?.error}
                       </span>
                     )}
@@ -355,5 +355,5 @@ const rowStyle: React.CSSProperties = {
 };
 
 function Muted({ children }: { children: React.ReactNode }) {
-  return <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', padding: 6 }}>{children}</div>;
+  return <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', padding: 6 }}>{children}</div>;
 }

@@ -30,12 +30,12 @@ export function ToolVersionNotice({ tool }: { tool: ToolStatus }) {
         boxShadow: 'inset 0 0 0 1px var(--cth-status-waiting)'
       }}
     >
-      <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--cth-ink-900)' }}>
+      <div style={{ fontSize: 'var(--cth-text-base)', lineHeight: 1.5, color: 'var(--cth-ink-900)' }}>
         {t('setupPanel.versionNotice', { installed: notice.installed, pinned: notice.pinned })}
       </div>
       <div style={{ display: 'flex', gap: 6, alignItems: 'stretch' }}>
         <code style={{
-          flex: 1, minWidth: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 11,
+          flex: 1, minWidth: 0, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)',
           padding: '4px 6px', background: 'var(--cth-cream-100)',
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
           color: 'var(--cth-ink-900)', overflowX: 'auto', whiteSpace: 'pre'
@@ -44,7 +44,7 @@ export function ToolVersionNotice({ tool }: { tool: ToolStatus }) {
           type="button"
           onClick={copy}
           style={{
-            flexShrink: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 11, padding: '0 8px',
+            flexShrink: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', padding: '0 8px',
             background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
             border: 'none', cursor: 'pointer', color: 'var(--cth-ink-900)', position: 'relative', isolation: 'isolate'
           }}

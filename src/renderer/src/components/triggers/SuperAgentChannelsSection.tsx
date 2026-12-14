@@ -102,13 +102,13 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-ui)', fontSize: 12 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)' }}>
       {/* Universal CLI Network Proxy (agy / claude / codex) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 6, borderBottom: '1px solid var(--cth-ink-200)' }}>
         <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
           CLI PROXY (AGY / CLAUDE / CODEX)
         </div>
-        <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
+        <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
           Active: {activeProxyInfo?.proxyUrl ? `${activeProxyInfo.proxyUrl} (${activeProxyInfo.source})` : `none (${activeProxyInfo?.source ?? 'auto'})`} · NO_PROXY: 127.0.0.1,localhost,::1
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -117,7 +117,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
             value={httpProxy}
             onChange={(e) => setHttpProxy(e.target.value)}
             placeholder="Auto (env / Windows proxy) or e.g. http://127.0.0.1:7890 (or 'direct')"
-            style={{ flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}
+            style={{ flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}
           />
           <PixelButton size="sm" variant="secondary" disabled={saving} onClick={() => void saveFeishuAndA2a()}>
             {t('common.save')}
@@ -137,14 +137,14 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
             style={{
               flex: 1, minWidth: 150, padding: '3px 6px', background: 'var(--cth-paper-100)',
               border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
             }}
           >
             <option value="auto">{t('superagent.verifyConfig.modeAuto')}</option>
             <option value="custom">{t('superagent.verifyConfig.modeCustom')}</option>
             <option value="off">{t('superagent.verifyConfig.modeOff')}</option>
           </select>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--cth-ink-700)' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)' }}>
             <span>{t('superagent.verifyConfig.maxBounces')}</span>
             <input
               type="number"
@@ -155,7 +155,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
               style={{
                 width: 44, padding: '3px 5px', background: 'var(--cth-paper-100)',
                 border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)'
+                fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
               }}
             />
           </label>
@@ -173,7 +173,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
               width: '100%', boxSizing: 'border-box', padding: '4px 6px',
               background: 'var(--cth-paper-100)', border: 'none',
               boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-              fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)',
+              fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)',
               resize: 'vertical'
             }}
           />
@@ -189,7 +189,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
           const policy = cfg.routingPolicies?.[ch] ?? { mode: 'router' as RoutingPolicyMode };
           return (
             <div key={ch} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ width: 68, fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}>
+              <span style={{ width: 68, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}>
                 {ch.toUpperCase()}
               </span>
               <select
@@ -198,7 +198,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
                 style={{
                   flex: 1, minWidth: 140, padding: '3px 6px', background: 'var(--cth-paper-100)',
                   border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                  fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
                 }}
               >
                 <option value="router">{t('superagent.routing.router')}</option>
@@ -214,7 +214,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
                   style={{
                     width: 100, padding: '3px 6px', background: 'var(--cth-paper-100)',
                     border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                    fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)'
+                    fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
                   }}
                 />
               )}
@@ -234,14 +234,14 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
             value={appId}
             onChange={(e) => setAppId(e.target.value)}
             placeholder="App ID (cli_...)"
-            style={{ flex: 1, minWidth: 120, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}
+            style={{ flex: 1, minWidth: 120, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}
           />
           <input
             type="password"
             value={appSecret}
             onChange={(e) => setAppSecret(e.target.value)}
             placeholder={feishuHasSecret ? '•••••••• (saved)' : 'App Secret'}
-            style={{ flex: 1, minWidth: 120, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}
+            style={{ flex: 1, minWidth: 120, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}
           />
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -250,23 +250,23 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
             value={botOpenId}
             onChange={(e) => setBotOpenId(e.target.value)}
             placeholder="Bot Open ID (ou_...)"
-            style={{ flex: 1, minWidth: 120, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}
+            style={{ flex: 1, minWidth: 120, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}
           />
           <input
             type="text"
             value={apiBase}
             onChange={(e) => setApiBase(e.target.value)}
             placeholder="API Base (default open.feishu.cn)"
-            style={{ flex: 1, minWidth: 140, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}
+            style={{ flex: 1, minWidth: 140, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}
           />
         </div>
 
         {/* A2A + CLI + iMessage status */}
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 11, color: 'var(--cth-ink-900)' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)' }}>
           <input type="checkbox" checked={a2aEnabled} onChange={(e) => setA2aEnabled(e.target.checked)} />
           <span>{t('superagent.routing.a2a')} ({endpoint ? `${endpoint}/.well-known/agent.json` : 'local loopback'})</span>
         </label>
-        <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
+        <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
           {t('superagent.routing.cli')}: {endpoint ?? 'starting…'} · {t('superagent.routing.imessage')}
         </div>
 
@@ -277,7 +277,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
           <PixelButton size="sm" variant="secondary" onClick={() => void testFeishu()}>
             Test Feishu
           </PixelButton>
-          {testMsg && <span style={{ fontSize: 11, color: 'var(--cth-ink-700)' }}>{testMsg}</span>}
+          {testMsg && <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)' }}>{testMsg}</span>}
         </div>
       </div>
     </div>

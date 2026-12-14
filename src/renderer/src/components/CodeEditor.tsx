@@ -191,7 +191,7 @@ export function CodeEditor({
           No file open
         </div>
         <div style={{
-          fontFamily: 'var(--cth-font-ui)', fontSize: 13,
+          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)',
           color: 'var(--cth-ink-500)'
         }}>
           Pick a file from the tree to view it here.
@@ -212,7 +212,7 @@ export function CodeEditor({
         padding: '4px 8px',
         background: 'var(--cth-cream-200)',
         borderBottom: '1px solid var(--cth-ink-700)',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
         color: 'var(--cth-ink-700)'
       }}>
         <Icon name="code" />
@@ -274,7 +274,7 @@ export function CodeEditor({
 
 const editorBtn: React.CSSProperties = {
   padding: '0 6px', height: 22,
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
   color: 'var(--cth-ink-900)',
   background: 'var(--cth-cream-100)',
   border: 'none',

@@ -47,7 +47,7 @@ export function RecentText({ accent, text, seed }: RecentTextProps) {
       </div>
       <div style={{
         fontFamily: 'var(--cth-font-ui)',
-        fontSize: 13,
+        fontSize: 'var(--cth-text-md)',
         lineHeight: '18px',
         color: 'var(--cth-ink-900)',
         minHeight: 36

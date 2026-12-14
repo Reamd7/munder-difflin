@@ -93,7 +93,7 @@ export function GitTab({ cwd }: GitTabProps) {
         flex: 1, minWidth: 0,
         height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: 16, textAlign: 'center', color: 'var(--cth-ink-500)',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 14
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)'
       }}>
         {t('gitTab.notARepo')}<br />{t('gitTab.notARepoHint')}
       </div>
@@ -115,7 +115,7 @@ export function GitTab({ cwd }: GitTabProps) {
         borderBottom: '1px solid var(--cth-ink-700)'
       }}>
         <span style={{
-          fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px',
+          fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
           padding: '2px 6px',
           background: 'var(--cth-sky-light)',
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -124,7 +124,7 @@ export function GitTab({ cwd }: GitTabProps) {
           {detached ? t('gitTab.detachedHead') : (branch ?? '—')}
         </span>
         {upstream && (
-          <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
+          <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>
             ↑ {ahead} ↓ {behind} · {upstream}
           </span>
         )}
@@ -140,7 +140,7 @@ export function GitTab({ cwd }: GitTabProps) {
           padding: '4px 10px',
           background: 'var(--cth-coral-light)',
           color: 'var(--cth-ink-900)',
-          fontSize: 12,
+          fontSize: 'var(--cth-text-base)',
           borderBottom: '1px solid var(--cth-coral)'
         }}>{error}</div>
       )}
@@ -156,7 +156,7 @@ export function GitTab({ cwd }: GitTabProps) {
               <StatusGroup label={t('gitTab.untracked')} entries={status.untracked.map(p => ({ path: p, code: '?' }))} />
               {status.staged.length === 0 && status.unstaged.length === 0 && status.untracked.length === 0 && (
                 <div style={{
-                  padding: '4px 12px', color: 'var(--cth-ink-500)', fontSize: 13
+                  padding: '4px 12px', color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-md)'
                 }}>{t('gitTab.clean')}</div>
               )}
             </>
@@ -169,7 +169,7 @@ export function GitTab({ cwd }: GitTabProps) {
             <div style={{ padding: '0 8px 8px', display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {branches.local.map(b => (
                 <span key={`l-${b}`} style={{
-                  padding: '0 6px', fontSize: 12,
+                  padding: '0 6px', fontSize: 'var(--cth-text-base)',
                   background: b === branch ? 'var(--cth-lemon)' : 'var(--cth-cream-100)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
                   color: 'var(--cth-ink-900)'
@@ -177,7 +177,7 @@ export function GitTab({ cwd }: GitTabProps) {
               ))}
               {branches.remote.map(b => (
                 <span key={`r-${b}`} style={{
-                  padding: '0 6px', fontSize: 12,
+                  padding: '0 6px', fontSize: 'var(--cth-text-base)',
                   background: 'var(--cth-cream-100)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
                   color: 'var(--cth-ink-500)',
@@ -194,7 +194,7 @@ export function GitTab({ cwd }: GitTabProps) {
         {/* Graph */}
         <Section title={t('gitTab.sectionLog')}>
           {log.length > 0 ? <CommitGraph commits={log} currentBranch={branch} /> : (
-            <div style={{ padding: 12, color: 'var(--cth-ink-500)', fontSize: 12 }}>{t('gitTab.noCommits')}</div>
+            <div style={{ padding: 12, color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-base)' }}>{t('gitTab.noCommits')}</div>
           )}
         </Section>
       </div>
@@ -227,14 +227,14 @@ function StatusGroup({ label, entries }: {
   return (
     <div style={{ padding: '4px 0' }}>
       <div style={{
-        padding: '0 12px', fontSize: 11, color: 'var(--cth-ink-500)',
+        padding: '0 12px', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
         textTransform: 'uppercase', letterSpacing: 0
       }}>{label}</div>
       {entries.map(e => (
         <div key={`${label}-${e.path}-${e.code}`} style={{
           display: 'flex', alignItems: 'center', gap: 6,
           padding: '2px 12px',
-          fontSize: 12, color: 'var(--cth-ink-900)'
+          fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
         }}>
           <span style={{
             display: 'inline-block', width: 14, textAlign: 'center',
@@ -244,9 +244,9 @@ function StatusGroup({ label, entries }: {
           }}>{e.code === ' ' ? '·' : e.code}</span>
           <span style={{
             flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            fontFamily: 'var(--cth-font-mono)', fontSize: 13
+            fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)'
           }} title={e.path}>{e.path}</span>
-          <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>
+          <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
             {statusLabelKey(e.code) ? t(statusLabelKey(e.code)) : ''}
           </span>
           <button

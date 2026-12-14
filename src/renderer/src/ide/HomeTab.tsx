@@ -67,7 +67,7 @@ export function HomeTab({ root, indexNonce, title, subtitle, recent, changed, fo
   return (
     <div style={{ height: '100%', overflowY: 'auto', display: 'flex', justifyContent: 'center', padding: '52px 24px 24px', fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)' }}>
       <div style={{ width: 'min(680px, 100%)' }}>
-        <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</h1>
+        <h1 style={{ margin: 0, fontSize: 'var(--cth-text-title)', fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</h1>
         <div style={{ color: 'var(--cth-ink-500)', margin: '4px 0 18px', fontSize: 'var(--cth-text-md)' }}>{subtitle}</div>
 
         <label style={{
@@ -87,7 +87,7 @@ export function HomeTab({ root, indexNonce, title, subtitle, recent, changed, fo
             placeholder={t('ide.quick.placeholder')}
             aria-label={t('ide.quick.placeholder')}
             spellCheck={false}
-            style={{ flex: 1, minWidth: 0, border: 'none', background: 'none', outline: 'none', font: 'inherit', fontSize: 14, color: 'var(--cth-ink-900)' }}
+            style={{ flex: 1, minWidth: 0, border: 'none', background: 'none', outline: 'none', font: 'inherit', fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}
           />
           <Kbd>{mod}P</Kbd>
         </label>
@@ -158,7 +158,7 @@ function Door({ icon, label, hint, keys, onClick }: { icon: IdeIconName; label: 
       </span>
       <span style={{ minWidth: 0, flex: 1 }}>
         <span style={{ display: 'block', fontWeight: 500, fontSize: 'var(--cth-text-md)' }}>{label}</span>
-        <span style={{ display: 'block', color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hint}</span>
+        <span style={{ display: 'block', color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hint}</span>
       </span>
       <Kbd>{keys}</Kbd>
     </button>
@@ -193,9 +193,9 @@ function ListRow({ onClick, title, children }: { onClick: () => void; title: str
 
 function Dir({ rel }: { rel: string }) {
   const i = rel.lastIndexOf('/');
-  return <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{i === -1 ? '' : rel.slice(0, i)}</span>;
+  return <span style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{i === -1 ? '' : rel.slice(0, i)}</span>;
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <div style={{ color: 'var(--cth-ink-500)', fontSize: 12, padding: '6px 8px' }}>{children}</div>;
+  return <div style={{ color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-base)', padding: '6px 8px' }}>{children}</div>;
 }

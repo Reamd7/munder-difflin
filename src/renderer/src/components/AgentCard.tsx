@@ -234,7 +234,7 @@ export function AgentCard({
               title={exit ? liveText : `${project}${action ? `: ${actionWords(action, t)}` : ''}`}
               style={{
                 display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14,
-                fontSize: 11, lineHeight: '14px',
+                fontSize: 'var(--cth-text-sm)', lineHeight: '14px',
                 color: exit ? 'var(--cth-coral)' : 'var(--cth-ink-500)'
               }}
             >
@@ -242,11 +242,11 @@ export function AgentCard({
                 <span
                   data-ticket={ticketId} title={ticketTip}
                   onClick={(e) => { if (onTaskNoteClick) { e.stopPropagation(); onTaskNoteClick(); } }}
-                  style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono, ui-monospace, Menlo, monospace)', fontSize: 10, color: 'var(--cth-ink-500)', cursor: onTaskNoteClick ? 'pointer' : undefined }}
+                  style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono, ui-monospace, Menlo, monospace)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', cursor: onTaskNoteClick ? 'pointer' : undefined }}
                 >{ticketId}</span>
               )}
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{liveText}</span>
-              {!exit && <Ago ts={lastTs} style={{ fontSize: 10 }} />}
+              {!exit && <Ago ts={lastTs} style={{ fontSize: 'var(--cth-text-xs)' }} />}
             </div>
             {/* God: voice on its own compact row, above the gauge as before. */}
             {isGod && (

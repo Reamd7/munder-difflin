@@ -36,15 +36,15 @@ const secretStore: SecretStore = {
   remove: (name) => window.cth.customSecretRemove(name)
 };
 
-const NOTE = { fontSize: 12, color: 'var(--cth-ink-500)' } as const;
-const LEAD = { margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)', maxWidth: 600 } as const;
+const NOTE = { fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' } as const;
+const LEAD = { margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-700)', maxWidth: 600 } as const;
 
 
 /** A running agent reads a key through the broker (resources/md-secret.cjs),
  *  so Save is enough, no restart. */
 function LiveLine() {
   const { t } = useTranslation();
-  return <p data-keys-live style={{ margin: 0, fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.keys.live')}</p>;
+  return <p data-keys-live style={{ margin: 0, fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{t('settings.keys.live')}</p>;
 }
 
 
@@ -151,7 +151,7 @@ export function CustomSecretSetup({ name, connections, onSettled }: { name: stri
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-custom-secrets data-secret-row={name}>
       <LiveLine />
       <p style={LEAD}>{t('settings.keys.custom.info')}</p>
-      {conn && <span style={{ fontSize: 12, color: 'var(--cth-status-waiting)' }} data-secret-conn={name}>{t('settings.keys.custom.notConnection', { id: connLabel })}</span>}
+      {conn && <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-waiting)' }} data-secret-conn={name}>{t('settings.keys.custom.notConnection', { id: connLabel })}</span>}
       <FieldRow
         label={t('integrations.screen.key.replace')}
         note={note && <span style={NOTE} data-secret-note={name}>{note}</span>}
@@ -206,7 +206,7 @@ export function AddSecretSetup({ taken, onAdded }: { taken: readonly string[]; o
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, maxWidth: 620 }}>
         <FieldRow
           label={t('settings.keys.custom.name')}
-          note={problemText && <span role="alert" style={{ fontSize: 12, color: 'var(--cth-status-blocked)' }} data-secret-problem={problem}>{problemText}</span>}
+          note={problemText && <span role="alert" style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }} data-secret-problem={problem}>{problemText}</span>}
         >
           <input
             type="text"

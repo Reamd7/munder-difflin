@@ -42,7 +42,7 @@ export function IntegrationActivity({ activityKey }: { activityKey: string | nul
   if (items.length === 0) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0' }} data-activity="empty">
-        <b style={{ fontSize: 13, color: 'var(--cth-ink-900)' }}>{t('integrations.screen.activity.empty')}</b>
+        <b style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}>{t('integrations.screen.activity.empty')}</b>
         <p style={QUIET}>{activityKey ? t('integrations.screen.activity.emptyLine') : t('integrations.screen.activity.unsaved')}</p>
       </div>
     );
@@ -59,12 +59,12 @@ export function IntegrationActivity({ activityKey }: { activityKey: string | nul
             boxShadow: `inset 0 0 0 1px ${it.kind === 'error' ? 'var(--cth-status-blocked)' : 'var(--cth-ink-300)'}`,
             background: it.kind === 'error' ? 'var(--cth-cream-100)' : 'var(--cth-cream-200)'
           }}><Icon name={ICON[it.kind] ?? 'check'} size={1} /></span>
-          <span style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)' }}>{sentence(it)}</span>
-          <time dateTime={Number.isFinite(it.at) ? new Date(it.at).toISOString() : undefined} style={{ flex: 'none', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{fmtWhen(it.at, i18n.language)}</time>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-700)' }}>{sentence(it)}</span>
+          <time dateTime={Number.isFinite(it.at) ? new Date(it.at).toISOString() : undefined} style={{ flex: 'none', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{fmtWhen(it.at, i18n.language)}</time>
         </li>
       ))}
     </ul>
   );
 }
 
-const QUIET = { margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-500)' } as const;
+const QUIET = { margin: 0, fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-500)' } as const;

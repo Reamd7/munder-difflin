@@ -62,7 +62,7 @@ export function Breadcrumb({ root, rel, onPickFolder }: {
       aria-label={t('ide.status.pathLabel')}
       style={{
         display: 'flex', alignItems: 'center', gap: 2, minWidth: 0, flex: 1,
-        overflow: 'hidden', whiteSpace: 'nowrap', fontFamily: 'var(--cth-font-ui)', fontSize: 12
+        overflow: 'hidden', whiteSpace: 'nowrap', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)'
       }}
     >
       {crumbs.map((c, i) => {
@@ -152,7 +152,7 @@ export function SaveChip({ dirty, saveState, error, onSave }: {
         }}
       >
         {t('ide.status.save')}
-        <kbd style={{ font: 'inherit', fontFamily: 'var(--cth-font-mono)', fontSize: 10, opacity: 0.75 }}>{IS_MAC ? '⌘S' : 'Ctrl+S'}</kbd>
+        <kbd style={{ font: 'inherit', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', opacity: 0.75 }}>{IS_MAC ? '⌘S' : 'Ctrl+S'}</kbd>
       </button>
     );
   }
@@ -191,7 +191,7 @@ export function EditorStatusBar({ content, caret, languageId, dirty, saveState, 
   const eol = detectLineEnding(content);
   const bytes = utf8Bytes(content);
   const cell: React.CSSProperties = {
-    fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)',
+    fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
     whiteSpace: 'nowrap', flexShrink: 0, fontVariantNumeric: 'tabular-nums'
   };
   const word: React.CSSProperties = { ...cell, fontFamily: 'var(--cth-font-ui)' };
@@ -286,7 +286,7 @@ export function ShortcutSheet({ onClose }: { onClose: () => void }) {
         }}
       >
         <div style={{
-          fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 600,
+          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 600,
           color: 'var(--cth-ink-900)', marginBottom: 6
         }}>{t('ide.keys.title')}</div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '3px 10px', alignItems: 'baseline' }}>
@@ -302,7 +302,7 @@ export function ShortcutSheet({ onClose }: { onClose: () => void }) {
 function ShortcutRow({ keys, label }: { keys: string; label: string }) {
   return (
     <>
-      <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>{label}</span>
+      <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>{label}</span>
       <span style={{
         fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
         background: 'var(--cth-cream-200)', border: '1px solid var(--cth-ink-300)',
@@ -320,7 +320,7 @@ export function ShortcutHint() {
   return (
     <div style={{
       marginTop: 10, display: 'grid', gap: 2, justifyItems: 'center',
-      fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-300)'
+      fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)'
     }}>
       {shortcutRows((k) => t(k)).slice(0, 5).map(([keys, label]) => (
         <div key={label} style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>

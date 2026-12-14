@@ -71,7 +71,7 @@ export function DegradedToast(): JSX.Element | null {
                 background: 'transparent',
                 cursor: 'pointer',
                 fontFamily: 'var(--cth-font-label)',
-                fontSize: 10,
+                fontSize: 'var(--cth-text-xs)',
                 lineHeight: '10px',
                 color: 'var(--cth-ink-700)',
                 padding: 0
@@ -80,7 +80,7 @@ export function DegradedToast(): JSX.Element | null {
               ✕
             </button>
           </div>
-          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 14, lineHeight: '19px', color: 'var(--cth-ink-900)' }}>
+          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)', lineHeight: '19px', color: 'var(--cth-ink-900)' }}>
             {n.message}
           </div>
         </div>

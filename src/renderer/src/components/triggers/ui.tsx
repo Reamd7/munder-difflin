@@ -21,7 +21,7 @@ export const inputStyle: CSSProperties = {
   width: '100%', boxSizing: 'border-box', padding: '6px 8px',
   background: 'var(--cth-paper-100)', border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '17px',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '17px',
   color: 'var(--cth-ink-900)', outline: 'none'
 };
 
@@ -38,20 +38,20 @@ export const textareaStyle: CSSProperties = {
 export const selectStyle: CSSProperties = {
   padding: '3px 6px', background: 'var(--cth-paper-100)', border: 'none',
   boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-  fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+  fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)',
   cursor: 'pointer', minWidth: 0, maxWidth: '100%'
 };
 
 /* ───────────────────────────── text helpers ──────────────────────────────── */
 
 export function Muted({ children }: { children: ReactNode }) {
-  return <div style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{children}</div>;
+  return <div style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)' }}>{children}</div>;
 }
 
 /** One line of explanation under a control. Smaller than Muted, never a tooltip —
  *  a sidebar hides tooltips behind the window edge half the time. */
 export function Hint({ children }: { children: ReactNode }) {
-  return <div style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-500)', marginTop: 3 }}>{children}</div>;
+  return <div style={{ fontSize: 'var(--cth-text-sm)', lineHeight: '15px', color: 'var(--cth-ink-500)', marginTop: 3 }}>{children}</div>;
 }
 
 export function Chip({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'on' | 'off' }) {
@@ -71,7 +71,7 @@ export function Callout({ children, tone = 'warn' }: { children: ReactNode; tone
   return (
     <div style={{
       marginTop: 6, padding: '6px 8px',
-      fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-900)',
+      fontSize: 'var(--cth-text-sm)', lineHeight: '15px', color: 'var(--cth-ink-900)',
       background: warn ? 'var(--cth-coral-light)' : 'var(--cth-cream-200)',
       boxShadow: `inset 0 0 0 1px ${warn ? 'var(--cth-coral)' : 'var(--cth-ink-100)'}`
     }}>{children}</div>
@@ -91,7 +91,7 @@ export function Toggle({ on, onClick, onLabel, offLabel }: {
         padding: '2px 8px 1px', border: 'none', cursor: 'pointer', flexShrink: 0,
         background: on ? 'var(--cth-lemon)' : 'var(--cth-cream-200)',
         boxShadow: `inset 0 0 0 1px ${on ? 'var(--cth-ink-900)' : 'var(--cth-ink-700)'}`,
-        fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-900)'
       }}
     >{on ? (onLabel ?? t('common.on')) : (offLabel ?? t('common.off'))}</button>
   );
@@ -109,7 +109,7 @@ export function MiniButton({ children, onClick, tone = 'plain', disabled }: {
         cursor: disabled ? 'default' : 'pointer',
         background: tone === 'good' ? 'var(--cth-mint)' : 'var(--cth-cream-200)',
         boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
-        fontFamily: 'var(--cth-font-ui)', fontSize: 11,
+        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)',
         color: disabled ? 'var(--cth-ink-300)' : tone === 'danger' ? 'var(--cth-coral)' : 'var(--cth-ink-900)'
       }}
     >{children}</button>
@@ -176,7 +176,7 @@ export function TriggerCard({ title, blurb, summary, defaultOpen = false, childr
           background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
         }}
       >
-        <span style={{ flexShrink: 0, width: 8, fontSize: 11, lineHeight: '13px', color: 'var(--cth-ink-500)' }}>
+        <span style={{ flexShrink: 0, width: 8, fontSize: 'var(--cth-text-sm)', lineHeight: '13px', color: 'var(--cth-ink-500)' }}>
           {open ? '▾' : '▸'}
         </span>
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -184,7 +184,7 @@ export function TriggerCard({ title, blurb, summary, defaultOpen = false, childr
             display: 'block', fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
             color: 'var(--cth-ink-900)'
           }}>{title}</span>
-          <span style={{ display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)', marginTop: 2 }}>
+          <span style={{ display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-500)', marginTop: 2 }}>
             {blurb}
           </span>
         </span>
@@ -218,15 +218,15 @@ export function SubHeader({ open, onToggle, title, sub, right }: {
           padding: 0, border: 'none', background: 'transparent', cursor: 'pointer'
         }}
       >
-        <span style={{ flexShrink: 0, width: 8, fontSize: 11, color: 'var(--cth-ink-500)' }}>{open ? '▾' : '▸'}</span>
+        <span style={{ flexShrink: 0, width: 8, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{open ? '▾' : '▸'}</span>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{
-            display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
+            display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: '16px',
             color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
           }}>{title}</span>
           {sub !== undefined && (
             <span style={{
-              display: 'block', fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-500)',
+              display: 'block', fontSize: 'var(--cth-text-sm)', lineHeight: '15px', color: 'var(--cth-ink-500)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
             }}>{sub}</span>
           )}
@@ -328,7 +328,7 @@ export function IntervalPicker({ value, onChange, minMs = MINUTE, maxMs = Number
             }}
             style={{ ...monoInputStyle, width: 68, padding: '3px 5px' }}
           />
-          <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('triggersUi.min')}</span>
+          <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('triggersUi.min')}</span>
         </span>
       )}
     </div>
@@ -352,7 +352,7 @@ export function PctField({ value, onChange }: { value: number; onChange: (pct: n
         }}
         style={{ ...monoInputStyle, width: 60, padding: '3px 5px' }}
       />
-      <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>%</span>
+      <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>%</span>
       <div style={{
         flex: 1, minWidth: 40, height: 8,
         background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
@@ -448,7 +448,7 @@ export function WeeklyPicker({ value, onChange }: {
                 boxShadow: on
                   ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
                   : 'inset 0 0 0 1px var(--cth-ink-100)',
-                fontFamily: 'var(--cth-font-ui)', fontSize: 11,
+                fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)',
                 color: on ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)'
               }}
             >{initial}</button>
@@ -456,7 +456,7 @@ export function WeeklyPicker({ value, onChange }: {
         })}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>{t('triggersUi.at')}</span>
+        <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>{t('triggersUi.at')}</span>
         {/* A native time field, so typing 0930 works and the value is already
             the HH:MM the schedule stores. Minute granularity, not 5-minute
             steps: "09:47 on Tuesdays" is a legitimate thing to want. */}
@@ -497,7 +497,7 @@ export function SchedulePicker({ intervalMs, weekly, onInterval, onWeekly }: {
     padding: '3px 10px 2px', border: 'none', cursor: 'pointer',
     background: active ? 'var(--cth-cream-100)' : 'transparent',
     boxShadow: active ? 'inset 0 0 0 1.5px var(--cth-ink-500)' : 'inset 0 0 0 1px var(--cth-ink-100)',
-    fontFamily: 'var(--cth-font-ui)', fontSize: 11,
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)',
     color: active ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)'
   });
   return (

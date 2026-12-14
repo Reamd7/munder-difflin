@@ -134,7 +134,7 @@ export function CompletionToast(): JSX.Element | null {
                 background: 'transparent',
                 cursor: 'pointer',
                 fontFamily: 'var(--cth-font-label)',
-                fontSize: 10,
+                fontSize: 'var(--cth-text-xs)',
                 lineHeight: '10px',
                 color: 'var(--cth-ink-700)',
                 padding: 0
@@ -146,7 +146,7 @@ export function CompletionToast(): JSX.Element | null {
           <div
             style={{
               fontFamily: 'var(--cth-font-ui)',
-              fontSize: 15,
+              fontSize: 'var(--cth-text-lg)',
               lineHeight: '20px',
               color: 'var(--cth-ink-900)'
             }}
@@ -154,7 +154,7 @@ export function CompletionToast(): JSX.Element | null {
             {t.summary}
           </div>
           {t.objective && (
-            <div style={{ fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
+            <div style={{ fontSize: 'var(--cth-text-base)', lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
               {t.objective}
             </div>
           )}

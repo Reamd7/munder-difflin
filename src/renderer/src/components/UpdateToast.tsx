@@ -172,12 +172,12 @@ export function UpdateToast() {
     padding: '3px 10px 1px',
     background: 'var(--cth-mint-light, #d0f0e0)',
     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-    fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
     color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none'
   };
 
   const linkStyle: React.CSSProperties = {
-    fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-900)',
+    fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-900)',
     textDecoration: 'underline', cursor: 'pointer'
   };
 
@@ -194,11 +194,11 @@ export function UpdateToast() {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="sparkle" />
-        <span style={{ fontSize: 13, color: 'var(--cth-ink-900)', fontWeight: 600 }}>
+        <span style={{ fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)', fontWeight: 600 }}>
           v{status.version} is available
         </span>
       </div>
-      <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
+      <span style={{ fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)' }}>
         Releases ship as source. Build it the way you built this one; the release page has the notes.
       </span>
 
@@ -220,7 +220,7 @@ export function UpdateToast() {
             {notes.map((line, i) => (
               <li key={i} style={{
                 display: 'flex', gap: 6,
-                fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-700)'
+                fontSize: 'var(--cth-text-base)', lineHeight: '16px', color: 'var(--cth-ink-700)'
               }}>
                 <span aria-hidden style={{ color: 'var(--cth-ink-300)' }}>•</span>
                 <span>{line}</span>

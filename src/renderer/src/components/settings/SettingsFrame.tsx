@@ -102,13 +102,13 @@ export function CollapsibleSection({ id, title, info, summary, defaultOpen = fal
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <button type="button" onClick={toggle} aria-expanded={open} aria-controls={bodyId} style={head}>
           <span aria-hidden style={{
-            display: 'inline-block', width: 10, fontSize: 10, color: 'var(--cth-ink-500)',
+            display: 'inline-block', width: 10, fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)',
             transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 120ms ease'
           }}>▸</span>
           <span style={{ ...sectionHeadFlush, flex: '0 1 auto' }}>{title}</span>
           <span style={{ flex: 1 }} />
           {summary != null && !open && (
-            <span style={{ fontSize: 12, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{summary}</span>
+            <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{summary}</span>
           )}
         </button>
         {info && <span style={{ paddingRight: 12 }}><InfoTip text={info} label={title} /></span>}
@@ -177,7 +177,7 @@ export function InfoTip({ text, label }: { text: string; label?: string }) {
             padding: '8px 10px',
             border: '1px solid var(--cth-ink-300)', background: 'var(--cth-cream-50)',
             boxShadow: '0 4px 14px rgba(0, 0, 0, 0.12)',
-            fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 400, lineHeight: '17px',
+            fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 400, lineHeight: '17px',
             letterSpacing: 'normal', textTransform: 'none', color: 'var(--cth-ink-700)',
             whiteSpace: 'normal', pointerEvents: 'none'
           }}
