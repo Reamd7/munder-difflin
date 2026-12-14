@@ -215,3 +215,33 @@ is the primary control surface — tune the prompt, not the code.
 - FIPA-ACL / KQML (speech acts).
 - Stanford *Generative Agents* (memory stream, reflection, 2D world).
 - Claude Code hooks reference (`Stop`, `PreToolUse`, `UserPromptSubmit`; `stop_hook_active`).
+
+---
+
+## 10. Super-Agent evolution (`feat/superagent-architecture`)
+
+On the `feat/superagent-architecture` branch, the file-based Hive remains the transparent
+human-readable audit/mailbox layer while gaining a transactional **Super-Agent control plane**
+under `src/main/superagent/` and `src/main/remote/` backed by SQLite WAL (`harness.db`, Migrations
+v2–v4):
+
+- **Structured workflow & idempotent delivery (v2):** Inbound events (Feishu, Slack, GitHub,
+  Webhook, CLI, A2A, Routines) land in SQLite `threads` / `ingress_events`, flow through a
+  debounced `ThreadBatchRouter` + Michael (LLM router), create `tickets` / `assignments` (mirrored
+  to `hive/tasks.json`), and exit via an idempotent `outbox`.
+- **Built-in SQLite FTS5 + CJK memory (v2):** `agents/<id>/memory.md` and `board.md` sync
+  incrementally by SHA-256 into `memory_entries` + `memory_fts`, supplemented by ticket `Episode`
+  memories, `supersede` versioning, and external-content `tainted` guards. `mempalace` remains an
+  optional vector enhancement rather than a hard requirement.
+- **Cross-CLI worker shim (`resources/md-work.cjs`):** Injected into all 14 supported engines
+  (including `omp` and `devin`) for unified `report`, `handback`, `memory search`, and `hire`
+  operations over the authenticated loopback `/work/*` endpoint, while remaining backward-compatible
+  with legacy `outbox/*.json` `act: "done"` envelopes.
+- **Permanent hiring (`hive/hire-requests/`):** Alongside `spawn-requests/` for ephemeral temps,
+  the god/router agent can hire lasting local or remote employees via `md-work hire` or
+  `hive/hire-requests/<slug>.json`.
+- **Remote clusters (v3) & Verify-on-Stop delivery (v4):** Workers can run on remote machines
+  (Scheme A SSH + `-R` tunnel or Scheme B `md-remote-worker.cjs`) and pass mandatory
+  anti-masking verification + diff capture (`ticket_verifications`, `ticket_deliveries`) before
+  closing tickets. See [`docs/SUPERAGENT_ALIGNMENT.md`](./docs/SUPERAGENT_ALIGNMENT.md) for full
+  ADRs and acceptance criteria.

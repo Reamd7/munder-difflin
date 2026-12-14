@@ -39,8 +39,8 @@ the app yourself (it takes a few minutes, see [Build from source](#build-from-so
 
 ## Engines
 
-Twelve engines work side by side in one office, plus any command of your own. Each agent picks its
-own, so one office can mix them.
+Fourteen first-class engines work side by side in one office, plus any command of your own. Each
+agent picks its own, so one office can mix them.
 
 <p>
   <a href="https://docs.claude.com/en/docs/claude-code"><kbd>Claude Code</kbd></a>
@@ -53,12 +53,17 @@ own, so one office can mix them.
   <a href="https://opencode.ai/docs"><kbd>OpenCode</kbd></a>
   <a href="https://github.com/charmbracelet/crush"><kbd>Crush</kbd></a>
   <a href="https://pi.dev/docs/latest"><kbd>Pi</kbd></a>
+  <a href="https://github.com/can1357/oh-my-pi"><kbd>Oh My Pi (omp)</kbd></a>
+  <a href="https://docs.devin.ai/"><kbd>Devin CLI</kbd></a>
   <a href="https://docs.github.com/copilot/concepts/agents/about-copilot-cli"><kbd>GitHub Copilot</kbd></a>
   <a href="https://cursor.com/docs/cli/install"><kbd>Cursor</kbd></a>
   <kbd>+ any custom command</kbd>
 </p>
 
-API keys and local models (Ollama, LM Studio, vLLM) go in **Settings → Agents & Models**. A missing CLI
+API keys and local models (Ollama, LM Studio, vLLM) go in **Settings → Agents & Models**. Antigravity
+automatically discovers installed models via `agy models` (with arbitrary custom model names supported),
+and CLI subprocesses automatically inherit configured, environment, or Windows system proxy settings
+with `NO_PROXY=127.0.0.1,localhost,::1` enforced for local hooks and control loops. A missing CLI
 shows as a card in the agent's terminal: **Install** runs the installer, you sign in inside the app,
 and the agent starts.
 
@@ -83,8 +88,46 @@ and the agent starts.
 4. **Guard rails.** A circuit breaker watches every agent for loops, error storms and runaway spend,
    and you can set a token cap for each agent.
 
-The full design is in [`HIVE.md`](./HIVE.md), [`SPEC.md`](./SPEC.md) and
-[`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
+The full design is in [`HIVE.md`](./HIVE.md), [`SPEC.md`](./SPEC.md),
+[`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), and
+[`docs/SUPERAGENT_ALIGNMENT.md`](./docs/SUPERAGENT_ALIGNMENT.md).
+
+## Super-Agent capabilities (`feat/superagent-architecture`)
+
+On the `feat/superagent-architecture` branch (`Reamd7/munder-difflin`), the office floor is extended
+into a local-first, multi-engine, multi-machine **Super-Agent control plane** backed by SQLite WAL
+(`harness.db`, Migrations v1–v4):
+
+- **Unified Ingress, Thread-Batch Router & Outbox (SQLite v2).** Inbound traffic from **Feishu**,
+  **Slack**, **GitHub**, **Webhook**, **CLI**, **A2A**, and scheduled **Routines** flows through a
+  single deduplicated `Ingress` into a debounced per-thread `RouterEngine` paired with Michael (the
+  LLM router brain). Active subscribed threads route straight to their Worker, out-of-scope asks can
+  `handback`, lifecycle facts (e.g. PR merged / issue closed) close tickets automatically, and all
+  outbound replies converge through an idempotent, retryable `Outbox` with global `Pause/Resume` and
+  crash recovery. Channel configuration uses `RoutingPolicy` (`router | observe | pinned`).
+- **Built-in SQLite FTS5 + CJK Memory.** Zero-dependency hybrid recall (FTS5 BM25 + CJK fallback +
+  scope weighting + time decay) automatically syncs `memory.md` / `board.md` by SHA-256, records
+  ticket `Episode` memories, supports non-destructive `supersede` versioning, and blocks untrusted
+  external (`tainted`) content from promoting to high-priority rules.
+- **Assignment Watchdog & Auto-Failover.** Fuses PTY heartbeats, `WorkerWakeWatchdog`, and
+  `CircuitBreaker` signals with 4-class exemptions (HITL prompt, 1:1 hold, pause, active long turn),
+  progressive `1/3 → 3/3` nudges, Windows process-tree cleanup (`taskkill /T /F`), automatic retry
+  with previous branch context (`Attempt #2`), and Attention escalation on exhaustion.
+- **Decoupled Control Center UI.** Top-bar status capsule + persistent `[Control Center (Router)] /
+  [Worker]` switcher (`rightDockMode`), streamlined 7-tab Control Center, all-channel **Threads &
+  Outbox**, and explicit **Hive Mail** disambiguation on worker panels.
+- **Cross-Machine Remote CLI Clusters (SQLite v3).** Manage and dispatch agents to remote hosts from
+  **Remote Machines** via **Scheme A (SSH direct + `-R` reverse tunnel + optional tmux)** or
+  **Scheme B (SSH-less zero-dependency outbound daemon `resources/md-remote-worker.cjs`)**, with
+  unified virtual PTY streaming, remote Hook ingestion, and `SSH:` / `NODE:` badges on the floor.
+- **Verify-on-Stop Delivery Credibility & One-Click Acceptance (SQLite v4).** Intercepts worker
+  `ready` reports via `md-work.cjs` to run real verification commands (rejecting shell exit-code
+  masking like `|| true` or `| head`), auto-bounces failures back to the worker (up to 2 times)
+  before surfacing `verify_failed` in **Attention**, captures git diff snapshots (locally or remotely
+  via `repo.verify` / `repo.diff`), and provides one-click **Re-verify**, **Merge Worktree**,
+  **Push & Create PR**, and **Reject / Rework** inside ticket details.
+- **Router/God Permanent Employee Hiring.** Beyond ephemeral temps (`spawn-requests/`), the Router
+  can hire lasting employees (local or remote) via `md-work hire` or `hive/hire-requests/<slug>.json`.
 
 ## What's in the box
 
