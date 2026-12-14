@@ -1286,15 +1286,21 @@ function resolvePathCandidate(ptyId: string, raw: string): string | null {
   return `${cwd}/${p.replace(/^\.\//, '')}`;
 }
 
+function remoteMachineForPty(ptyId: string): string | undefined {
+  const rid = storeApi?.getState().agents.find((a) => a.ptyId === ptyId)?.remoteMachineId;
+  return typeof rid === 'string' && rid.trim() ? rid.trim() : undefined;
+}
+
 /** Does this path exist whole? For a path with a space: a link is made only of one the disk confirms (founder bug, 3 Nov 2026). Kept a few seconds, as hover asks again and again. */
 const existsCache = new Map<string, { at: number; yes: boolean }>();
-async function existsWhole(abs: string): Promise<boolean> {
-  const hit = existsCache.get(abs);
+async function existsWhole(abs: string, remoteMachineId?: string): Promise<boolean> {
+  const key = `${remoteMachineId ?? 'local'}::${abs}`;
+  const hit = existsCache.get(key);
   if (hit && Date.now() - hit.at < 5000) return hit.yes;
-  const res = await window.cth.statAbs(abs).catch(() => null);
+  const res = await window.cth.statAbs(abs, remoteMachineId).catch(() => null);
   const yes = !!res?.exists;
   if (existsCache.size > 500) existsCache.clear();
-  existsCache.set(abs, { at: Date.now(), yes });
+  existsCache.set(key, { at: Date.now(), yes });
   return yes;
 }
 
@@ -1303,7 +1309,7 @@ async function existsWhole(abs: string): Promise<boolean> {
 // pure automation helpers that share this file's import graph.
 interface MdStoreShape {
   getState: () => {
-    agents: Array<{ ptyId?: string; cwd: string }>;
+    agents: Array<{ id?: string; ptyId?: string; cwd: string; remoteMachineId?: string }>;
     ideOpen: boolean;
     ideProjectRoot?: string | null;
     openFileInIde: (absPath: string, location?: { line: number; column: number }, root?: string) => void;
@@ -1330,15 +1336,31 @@ async function activateTerminalUri(ptyId: string, uri: string): Promise<void> {
   const ref = terminalPathReference(uri);
   const abs = ref && resolvePathCandidate(ptyId, ref.path);
   if (!ref || !abs) { pathLinkFailed(); return; }
-  await activatePath(abs, classifyPathToken(ref.path), ref.line ? { line: ref.line, column: ref.column ?? 1 } : undefined);
+  await activatePath(
+    abs,
+    classifyPathToken(ref.path),
+    ref.line ? { line: ref.line, column: ref.column ?? 1 } : undefined,
+    remoteMachineForPty(ptyId)
+  );
 }
 
 /** Stat on every click: hover metadata must not turn a changed/deleted path into an action. */
-async function activatePath(abs: string, action: PathAction, location?: { line: number; column: number }): Promise<void> {
+async function activatePath(
+  abs: string,
+  action: PathAction,
+  location?: { line: number; column: number },
+  remoteMachineId?: string
+): Promise<void> {
   try {
-    const hit = await window.cth.statAbs(abs);
+    const hit = await window.cth.statAbs(abs, remoteMachineId);
     if (!hit?.exists) { pathLinkFailed(); return; }
     const state = storeApi?.getState();
+    if (remoteMachineId) {
+      // Never invoke host-local Explorer/Finder revealPath on a remote machine path.
+      if (!hit.isFile || !state) { pathLinkFailed(); return; }
+      state.openFileInIde(hit.path, location);
+      return;
+    }
     const hasRoot = !!state && !!ownerOfPath(state.agents, hit.path);
     if (action === 'reveal' || !hit.isFile || !hasRoot) {
       const res = await window.cth.revealPath(hit.path);
@@ -1353,10 +1375,11 @@ function registerMarkdownLinkProvider(term: Terminal, ptyId: string): void {
   try {
     term.registerLinkProvider({
       async provideLinks(bufferLineNumber, callback) {
+        const remoteId = remoteMachineForPty(ptyId);
         const logical = await confirmedTerminalLine(term.buffer.active, bufferLineNumber - 1, term.cols, (raw) => {
             const ref = terminalPathReference(raw);
             const abs = ref && resolvePathCandidate(ptyId, ref.path);
-            return abs ? existsWhole(abs) : Promise.resolve(false);
+            return abs ? existsWhole(abs, remoteId) : Promise.resolve(false);
           });
         const text = logical.text;
         // A URL host need not carry a dot (`https://localhost:3000/x`), so the
@@ -1396,7 +1419,7 @@ function registerMarkdownLinkProvider(term: Terminal, ptyId: string): void {
             activate: (event: MouseEvent | undefined) => {
               // ⌘/Ctrl+click only — a plain click must keep going to the TUI.
               if (event && !(event.metaKey || event.ctrlKey)) return;
-              void activatePath(abs, action, span.line ? { line: span.line, column: span.column ?? 1 } : undefined);
+              void activatePath(abs, action, span.line ? { line: span.line, column: span.column ?? 1 } : undefined, remoteId);
             }
           });
         }
@@ -1406,7 +1429,7 @@ function registerMarkdownLinkProvider(term: Terminal, ptyId: string): void {
         const spaced = spacedPathSpans(text);
         if (!spaced.length) { callback(links && links.length ? links : undefined); return; }
         const absOf = (p: string): string | null => resolvePathCandidate(ptyId, p);
-        void Promise.all(spaced.map((sp) => confirmSpacedPath(sp, (p) => { const abs = absOf(p); return abs ? existsWhole(abs) : Promise.resolve(false); })))
+        void Promise.all(spaced.map((sp) => confirmSpacedPath(sp, (p) => { const abs = absOf(p); return abs ? existsWhole(abs, remoteId) : Promise.resolve(false); })))
           .then((found) => {
             let out = links!;
             for (const hit of found) {
@@ -1422,7 +1445,7 @@ function registerMarkdownLinkProvider(term: Terminal, ptyId: string): void {
                 activate: (event: MouseEvent | undefined) => {
                   // ⌘/Ctrl+click only — a plain click must keep going to the TUI.
                   if (event && !(event.metaKey || event.ctrlKey)) return;
-                  void activatePath(abs, action, hit.line ? { line: hit.line, column: hit.column ?? 1 } : undefined);
+                  void activatePath(abs, action, hit.line ? { line: hit.line, column: hit.column ?? 1 } : undefined, remoteId);
                 }
               });
             }

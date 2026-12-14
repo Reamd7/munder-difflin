@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import type { AgentProvider } from '../../shared/agentProvider';
 import { isClaudeProvider, nonInteractiveEnvForProvider, providerPreset } from '../../shared/agentProvider';
 import type { DirEntry, FsOpResult, SearchHit, SearchOptions, SearchOutcome } from '../fs';
+import type { GitCommit, GitStatus } from '../git';
 import {
   DEFAULT_REMOTE_GATEWAY_CONFIG,
   type RemoteBootstrapInfo,
@@ -33,6 +34,7 @@ import type { SqliteDatabase } from '../superagent/sqliteAdapter';
 import type { TicketDeliverySnapshot, VerificationCommandResult } from '../../shared/superagent';
 import { RemoteMachineStore } from './store';
 import {
+  buildInteractiveSshTerminalArgs,
   buildSshAgentSpawn,
   collectSshRepoDiff,
   listSshRemoteDir,
@@ -40,8 +42,10 @@ import {
   probeSshMachine,
   runSshRepoVerify,
   runSshWorkspaceFsOp,
+  runSshWorkspaceGitOp,
   type RemoteHookFile,
-  type RemoteWorkspaceFsOp
+  type RemoteWorkspaceFsOp,
+  type RemoteWorkspaceGitOp
 } from './sshDriver';
 import { RemoteWorkerGateway, type HandshakeRateLimitOptions } from './gateway';
 
@@ -867,5 +871,114 @@ export class RemoteExecutionManager {
     const d = res.data;
     if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote delete failed' };
     return { ok: true, path: typeof d.path === 'string' ? d.path : root };
+  }
+
+  // ─── Remote Workspace Read-Only Git Ops (routed from git:* IPC) ───────────
+  private async runWorkspaceGitOp(
+    machineId: string,
+    op: RemoteWorkspaceGitOp,
+    payload: Record<string, unknown>,
+    timeoutMs = 15_000
+  ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+    const machine = this.store.get(machineId);
+    if (!machine) return { ok: false, error: `Remote machine not found: ${machineId}` };
+    if (!machine.enabled) return { ok: false, error: `Remote machine "${machine.name}" is disabled` };
+    if (machine.mode === 'agent') {
+      return this.gateway.workspaceGitOp(machineId, op, payload, timeoutMs);
+    }
+    return runSshWorkspaceGitOp<Record<string, unknown>>(machine, op, payload, timeoutMs);
+  }
+
+  async workspaceGitIsRepo(machineId: string, cwd: string): Promise<boolean> {
+    const res = await this.runWorkspaceGitOp(machineId, 'git.wsIsRepo', { cwd });
+    if (!res.ok) return false;
+    return res.data.isRepo === true;
+  }
+
+  async workspaceGitBranch(
+    machineId: string,
+    cwd: string
+  ): Promise<{ current: string | null; detached: boolean } | { error: string }> {
+    const res = await this.runWorkspaceGitOp(machineId, 'git.wsBranch', { cwd });
+    if (!res.ok) return { error: res.error };
+    const d = res.data;
+    if (d.ok !== true) return { error: typeof d.error === 'string' ? d.error : 'Remote git branch failed' };
+    return { current: typeof d.current === 'string' ? d.current : null, detached: d.detached === true };
+  }
+
+  async workspaceGitStatus(machineId: string, cwd: string): Promise<GitStatus | { error: string }> {
+    const res = await this.runWorkspaceGitOp(machineId, 'git.wsStatus', { cwd });
+    if (!res.ok) return { error: res.error };
+    const d = res.data;
+    if (d.ok !== true) return { error: typeof d.error === 'string' ? d.error : 'Remote git status failed' };
+    return {
+      staged: Array.isArray(d.staged) ? (d.staged as GitStatus['staged']) : [],
+      unstaged: Array.isArray(d.unstaged) ? (d.unstaged as GitStatus['unstaged']) : [],
+      untracked: Array.isArray(d.untracked) ? d.untracked.filter((x): x is string => typeof x === 'string') : []
+    };
+  }
+
+  async workspaceGitLog(machineId: string, cwd: string, n: number): Promise<GitCommit[] | { error: string }> {
+    const res = await this.runWorkspaceGitOp(machineId, 'git.wsLog', { cwd, n });
+    if (!res.ok) return { error: res.error };
+    const d = res.data;
+    if (d.ok !== true) return { error: typeof d.error === 'string' ? d.error : 'Remote git log failed' };
+    return Array.isArray(d.commits) ? (d.commits as GitCommit[]) : [];
+  }
+
+  async workspaceGitBranches(
+    machineId: string,
+    cwd: string
+  ): Promise<{ local: string[]; remote: string[]; current: string | null } | { error: string }> {
+    const res = await this.runWorkspaceGitOp(machineId, 'git.wsBranches', { cwd });
+    if (!res.ok) return { error: res.error };
+    const d = res.data;
+    if (d.ok !== true) return { error: typeof d.error === 'string' ? d.error : 'Remote git branches failed' };
+    return {
+      local: Array.isArray(d.local) ? d.local.filter((x): x is string => typeof x === 'string') : [],
+      remote: Array.isArray(d.remote) ? d.remote.filter((x): x is string => typeof x === 'string') : [],
+      current: typeof d.current === 'string' ? d.current : null
+    };
+  }
+
+  async workspaceGitAheadBehind(
+    machineId: string,
+    cwd: string
+  ): Promise<{ ahead: number; behind: number; upstream: string | null } | { error: string }> {
+    const res = await this.runWorkspaceGitOp(machineId, 'git.wsAheadBehind', { cwd });
+    if (!res.ok) return { error: res.error };
+    const d = res.data;
+    if (d.ok !== true) return { error: typeof d.error === 'string' ? d.error : 'Remote git ahead/behind failed' };
+    return {
+      ahead: typeof d.ahead === 'number' ? d.ahead : 0,
+      behind: typeof d.behind === 'number' ? d.behind : 0,
+      upstream: typeof d.upstream === 'string' ? d.upstream : null
+    };
+  }
+
+  /** Resolve how to open an interactive system terminal for a remote machine.
+   *  SSH mode yields `ssh -t` argv; Agent Daemon mode fails closed cleanly. */
+  getInteractiveSshOpenSpec(
+    machineId: string,
+    remoteCwd: string
+  ): { ok: true; command: string; args: string[]; machineName: string } | { ok: false; error: string } {
+    const machine = this.store.get(machineId);
+    if (!machine) return { ok: false, error: `Remote machine not found: ${machineId}` };
+    if (!machine.enabled) return { ok: false, error: `Remote machine "${machine.name}" is disabled` };
+    if (machine.mode !== 'ssh') {
+      return {
+        ok: false,
+        error: `Remote machine "${machine.name}" uses Agent Daemon (no SSH); use the embedded remote terminal tab instead.`
+      };
+    }
+    if (!machine.sshHost || !machine.sshHost.trim()) {
+      return { ok: false, error: `Remote SSH machine "${machine.name}" has no sshHost configured` };
+    }
+    return {
+      ok: true,
+      command: 'ssh',
+      args: buildInteractiveSshTerminalArgs(machine, remoteCwd),
+      machineName: machine.name
+    };
   }
 }

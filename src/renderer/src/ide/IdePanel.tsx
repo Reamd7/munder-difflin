@@ -554,11 +554,12 @@ export function IdePanel() {
 
   // ─── Git status (changed files) ───────────────────────────────────────────
   const refreshStatus = useCallback(async () => {
-    if (!root || remoteMachineId) { setIsRepo(false); setStatus(null); setBranch(null); return; }
-    const repo = await window.cth.gitIsRepo(root);
+    if (!root) { setIsRepo(false); setStatus(null); setBranch(null); return; }
+    const rid = remoteMachineId ?? undefined;
+    const repo = await window.cth.gitIsRepo(root, rid);
     setIsRepo(repo);
     if (!repo) { setStatus(null); setBranch(null); return; }
-    const [s, b] = await Promise.all([window.cth.gitStatus(root), window.cth.gitBranch(root)]);
+    const [s, b] = await Promise.all([window.cth.gitStatus(root, rid), window.cth.gitBranch(root, rid)]);
     if (!('error' in s)) setStatus(s as GitStatusT);
     if (!('error' in b)) setBranch(b.current ?? (b.detached ? t('gitTab.detachedHead') : null));
   }, [root, remoteMachineId, t]);

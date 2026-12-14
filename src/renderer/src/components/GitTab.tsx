@@ -19,6 +19,7 @@ interface GitStatus { staged: GitStatusEntry[]; unstaged: GitStatusEntry[]; untr
 
 export interface GitTabProps {
   cwd: string;
+  remoteMachineId?: string | null;
 }
 
 function statusLabelKey(code: string): string {
@@ -40,7 +41,7 @@ function statusColor(code: string): string {
   return 'var(--cth-ink-500)';
 }
 
-export function GitTab({ cwd }: GitTabProps) {
+export function GitTab({ cwd, remoteMachineId }: GitTabProps) {
   const { t } = useTranslation();
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
@@ -57,16 +58,17 @@ export function GitTab({ cwd }: GitTabProps) {
   const refresh = async () => {
     setLoading(true);
     setError(undefined);
+    const rid = remoteMachineId ?? undefined;
     try {
-      const repo = await window.cth.gitIsRepo(cwd);
+      const repo = await window.cth.gitIsRepo(cwd, rid);
       setIsRepo(repo);
       if (!repo) { setLoading(false); return; }
       const [b, s, l, br, ab] = await Promise.all([
-        window.cth.gitBranch(cwd),
-        window.cth.gitStatus(cwd),
-        window.cth.gitLog(cwd, 100),
-        window.cth.gitBranches(cwd),
-        window.cth.gitAheadBehind(cwd)
+        window.cth.gitBranch(cwd, rid),
+        window.cth.gitStatus(cwd, rid),
+        window.cth.gitLog(cwd, 100, rid),
+        window.cth.gitBranches(cwd, rid),
+        window.cth.gitAheadBehind(cwd, rid)
       ]);
       if ('error' in b) setError(b.error);
       else { setBranch(b.current); setDetached(b.detached); }
@@ -85,7 +87,7 @@ export function GitTab({ cwd }: GitTabProps) {
     const id = window.setInterval(refresh, 4000);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cwd]);
+  }, [cwd, remoteMachineId]);
 
   if (isRepo === false) {
     return (

@@ -905,8 +905,8 @@ const api = {
     ipcRenderer.invoke('dialog:chooseFolder'),
 
   // ─── Terminal.app ────────────────────────────────────────────────────────
-  openTerminalAt: (cwd: string): Promise<{ ok: boolean; error?: string }> =>
-    ipcRenderer.invoke('terminal:openAtFolder', cwd),
+  openTerminalAt: (cwd: string, remoteMachineId?: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('terminal:openAtFolder', cwd, remoteMachineId),
 
   // ─── Clipboard ─────────────────────────────────────────────────────────────
   copyToClipboard: (text: string): Promise<{ ok: boolean; error?: string }> =>
@@ -1059,20 +1059,21 @@ const api = {
     ipcRenderer.invoke('fs:trash', root, rel, remoteMachineId),
 
   // ─── Git ─────────────────────────────────────────────────────────────────
-  gitIsRepo: (cwd: string): Promise<boolean> => ipcRenderer.invoke('git:isRepo', cwd),
+  gitIsRepo: (cwd: string, remoteMachineId?: string): Promise<boolean> =>
+    ipcRenderer.invoke('git:isRepo', cwd, remoteMachineId),
   /** Absolute path of the MAIN working tree `cwd` belongs to — a linked worktree
    *  resolves to the original repo, not to itself. null when not a git repo. */
   gitMainRepo: (cwd: string): Promise<string | null> => ipcRenderer.invoke('git:mainRepo', cwd),
-  gitBranch: (cwd: string) =>
-    ipcRenderer.invoke('git:branch', cwd) as Promise<{ current: string | null; detached: boolean } | { error: string }>,
-  gitStatus: (cwd: string) =>
-    ipcRenderer.invoke('git:status', cwd) as Promise<GitStatus | { error: string }>,
-  gitLog: (cwd: string, n?: number) =>
-    ipcRenderer.invoke('git:log', cwd, n ?? 50) as Promise<GitCommit[] | { error: string }>,
-  gitBranches: (cwd: string) =>
-    ipcRenderer.invoke('git:branches', cwd) as Promise<{ local: string[]; remote: string[]; current: string | null } | { error: string }>,
-  gitAheadBehind: (cwd: string) =>
-    ipcRenderer.invoke('git:aheadBehind', cwd) as Promise<{ ahead: number; behind: number; upstream: string | null } | { error: string }>,
+  gitBranch: (cwd: string, remoteMachineId?: string) =>
+    ipcRenderer.invoke('git:branch', cwd, remoteMachineId) as Promise<{ current: string | null; detached: boolean } | { error: string }>,
+  gitStatus: (cwd: string, remoteMachineId?: string) =>
+    ipcRenderer.invoke('git:status', cwd, remoteMachineId) as Promise<GitStatus | { error: string }>,
+  gitLog: (cwd: string, n?: number, remoteMachineId?: string) =>
+    ipcRenderer.invoke('git:log', cwd, n ?? 50, remoteMachineId) as Promise<GitCommit[] | { error: string }>,
+  gitBranches: (cwd: string, remoteMachineId?: string) =>
+    ipcRenderer.invoke('git:branches', cwd, remoteMachineId) as Promise<{ local: string[]; remote: string[]; current: string | null } | { error: string }>,
+  gitAheadBehind: (cwd: string, remoteMachineId?: string) =>
+    ipcRenderer.invoke('git:aheadBehind', cwd, remoteMachineId) as Promise<{ ahead: number; behind: number; upstream: string | null } | { error: string }>,
   /** Diff one repo-root-relative file: its HEAD content vs its working-tree content.
    *  Path-validated main-side against `cwd`; the renderer only ever gets the two
    *  text sides. Backs the IDE's git-diff (Monaco DiffEditor) view. */

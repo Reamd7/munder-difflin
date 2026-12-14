@@ -67,6 +67,7 @@ import { PersistStore } from './db';
 import { SuperAgentRuntime } from './superagent/runtime';
 import { RemoteExecutionManager } from './remote/manager';
 import { createWorkspaceFsRouter } from './remote/workspaceFsRouter';
+import { createWorkspaceGitRouter } from './remote/workspaceGitRouter';
 import { SlackChannelAdapter } from './superagent/channels';
 import type { RemoteGatewayConfig, RemoteMachineInput } from '../shared/remoteMachines';
 import { resolveRoutingPolicy } from '../shared/responder';
@@ -5474,9 +5475,89 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
   return { ok: true as const, path: res.filePaths[0] };
 });
 
-// ─── IPC: System Terminal at a folder (Windows / macOS / Linux) ─────────────
-ipcMain.handle('terminal:openAtFolder', async (_evt, cwd: unknown) => {
+// ─── IPC: System Terminal at a folder (Windows / macOS / Linux + Remote SSH) ─
+ipcMain.handle('terminal:openAtFolder', async (_evt, cwd: unknown, remoteMachineId?: unknown) => {
   if (typeof cwd !== 'string' || cwd.trim().length === 0) return { ok: false, error: 'invalid cwd' };
+
+  const rid = typeof remoteMachineId === 'string' ? remoteMachineId.trim() : '';
+  if (rid) {
+    const spec = remoteManager.getInteractiveSshOpenSpec(rid, cwd.trim());
+    if (!spec.ok) return spec;
+    if (!ptyManager.isCommandAvailable('ssh')) {
+      return { ok: false, error: 'OpenSSH client (`ssh`) was not found on PATH' };
+    }
+    if (process.platform === 'win32') {
+      if (ptyManager.isCommandAvailable('wt')) {
+        return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          try {
+            const p = spawn('wt.exe', ['new-tab', '--', spec.command, ...spec.args], { detached: true, stdio: 'ignore' });
+            p.once('error', (e) => resolve({ ok: false, error: e.message }));
+            p.once('spawn', () => { p.unref(); resolve({ ok: true }); });
+          } catch (e) {
+            resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+          }
+        });
+      }
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        try {
+          const psArgs = JSON.stringify(spec.args);
+          const p = spawn(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              '$a = ConvertFrom-Json $env:MD_SSH_ARGS; Start-Process -FilePath $env:MD_SSH_BIN -ArgumentList $a'
+            ],
+            {
+              windowsHide: true,
+              env: { ...process.env, MD_SSH_BIN: spec.command, MD_SSH_ARGS: psArgs },
+              stdio: ['ignore', 'ignore', 'pipe']
+            }
+          );
+          let err = '';
+          p.stderr?.on('data', (d) => { err += d.toString(); });
+          p.once('error', (e) => resolve({ ok: false, error: e.message }));
+          p.once('close', (code) => {
+            if (code === 0) resolve({ ok: true });
+            else resolve({ ok: false, error: err.trim() || `powershell exited ${code}` });
+          });
+        } catch (e) {
+          resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+        }
+      });
+    }
+    if (process.platform === 'darwin') {
+      const cmdLine = [spec.command, ...spec.args].map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        const p = spawn('osascript', [
+          '-e', 'tell application "Terminal" to activate',
+          '-e', `tell application "Terminal" to do script ${JSON.stringify(cmdLine)}`
+        ]);
+        let err = '';
+        p.stderr.on('data', (d) => { err += d.toString(); });
+        p.on('error', (e) => resolve({ ok: false, error: e.message }));
+        p.on('close', (code) => {
+          if (code === 0) resolve({ ok: true });
+          else resolve({ ok: false, error: err.trim() || `osascript exited ${code}` });
+        });
+      });
+    }
+    const linuxTerms = ['x-terminal-emulator', 'gnome-terminal', 'konsole', 'xfce4-terminal', 'kitty', 'alacritty', 'xterm'];
+    const term = linuxTerms.find((t) => ptyManager.isCommandAvailable(t));
+    if (!term) return { ok: false, error: 'No system terminal emulator found on PATH' };
+    const execFlag = term === 'gnome-terminal' ? '--' : '-e';
+    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      try {
+        const p = spawn(term, [execFlag, spec.command, ...spec.args], { detached: true, stdio: 'ignore' });
+        p.once('error', (e) => resolve({ ok: false, error: e.message }));
+        p.once('spawn', () => { p.unref(); resolve({ ok: true }); });
+      } catch (e) {
+        resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    });
+  }
+
   const targetDir = expandTilde(cwd.trim());
   if (!existsSync(targetDir)) return { ok: false, error: `Folder not found: ${targetDir}` };
 
@@ -6790,16 +6871,33 @@ ipcMain.handle('fs:rename', (_evt, root: unknown, from: unknown, to: unknown, re
   return workspaceFs.rename(root, from, to, remoteMachineId);
 });
 
-ipcMain.handle('git:isRepo', (_evt, cwd: unknown) => (typeof cwd === 'string' ? isRepo(cwd) : false));
+const workspaceGit = createWorkspaceGitRouter(
+  {
+    isRepo,
+    getBranch,
+    getStatus,
+    getLog,
+    getBranches,
+    getAheadBehind
+  },
+  remoteManager
+);
+
+ipcMain.handle('git:isRepo', (_evt, cwd: unknown, remoteMachineId?: unknown) =>
+  (typeof cwd === 'string' ? workspaceGit.isRepo(cwd, remoteMachineId) : false));
 ipcMain.handle('git:mainRepo', (_evt, cwd: unknown) => (typeof cwd === 'string' && cwd ? mainRepoRoot(cwd) : null));
-ipcMain.handle('git:branch', (_evt, cwd: unknown) => (typeof cwd === 'string' ? getBranch(cwd) : { error: 'invalid cwd' }));
-ipcMain.handle('git:status', (_evt, cwd: unknown) => (typeof cwd === 'string' ? getStatus(cwd) : { error: 'invalid cwd' }));
-ipcMain.handle('git:log', (_evt, cwd: unknown, n: unknown) => {
+ipcMain.handle('git:branch', (_evt, cwd: unknown, remoteMachineId?: unknown) =>
+  (typeof cwd === 'string' ? workspaceGit.getBranch(cwd, remoteMachineId) : { error: 'invalid cwd' }));
+ipcMain.handle('git:status', (_evt, cwd: unknown, remoteMachineId?: unknown) =>
+  (typeof cwd === 'string' ? workspaceGit.getStatus(cwd, remoteMachineId) : { error: 'invalid cwd' }));
+ipcMain.handle('git:log', (_evt, cwd: unknown, n: unknown, remoteMachineId?: unknown) => {
   if (typeof cwd !== 'string') return { error: 'invalid cwd' };
-  return getLog(cwd, typeof n === 'number' ? Math.min(500, Math.max(1, n)) : 50);
+  return workspaceGit.getLog(cwd, typeof n === 'number' ? Math.min(500, Math.max(1, n)) : 50, remoteMachineId);
 });
-ipcMain.handle('git:branches', (_evt, cwd: unknown) => (typeof cwd === 'string' ? getBranches(cwd) : { error: 'invalid cwd' }));
-ipcMain.handle('git:aheadBehind', (_evt, cwd: unknown) => (typeof cwd === 'string' ? getAheadBehind(cwd) : { error: 'invalid cwd' }));
+ipcMain.handle('git:branches', (_evt, cwd: unknown, remoteMachineId?: unknown) =>
+  (typeof cwd === 'string' ? workspaceGit.getBranches(cwd, remoteMachineId) : { error: 'invalid cwd' }));
+ipcMain.handle('git:aheadBehind', (_evt, cwd: unknown, remoteMachineId?: unknown) =>
+  (typeof cwd === 'string' ? workspaceGit.getAheadBehind(cwd, remoteMachineId) : { error: 'invalid cwd' }));
 ipcMain.handle('git:diff', (_evt, cwd: unknown, relPath: unknown) => {
   if (typeof cwd !== 'string' || typeof relPath !== 'string') return { ok: false, error: 'invalid args' };
   return getDiff(cwd, relPath);

@@ -1626,7 +1626,15 @@ export class HiveManager {
     // identity.md and registry.role are the durable job from the hire.
     const reg = this.registry();
     const prev = reg.agents[meta.id];
-    if (meta.cwd) meta = { ...meta, cwd: expandTilde(meta.cwd) };
+    const isRemote = Boolean(meta.remoteMachineId);
+    if (isRemote) {
+      const rawRemote = (typeof meta.remoteCwd === 'string' && meta.remoteCwd.trim())
+        ? meta.remoteCwd.trim()
+        : (typeof meta.cwd === 'string' ? meta.cwd.trim() : '');
+      if (rawRemote) meta = { ...meta, cwd: rawRemote, remoteCwd: rawRemote };
+    } else if (meta.cwd) {
+      meta = { ...meta, cwd: expandTilde(meta.cwd) };
+    }
     const role = preferredAgentRole(meta.role, prev?.role, !!meta.isGod);
     meta = { ...meta, role };
 
@@ -1643,7 +1651,7 @@ export class HiveManager {
     // overwriting bundled or authored skills.
     injectManagedSkillsFromDir(join(root, 'managed-skills'), join(dir, '.claude', 'skills'), {
       bundledDir: opts.skillsDir ?? null,
-      cwds: meta.cwd ? [meta.cwd] : []
+      cwds: isRemote ? [] : (meta.cwd ? [meta.cwd] : [])
     });
 
     const memory = join(dir, 'memory.md');
@@ -1667,7 +1675,6 @@ export class HiveManager {
     // the roster (cwdValid) rather than silently spawning into a nonexistent dir.
     // Store the EXPANDED cwd, never the raw `~/…` the user typed — the registry is
     // read by hooks, the roster and the worker watcher, none of which run a shell.
-    const isRemote = Boolean(meta.remoteMachineId);
     const cwd = isRemote
       ? { valid: Boolean(meta.cwd && meta.cwd.trim().length > 0), issue: meta.cwd?.trim() ? null : 'missing' }
       : this.cwdValidity(meta.cwd);

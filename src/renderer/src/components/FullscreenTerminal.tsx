@@ -1044,7 +1044,8 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
   const openTerminal = async () => {
     setOpenState('opening');
     try {
-      const res = await window.cth.openTerminalAt(agent.worktreePath || agent.cwd);
+      const targetCwd = agent.remoteMachineId ? agent.cwd : (agent.worktreePath || agent.cwd);
+      const res = await window.cth.openTerminalAt(targetCwd, agent.remoteMachineId);
       setOpenState(res.ok ? 'ok' : 'error');
     } catch { setOpenState('error'); }
     setTimeout(() => setOpenState('idle'), 1500);

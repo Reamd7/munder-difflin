@@ -1535,6 +1535,121 @@ function handleWorkspaceFsOp(op, p) {
   return { ok: false, error: `unsupported workspace fs op: ${op}` };
 }
 
+function runGitReadOnly(cwd, args) {
+  const res = spawnSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    timeout: 10_000,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true
+  });
+  if (res.error) return { ok: false, stdout: '', error: res.error.message || String(res.error) };
+  if (res.status !== 0) {
+    return { ok: false, stdout: String(res.stdout || ''), error: String(res.stderr || '').trim() || `git exited ${res.status}` };
+  }
+  return { ok: true, stdout: String(res.stdout || '') };
+}
+
+function handleWorkspaceGitOp(op, p) {
+  const payload = p && typeof p === 'object' ? p : {};
+  const rawCwd = typeof payload.cwd === 'string' ? payload.cwd.trim() : '';
+  if (!rawCwd || rawCwd.includes('\0')) return { ok: false, error: 'invalid cwd' };
+  const cwd = path.resolve(expandTilde(rawCwd));
+  if (!fs.existsSync(cwd)) {
+    return op === 'git.wsIsRepo' ? { ok: true, isRepo: false } : { ok: false, error: `directory not found: ${cwd}` };
+  }
+
+  if (op === 'git.wsIsRepo') {
+    const r = runGitReadOnly(cwd, ['rev-parse', '--is-inside-work-tree']);
+    return { ok: true, isRepo: r.ok && r.stdout.trim() === 'true' };
+  }
+
+  if (op === 'git.wsBranch') {
+    const r = runGitReadOnly(cwd, ['symbolic-ref', '--short', 'HEAD']);
+    if (r.ok) return { ok: true, current: r.stdout.trim() || null, detached: false };
+    const sha = runGitReadOnly(cwd, ['rev-parse', '--short', 'HEAD']);
+    if (sha.ok) return { ok: true, current: sha.stdout.trim() || null, detached: true };
+    return { ok: false, error: sha.error || r.error || 'git branch failed' };
+  }
+
+  if (op === 'git.wsStatus') {
+    const r = runGitReadOnly(cwd, ['status', '--porcelain=v1', '-uall']);
+    if (!r.ok) return { ok: false, error: r.error || 'git status failed' };
+    const staged = [];
+    const unstaged = [];
+    const untracked = [];
+    for (const line of r.stdout.split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      const x = line[0];
+      const y = line[1];
+      let file = line.slice(3);
+      if (file.includes(' -> ')) file = file.split(' -> ').pop() || file;
+      if (x === '?' && y === '?') {
+        untracked.push(file);
+        continue;
+      }
+      if (x !== ' ' && x !== '?') staged.push({ path: file, index: x, worktree: y });
+      if (y !== ' ' && y !== '?') unstaged.push({ path: file, index: x, worktree: y });
+    }
+    return { ok: true, staged, unstaged, untracked };
+  }
+
+  if (op === 'git.wsLog') {
+    const count = Math.min(500, Math.max(1, Number(payload.n) || 50));
+    const fmt = '%H%x1f%h%x1f%P%x1f%s%x1f%an%x1f%at%x1f%D%x1e';
+    const r = runGitReadOnly(cwd, ['log', '--all', `--max-count=${count}`, '--topo-order', `--format=${fmt}`]);
+    if (!r.ok) {
+      if (/does not have any commits/i.test(r.error || '')) return { ok: true, commits: [] };
+      return { ok: false, error: r.error || 'git log failed' };
+    }
+    const commits = r.stdout
+      .split('\x1e')
+      .map((rec) => rec.trim())
+      .filter(Boolean)
+      .map((rec) => {
+        const [sha, shortSha, parentsStr, subject, author, timeStr, refsStr] = rec.split('\x1f');
+        const parents = parentsStr ? parentsStr.split(' ').filter(Boolean) : [];
+        const refs = refsStr
+          ? refsStr.split(',').map((s) => s.trim()).filter(Boolean).map((s) => s.replace(/^HEAD -> /, ''))
+          : [];
+        return { sha, shortSha, parents, subject, author, time: Number(timeStr) || 0, refs };
+      });
+    return { ok: true, commits };
+  }
+
+  if (op === 'git.wsBranches') {
+    const r = runGitReadOnly(cwd, ['branch', '-a', '--format=%(HEAD)%09%(refname:short)%09%(refname)']);
+    if (!r.ok) return { ok: false, error: r.error || 'git branches failed' };
+    const local = [];
+    const remote = [];
+    let current = null;
+    for (const line of r.stdout.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const [head, shortName, fullRef] = line.split('\t');
+      if (!shortName) continue;
+      if (head === '*') current = shortName;
+      if (fullRef && fullRef.startsWith('refs/remotes/')) {
+        if (!shortName.endsWith('/HEAD')) remote.push(shortName);
+      } else {
+        local.push(shortName);
+      }
+    }
+    return { ok: true, local, remote, current };
+  }
+
+  if (op === 'git.wsAheadBehind') {
+    const up = runGitReadOnly(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+    if (!up.ok) return { ok: true, ahead: 0, behind: 0, upstream: null };
+    const upstream = up.stdout.trim() || null;
+    const lr = runGitReadOnly(cwd, ['rev-list', '--left-right', '--count', 'HEAD...@{u}']);
+    if (!lr.ok) return { ok: true, ahead: 0, behind: 0, upstream };
+    const [aStr, bStr] = lr.stdout.trim().split(/\s+/);
+    return { ok: true, ahead: Number(aStr) || 0, behind: Number(bStr) || 0, upstream };
+  }
+
+  return { ok: false, error: `unsupported workspace git op: ${op}` };
+}
+
 // ─── Main Daemon Runtime ────────────────────────────────────────────────────
 async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
@@ -1865,6 +1980,16 @@ async function main() {
     if (typeof msg.type === 'string' && msg.type.startsWith('fs.ws')) {
       try {
         const data = handleWorkspaceFsOp(msg.type, msg.payload || {});
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
+      } catch (err) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (typeof msg.type === 'string' && msg.type.startsWith('git.ws')) {
+      try {
+        const data = handleWorkspaceGitOp(msg.type, msg.payload || {});
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
       } catch (err) {
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });

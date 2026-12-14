@@ -1,8 +1,12 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
+import { sortProvidersForRemote, type RemoteMachineView } from '@shared/remoteMachines';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { CharacterPicker } from './CharacterPicker';
 import { ProviderLogo } from './ProviderLogo';
+import { Icon } from './Icon';
+import { RemoteFolderPickerModal } from './RemoteFolderPickerModal';
 import { useStore, type Agent } from '@/store/store';
 import type { OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
@@ -31,13 +35,19 @@ export interface EditAgentModalProps {
  * via updateAgent (engine changes apply on the next restart).
  */
 export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
+  const { t } = useTranslation();
   const modelCatalogState = useModelCatalog();
   const updateAgent = useStore((s) => s.updateAgent);
   const [config, setConfig] = useState<HarnessConfig | null>(null);
+  const [remoteMachines, setRemoteMachines] = useState<RemoteMachineView[]>([]);
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
 
   const [name, setName] = useState(agent.name);
   const [character, setCharacter] = useState<OfficeCharacterName>(agent.character);
   const [accent, setAccent] = useState<AccentColorName>(agent.accent);
+  const [execTarget, setExecTarget] = useState<'local' | 'remote'>(agent.remoteMachineId ? 'remote' : 'local');
+  const [remoteMachineId, setRemoteMachineId] = useState<string>(agent.remoteMachineId ?? '');
+  const [cwd, setCwd] = useState<string>(agent.cwd);
   const [provider, setProvider] = useState<AgentProvider>(
     inferAgentProvider(agent.command, agent.provider)
   );
@@ -47,6 +57,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
   useEffect(() => {
     void window.cth.getConfig().then(setConfig).catch(() => setConfig(null));
+    void window.cth.remoteListMachines?.().then((list) => {
+      if (Array.isArray(list)) setRemoteMachines(list);
+    }).catch(() => { /* ignore */ });
   }, []);
 
   // Keep form in sync when the selected agent changes while the modal is open.
@@ -54,14 +67,30 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setName(agent.name);
     setCharacter(agent.character);
     setAccent(agent.accent);
+    setExecTarget(agent.remoteMachineId ? 'remote' : 'local');
+    setRemoteMachineId(agent.remoteMachineId ?? '');
+    setCwd(agent.cwd);
     setProvider(inferAgentProvider(agent.command, agent.provider));
     setModel(agent.model);
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
   }, [agent.id]);
 
+  const isRemoteMode = execTarget === 'remote';
+  const selectedRemote = isRemoteMode
+    ? (remoteMachines.find((m) => m.id === remoteMachineId) ?? remoteMachines[0] ?? null)
+    : null;
+  const remoteProviderOrder = isRemoteMode && selectedRemote
+    ? sortProvidersForRemote(AGENT_PROVIDER_PRESETS, selectedRemote.detectedClis)
+    : { ordered: AGENT_PROVIDER_PRESETS, available: new Set<AgentProvider>() };
+
   const pickProvider = (id: AgentProvider) => {
     setProvider(id);
+    if (isRemoteMode) {
+      // Leave Model at CLI default on remote machines so remote config takes precedence.
+      setModel(undefined);
+      return;
+    }
     if (!config) {
       setModel(undefined);
       return;
@@ -71,13 +100,19 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   };
 
   const preset = providerPreset(provider);
-  // The Engine note is said only once the provider or model differs from the agent's (0.5.8, god, 9 Nov 2026).
-  const engineEdited = provider !== inferAgentProvider(agent.command, agent.provider) || (model ?? '') !== (agent.model ?? '');
+  const targetEdited = (isRemoteMode ? (selectedRemote?.id ?? remoteMachineId) : '') !== (agent.remoteMachineId ?? '')
+    || cwd.trim() !== agent.cwd;
+  // The Engine note is said only once the provider, model, or target differs from the agent's.
+  const engineEdited = provider !== inferAgentProvider(agent.command, agent.provider)
+    || (model ?? '') !== (agent.model ?? '')
+    || targetEdited;
 
   const save = () => {
     const trimmedName = name.trim() || agent.name;
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
+    const trimmedCwd = cwd.trim() || (isRemoteMode ? (selectedRemote?.defaultCwd || '~') : agent.cwd);
+    const leafProject = trimmedCwd.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop() || trimmedCwd;
     const command = config
       ? buildSpawnCommand(config, model, provider)
       : agent.command;
@@ -89,6 +124,11 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       provider,
       model,
       command,
+      cwd: trimmedCwd,
+      project: leafProject,
+      remoteMachineId: isRemoteMode ? (selectedRemote?.id ?? (remoteMachineId || undefined)) : undefined,
+      remoteMachineName: isRemoteMode ? (selectedRemote?.name ?? agent.remoteMachineName) : undefined,
+      remoteMachineMode: isRemoteMode ? (selectedRemote?.mode ?? agent.remoteMachineMode) : undefined,
       description: trimmedDescription,
       goal: trimmedGoal || undefined
     });
@@ -169,17 +209,107 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
               </Row>
             </Section>
 
+            <Section label={t('remoteMachines.execTarget')} hint="local · remote · cwd">
+              <Row label={t('remoteMachines.execTarget')}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {(['local', 'remote'] as const).map((target) => (
+                    <button
+                      key={target}
+                      type="button"
+                      onClick={() => {
+                        setExecTarget(target);
+                        if (target === 'remote') {
+                          const first = remoteMachines.find((m) => m.id === remoteMachineId) ?? remoteMachines[0] ?? null;
+                          if (first) {
+                            setRemoteMachineId(first.id);
+                            if (!agent.remoteMachineId || first.id !== agent.remoteMachineId) {
+                              setCwd(first.defaultCwd || '~');
+                            }
+                          }
+                        }
+                      }}
+                      style={{
+                        padding: '3px 10px 1px', border: 'none', cursor: 'pointer',
+                        fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
+                        background: execTarget === target ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
+                        boxShadow: execTarget === target
+                          ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
+                          : 'inset 0 0 0 1px var(--cth-ink-100)',
+                        color: 'var(--cth-ink-900)'
+                      }}
+                    >
+                      {target === 'local' ? t('remoteMachines.targetLocal') : t('remoteMachines.targetRemote')}
+                    </button>
+                  ))}
+                </div>
+                {isRemoteMode && (
+                  remoteMachines.length > 0 ? (
+                    <select
+                      value={selectedRemote?.id ?? remoteMachineId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setRemoteMachineId(id);
+                        const found = remoteMachines.find((m) => m.id === id);
+                        if (found) setCwd(found.defaultCwd || '~');
+                      }}
+                      style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)', marginTop: 4 }}
+                    >
+                      {remoteMachines.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} [{m.mode.toUpperCase()} · {t(`remoteMachines.status_${m.status}`)}]
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-600)' }}>
+                      {t('remoteMachines.noneConfigured')}
+                    </span>
+                  )
+                )}
+              </Row>
+              <Row label={isRemoteMode ? t('remoteMachines.remoteCwdLabel') : 'Working Folder'}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input
+                    value={cwd}
+                    onChange={(e) => setCwd(e.target.value)}
+                    placeholder={isRemoteMode ? (selectedRemote?.defaultCwd || '/home/dev/project') : '/path/to/project'}
+                    style={{ ...inputStyle, flex: 1, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)' }}
+                  />
+                  {isRemoteMode && selectedRemote && (
+                    <PixelButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setFolderPickerOpen(true)}
+                    >
+                      <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                        <Icon name="folder" /> {t('remoteMachines.browseRemote')}
+                      </span>
+                    </PixelButton>
+                  )}
+                </div>
+              </Row>
+            </Section>
+
             <Section label="Engine" hint="provider · model · next restart">
               <Row label="Provider">
+                {isRemoteMode && selectedRemote && (
+                  <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-600)', marginBottom: 4 }}>
+                    {selectedRemote.detectedClis.length > 0
+                      ? `${t('remoteMachines.remoteClisLabel')}: ${selectedRemote.detectedClis.join(', ')}`
+                      : t('remoteMachines.providerRemoteUnprobed', { name: selectedRemote.name })}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {AGENT_PROVIDER_PRESETS.map((p) => {
+                  {remoteProviderOrder.ordered.map((p) => {
                     const active = provider === p.id;
+                    const hasRemoteInfo = isRemoteMode && !!selectedRemote && selectedRemote.detectedClis.length > 0;
+                    const remoteAvail = !hasRemoteInfo || p.id === 'custom' || remoteProviderOrder.available.has(p.id);
                     return (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => pickProvider(p.id)}
-                        title={p.label}
+                        title={hasRemoteInfo ? `${p.label} · ${remoteAvail ? t('remoteMachines.providerRemoteAvailable') : t('remoteMachines.providerRemoteUnavailable')}` : p.label}
                         style={{
                           padding: '3px 8px 1px',
                           background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
@@ -188,11 +318,15 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                             : 'inset 0 0 0 1px var(--cth-ink-100)',
                           fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
                           color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none',
+                          opacity: remoteAvail || active ? 1 : 0.55,
                           display: 'inline-flex', alignItems: 'center', gap: 6
                         }}
                       >
                         <ProviderLogo provider={p.id} size={14} />
                         {p.label}
+                        {hasRemoteInfo && remoteProviderOrder.available.has(p.id) && (
+                          <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-mint-dark, var(--cth-ink-700))' }}>●</span>
+                        )}
                       </button>
                     );
                   })}
@@ -294,6 +428,17 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
           </div>
         </PixelPanel>
       </div>
+      {folderPickerOpen && selectedRemote && (
+        <RemoteFolderPickerModal
+          machine={selectedRemote}
+          initialPath={cwd.trim() || selectedRemote.defaultCwd || '~'}
+          onSelect={(selected) => {
+            setCwd(selected);
+            setFolderPickerOpen(false);
+          }}
+          onClose={() => setFolderPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }

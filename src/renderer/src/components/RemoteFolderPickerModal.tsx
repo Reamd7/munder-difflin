@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  isWindowsRemotePath,
   joinRemotePath,
   parseRemoteBreadcrumbs,
   type RemoteDirEntry,
@@ -58,7 +59,9 @@ export function RemoteFolderPickerModal({
   const [pathInput, setPathInput] = useState<string>(startPath);
   const [parentPath, setParentPath] = useState<string | null>(null);
   const [homePath, setHomePath] = useState<string>('~');
-  const [platform, setPlatform] = useState<string>(machine.platform ?? 'linux');
+  const [platform, setPlatform] = useState<string>(
+    machine.platform || (isWindowsRemotePath(startPath) ? 'win32' : '')
+  );
   const [entries, setEntries] = useState<RemoteDirEntry[]>([]);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState<boolean>(false);

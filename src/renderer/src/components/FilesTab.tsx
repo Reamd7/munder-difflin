@@ -5,13 +5,16 @@ import { useStore } from '@/store/store';
 
 export interface FilesTabProps {
   cwd: string;
+  remoteMachineId?: string | null;
 }
 
 function joinAbs(cwd: string, rel: string): string {
-  return rel ? `${cwd}/${rel}` : cwd;
+  const clean = cwd.replace(/\/+$/, '');
+  if (!rel) return cwd;
+  return clean === '' ? `/${rel}` : `${clean}/${rel}`;
 }
 
-export function FilesTab({ cwd }: FilesTabProps) {
+export function FilesTab({ cwd, remoteMachineId }: FilesTabProps) {
   const openFileInIde = useStore(s => s.openFileInIde);
   const [active, setActive] = useState<string | null>(null);
   const [treeWidth, setTreeWidth] = useState<number>(200);
@@ -55,6 +58,7 @@ export function FilesTab({ cwd }: FilesTabProps) {
       }}>
         <FileTree
           root={cwd}
+          remoteMachineId={remoteMachineId}
           activeRel={active ?? undefined}
           onOpenFile={(rel) => setActive(rel)}
           onCopyPath={onCopyPath}
@@ -88,6 +92,7 @@ export function FilesTab({ cwd }: FilesTabProps) {
       <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
         <CodeEditor
           root={cwd}
+          remoteMachineId={remoteMachineId}
           filePath={active}
           onOpenInIde={onOpenInIde}
           onCopyPath={active ? () => onCopyPath(active) : undefined}

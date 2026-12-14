@@ -555,3 +555,74 @@ export async function runSshWorkspaceFsOp<T extends Record<string, unknown>>(
   if (!out.ok || !out.data) return { ok: false, error: out.error ?? `SSH ${op} failed` };
   return { ok: true, data: out.data };
 }
+
+export type RemoteWorkspaceGitOp =
+  | 'git.wsIsRepo'
+  | 'git.wsBranch'
+  | 'git.wsStatus'
+  | 'git.wsLog'
+  | 'git.wsBranches'
+  | 'git.wsAheadBehind';
+
+export const REMOTE_SSH_WS_GIT_SCRIPT = [
+  '(()=>{',
+  'const fs=require("fs"),os=require("os"),path=require("path"),cp=require("child_process");',
+  'const cfg=JSON.parse(Buffer.from(process.argv[1],"base64").toString("utf8"));',
+  'const op=cfg.op,p=cfg.payload||{};',
+  'const expand=(x)=>{if(typeof x!=="string")return "";const t=x.trim();if(t==="~")return os.homedir();if(t.startsWith("~/")||t.startsWith("~\\\\"))return path.join(os.homedir(),t.slice(2));return t;};',
+  'const out=(obj)=>console.log("__MD_WS_GIT__"+JSON.stringify(obj));',
+  'const run=(cwd,args)=>{const r=cp.spawnSync("git",args,{cwd,encoding:"utf8",timeout:10000,maxBuffer:8*1024*1024,windowsHide:true});if(r.error)return{ok:false,stdout:"",error:r.error.message||String(r.error)};if(r.status!==0)return{ok:false,stdout:String(r.stdout||""),error:String(r.stderr||"").trim()||("git exited "+r.status)};return{ok:true,stdout:String(r.stdout||"")};};',
+  'try{',
+  'const rawCwd=typeof p.cwd==="string"?p.cwd.trim():"";',
+  'if(!rawCwd||rawCwd.includes("\\0"))return out({ok:false,error:"invalid cwd"});',
+  'const cwd=path.resolve(expand(rawCwd));',
+  'if(!fs.existsSync(cwd))return out(op==="git.wsIsRepo"?{ok:true,isRepo:false}:{ok:false,error:"directory not found: "+cwd});',
+  'if(op==="git.wsIsRepo"){const r=run(cwd,["rev-parse","--is-inside-work-tree"]);return out({ok:true,isRepo:r.ok&&r.stdout.trim()==="true"});}',
+  'if(op==="git.wsBranch"){const r=run(cwd,["symbolic-ref","--short","HEAD"]);if(r.ok)return out({ok:true,current:r.stdout.trim()||null,detached:false});const s=run(cwd,["rev-parse","--short","HEAD"]);if(s.ok)return out({ok:true,current:s.stdout.trim()||null,detached:true});return out({ok:false,error:s.error||r.error||"git branch failed"});}',
+  'if(op==="git.wsStatus"){const r=run(cwd,["status","--porcelain=v1","-uall"]);if(!r.ok)return out({ok:false,error:r.error||"git status failed"});const staged=[],unstaged=[],untracked=[];for(const l of r.stdout.split(/\\r?\\n/)){if(l.length<4)continue;const x=l[0],y=l[1];let f=l.slice(3);if(f.includes(" -> "))f=f.split(" -> ").pop()||f;if(x==="?"&&y==="?"){untracked.push(f);continue;}if(x!==" "&&x!=="?")staged.push({path:f,index:x,worktree:y});if(y!==" "&&y!=="?")unstaged.push({path:f,index:x,worktree:y});}return out({ok:true,staged,unstaged,untracked});}',
+  'if(op==="git.wsLog"){const n=Math.min(500,Math.max(1,Number(p.n)||50));const r=run(cwd,["log","--all","--max-count="+n,"--topo-order","--format=%H%x1f%h%x1f%P%x1f%s%x1f%an%x1f%at%x1f%D%x1e"]);if(!r.ok){if(/does not have any commits/i.test(r.error||""))return out({ok:true,commits:[]});return out({ok:false,error:r.error||"git log failed"});}const commits=r.stdout.split("\\x1e").map((x)=>x.trim()).filter(Boolean).map((rec)=>{const[sha,shortSha,ps,subject,author,ts,rs]=rec.split("\\x1f");return{sha,shortSha,parents:ps?ps.split(" ").filter(Boolean):[],subject,author,time:Number(ts)||0,refs:rs?rs.split(",").map((z)=>z.trim()).filter(Boolean).map((z)=>z.replace(/^HEAD -> /,"")):[]};});return out({ok:true,commits});}',
+  'if(op==="git.wsBranches"){const r=run(cwd,["branch","-a","--format=%(HEAD)%09%(refname:short)%09%(refname)"]);if(!r.ok)return out({ok:false,error:r.error||"git branches failed"});const local=[],remote=[];let current=null;for(const l of r.stdout.split(/\\r?\\n/)){if(!l.trim())continue;const[h,sn,fr]=l.split("\\t");if(!sn)continue;if(h==="*")current=sn;if(fr&&fr.startsWith("refs/remotes/")){if(!sn.endsWith("/HEAD"))remote.push(sn);}else local.push(sn);}return out({ok:true,local,remote,current});}',
+  'if(op==="git.wsAheadBehind"){const up=run(cwd,["rev-parse","--abbrev-ref","--symbolic-full-name","@{u}"]);if(!up.ok)return out({ok:true,ahead:0,behind:0,upstream:null});const upstream=up.stdout.trim()||null;const lr=run(cwd,["rev-list","--left-right","--count","HEAD...@{u}"]);if(!lr.ok)return out({ok:true,ahead:0,behind:0,upstream});const[a,b]=lr.stdout.trim().split(/\\s+/);return out({ok:true,ahead:Number(a)||0,behind:Number(b)||0,upstream});}',
+  'out({ok:false,error:"unsupported workspace git op: "+op});',
+  '}catch(e){out({ok:false,error:e&&e.message?e.message:String(e)});}',
+  '})();'
+].join('');
+
+export async function runSshWorkspaceGitOp<T extends Record<string, unknown>>(
+  machine: RemoteMachineRow,
+  op: RemoteWorkspaceGitOp,
+  payload: Record<string, unknown>,
+  timeoutMs = 15_000
+): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  const out = await runSshNodeScript<T>(
+    machine,
+    REMOTE_SSH_WS_GIT_SCRIPT,
+    { op, payload },
+    '__MD_WS_GIT__',
+    timeoutMs
+  );
+  if (!out.ok || !out.data) return { ok: false, error: out.error ?? `SSH ${op} failed` };
+  return { ok: true, data: out.data };
+}
+
+/** Build interactive `ssh -t ...` argv for opening a remote SSH terminal directly at `remoteCwd`. */
+export function buildInteractiveSshTerminalArgs(
+  machine: RemoteMachineRow,
+  remoteCwd: string
+): string[] {
+  const host = validateSshHost(machine.sshHost);
+  const base = buildSshBaseArgs(machine).filter((arg, idx, arr) => {
+    if (arg === 'BatchMode=yes') return false;
+    if (arg === '-o' && arr[idx + 1] === 'BatchMode=yes') return false;
+    return true;
+  });
+  const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const target = (remoteCwd || machine.defaultCwd || '~').trim() || '~';
+  const cdCmd = target === '~'
+    ? 'cd ~'
+    : target.startsWith('~/')
+      ? `cd ~/${sq(target.slice(2))}`
+      : `cd ${sq(target)}`;
+  const remoteCmd = `${cdCmd} && exec "\${SHELL:-/bin/sh}" -l`;
+  return ['-t', ...base, host, remoteCmd];
+}

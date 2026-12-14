@@ -101,10 +101,17 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
   // renders exactly what it did.
 
   const openTerminal = async () => {
+    // Agent Daemon (No-SSH) machines don't expose an OS shell: focus the embedded remote terminal tab instead.
+    if (agent.remoteMachineId && agent.remoteMachineMode === 'agent') {
+      setSidebarTab('terminal');
+      setOpenTerminalState('ok');
+      setTimeout(() => setOpenTerminalState('idle'), 1500);
+      return;
+    }
     setOpenTerminalState('opening');
     setOpenTerminalError(undefined);
     try {
-      const result = await window.cth.openTerminalAt(agent.cwd);
+      const result = await window.cth.openTerminalAt(agent.cwd, agent.remoteMachineId);
       if (result.ok) {
         setOpenTerminalState('ok');
         setTimeout(() => setOpenTerminalState('idle'), 1500);
@@ -287,7 +294,7 @@ export function AgentDetailPanel({ agent }: AgentDetailPanelProps) {
         )}
 
         {sidebarTab === 'git' && (
-          <GitTab cwd={agent.cwd} />
+          <GitTab cwd={agent.cwd} remoteMachineId={agent.remoteMachineId} />
         )}
 
         {sidebarTab === 'messages' && (

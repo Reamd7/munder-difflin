@@ -9,9 +9,10 @@ export type FolderFinding = 'workspace' | 'file' | null;
  *  folder as soon as it is picked or typed. It used to be found only at the
  *  last step's Open workspace, which sent the person back to the folder step
  *  in red for something that is not an error. */
-export function useFolderCheck(path: string): FolderFinding {
+export function useFolderCheck(path: string, disabled = false): FolderFinding {
   const [found, setFound] = useState<{ path: string; finding: FolderFinding } | null>(null);
   useEffect(() => {
+    if (disabled) { setFound(null); return; }
     const home = path.trim().replace(/[/\\]+$/, '');
     if (!home) { setFound(null); return; }
     let live = true;
@@ -26,7 +27,7 @@ export function useFolderCheck(path: string): FolderFinding {
       })();
     }, 200);
     return () => { live = false; clearTimeout(timer); };
-  }, [path]);
+  }, [path, disabled]);
   // A finding about the last folder is never shown under a new one.
-  return found && found.path === path ? found.finding : null;
+  return !disabled && found && found.path === path ? found.finding : null;
 }

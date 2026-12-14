@@ -12,6 +12,7 @@ import type {
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { RemoteFolderPickerModal } from './RemoteFolderPickerModal';
+import { useStore } from '@/store/store';
 
 const cardStyle: React.CSSProperties = {
   background: 'var(--cth-paper-100)',
@@ -260,11 +261,15 @@ export function RemoteMachinesPanel() {
   };
 
   const showBootstrap = async (id: string) => {
+    const machine = machines.find((m) => m.id === id);
+    if (machine && machine.mode !== 'agent') return;
     const res = await window.cth.remoteGetBootstrap(id);
     if (res.ok && res.bootstrap) setBootstrap(res.bootstrap);
   };
 
   const rotateToken = async (id: string) => {
+    const machine = machines.find((m) => m.id === id);
+    if (machine && machine.mode !== 'agent') return;
     const res = await window.cth.remoteRotateToken(id);
     if (res.ok && res.bootstrap) setBootstrap(res.bootstrap);
   };
@@ -275,6 +280,16 @@ export function RemoteMachinesPanel() {
   };
 
   const removeMachine = async (id: string) => {
+    const machine = machines.find((m) => m.id === id);
+    const affected = useStore.getState().agents.filter((a) => a.remoteMachineId === id && !a.archived);
+    const msg = affected.length > 0
+      ? t('remoteMachines.deleteConfirmWithAgents', {
+          name: machine?.name ?? id,
+          count: affected.length,
+          agents: affected.map((a) => a.name).join(', ')
+        })
+      : t('remoteMachines.deleteConfirm', { name: machine?.name ?? id });
+    if (!confirm(msg)) return;
     await window.cth.remoteDeleteMachine(id);
     if (bootstrap?.machineId === id) setBootstrap(null);
     await refresh();

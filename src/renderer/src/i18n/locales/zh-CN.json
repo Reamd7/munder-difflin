@@ -2715,6 +2715,9 @@
     "auditEmpty": "暂无安全审计事件。",
     "bootstrapTicketNotice": "采用 10 分钟一次性配对短票，首次加密握手成功后自动换发并落盘 0600 长期设备凭证。",
     "enrolledDevices": "已绑定 {{count}} 台设备凭证",
-    "revokeDevices": "吊销设备凭证"
+    "revokeDevices": "吊销设备凭证",
+    "deleteConfirm": "确定删除远端机器「{{name}}」吗？该机器上活跃的远端会话将被终止。",
+    "deleteConfirmWithAgents": "确定删除远端机器「{{name}}」吗？当前有 {{count}} 个智能体指向该机器（{{agents}}），其活跃会话将被终止。",
+    "remoteTerminalAgentModeHint": "免 SSH 节点请使用内置远端终端标签页。"
   }
 }

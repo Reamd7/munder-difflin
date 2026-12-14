@@ -2715,6 +2715,9 @@
     "auditEmpty": "No security audit events recorded yet.",
     "bootstrapTicketNotice": "Uses a 10-minute one-time pairing ticket that exchanges for a local 0600 device credential on first encrypted connect.",
     "enrolledDevices": "{{count}} device(s) bound",
-    "revokeDevices": "Revoke Devices"
+    "revokeDevices": "Revoke Devices",
+    "deleteConfirm": "Delete remote machine \"{{name}}\"? Active remote sessions on this machine will be terminated.",
+    "deleteConfirmWithAgents": "Delete remote machine \"{{name}}\"? {{count}} agent(s) currently target this machine ({{agents}}). Active sessions will be terminated.",
+    "remoteTerminalAgentModeHint": "Agent Daemon machines use the embedded remote terminal tab."
   }
 }

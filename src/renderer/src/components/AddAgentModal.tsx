@@ -414,6 +414,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // to find the worktree. They can still override the folder afterwards. Runs on
   // blur so we don't hit the resolver on every keystroke.
   const resolveFolderFromSession = async () => {
+    if (isRemoteMode) { setFolderNote(undefined); return; }
     const sid = resumeSessionId.trim();
     if (!sid) { setFolderNote(undefined); return; }
     const resolved = await window.cth.resolveSessionCwd(sid);
@@ -1146,25 +1147,27 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       </>
                     )}
 
-                    <Row label={tr('addAgent.resumeSession')}>
-                      <input
-                        value={resumeSessionId}
-                        onChange={(e) => { setResumeSessionId(e.target.value); setFolderNote(undefined); }}
-                        onBlur={resolveFolderFromSession}
-                        placeholder={tr('addAgent.resumePlaceholder')}
-                        style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)' }}
-                      />
-                      {folderNote && (
-                        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-mint, var(--cth-ink-700))' }}>
-                          {folderNote}
-                        </span>
-                      )}
-                      {resuming && (
-                        <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
-                          {tr('addAgent.resumeNote')}
-                        </span>
-                      )}
-                    </Row>
+                    {!isRemoteMode && (
+                      <Row label={tr('addAgent.resumeSession')}>
+                        <input
+                          value={resumeSessionId}
+                          onChange={(e) => { setResumeSessionId(e.target.value); setFolderNote(undefined); }}
+                          onBlur={resolveFolderFromSession}
+                          placeholder={tr('addAgent.resumePlaceholder')}
+                          style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)' }}
+                        />
+                        {folderNote && (
+                          <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-mint, var(--cth-ink-700))' }}>
+                            {folderNote}
+                          </span>
+                        )}
+                        {resuming && (
+                          <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
+                            {tr('addAgent.resumeNote')}
+                          </span>
+                        )}
+                      </Row>
+                    )}
                   </>
                 )}
 
