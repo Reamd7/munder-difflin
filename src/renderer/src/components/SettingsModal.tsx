@@ -215,6 +215,40 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
     setOrchLastingOn(next);
     stage({ orchestratorMayAddLasting: next } as Partial<HarnessConfig>);
   };
+  const clampWorkers = (raw: string): number => {
+    const n = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(n) ? Math.min(20, Math.max(1, Math.round(n))) : 4;
+  };
+  const clampTempsPerAgent = (raw: string): number => {
+    const n = Number(raw);
+    return raw.trim() !== '' && Number.isFinite(n) ? Math.min(10, Math.max(0, Math.round(n))) : 2;
+  };
+  const [maxWorkersVal, setMaxWorkersVal] = useState<string>(String(cfgX.maxConcurrentWorkers ?? 4));
+  const [maxTempsPerAgentVal, setMaxTempsPerAgentVal] = useState<string>(String(cfgX.maxTempsPerAgent ?? 2));
+  const onMaxWorkersChange = (raw: string): void => {
+    setMaxWorkersVal(raw);
+    const n = Number(raw);
+    if (raw.trim() !== '' && Number.isFinite(n)) {
+      stage({ maxConcurrentWorkers: Math.min(20, Math.max(1, Math.round(n))) } as Partial<HarnessConfig>);
+    }
+  };
+  const onMaxWorkersBlur = (): void => {
+    const clamped = clampWorkers(maxWorkersVal);
+    setMaxWorkersVal(String(clamped));
+    stage({ maxConcurrentWorkers: clamped } as Partial<HarnessConfig>);
+  };
+  const onMaxTempsPerAgentChange = (raw: string): void => {
+    setMaxTempsPerAgentVal(raw);
+    const n = Number(raw);
+    if (raw.trim() !== '' && Number.isFinite(n)) {
+      stage({ maxTempsPerAgent: Math.min(10, Math.max(0, Math.round(n))) } as Partial<HarnessConfig>);
+    }
+  };
+  const onMaxTempsPerAgentBlur = (): void => {
+    const clamped = clampTempsPerAgent(maxTempsPerAgentVal);
+    setMaxTempsPerAgentVal(String(clamped));
+    stage({ maxTempsPerAgent: clamped } as Partial<HarnessConfig>);
+  };
   const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'claude-opus-5-5');
   const saveDefaultModel = (id: string): void => {
     setDefaultModelSel(id);
@@ -452,6 +486,10 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
       if (!alive) return;
       const cc = c as BreakerCfgView;
       setVelocityCeiling(cc.circuitBreaker?.tokenVelocityPerMin != null ? String(cc.circuitBreaker.tokenVelocityPerMin) : '');
+      const nextWorkers = (cc as { maxConcurrentWorkers?: number }).maxConcurrentWorkers;
+      const nextPerAgent = (cc as { maxTempsPerAgent?: number }).maxTempsPerAgent;
+      setMaxWorkersVal(String(typeof nextWorkers === 'number' && Number.isFinite(nextWorkers) ? nextWorkers : 4));
+      setMaxTempsPerAgentVal(String(typeof nextPerAgent === 'number' && Number.isFinite(nextPerAgent) ? nextPerAgent : 2));
       const kgOn = (cc as { knowledgeGraph?: { enabled?: boolean } }).knowledgeGraph?.enabled === true;
       setKgEnabled(kgOn);
     }).catch(() => { /* keep prop-seeded values */ });
@@ -942,6 +980,53 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
                           <PixelButton variant={orchLastingOn ? 'primary' : 'secondary'} size="sm" onClick={toggleOrchLasting}>
                             {orchLastingOn ? t('settings.autonomy.lastingYes', { god: godName }) : t('settings.autonomy.lastingNo')}
                           </PixelButton>
+                        </div>
+                      </div>
+
+                      <div style={{ height: 1, background: 'var(--cth-ink-300)' }} />
+
+                      {/* Temp worker concurrency limits: floor-wide cap and per-agent cap */}
+                      <div>
+                        <div style={sectionHead}>
+                          {t('settings.autonomy.tempConcurrency')}
+                        </div>
+                        <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 220px', ...slackLabelStyle }}>
+                            {t('settings.autonomy.maxConcurrentWorkers')}
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              step={1}
+                              data-max-concurrent-workers
+                              value={maxWorkersVal}
+                              onChange={(e) => onMaxWorkersChange(e.target.value)}
+                              onBlur={onMaxWorkersBlur}
+                              placeholder="4"
+                              style={{ ...slackInputStyle, width: 140 }}
+                            />
+                            <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', lineHeight: '16px', color: 'var(--cth-ink-500)', textTransform: 'none' }}>
+                              {t('settings.autonomy.maxConcurrentWorkersDesc')}
+                            </span>
+                          </label>
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 220px', ...slackLabelStyle }}>
+                            {t('settings.autonomy.maxTempsPerAgent')}
+                            <input
+                              type="number"
+                              min={0}
+                              max={10}
+                              step={1}
+                              data-max-temps-per-agent
+                              value={maxTempsPerAgentVal}
+                              onChange={(e) => onMaxTempsPerAgentChange(e.target.value)}
+                              onBlur={onMaxTempsPerAgentBlur}
+                              placeholder="2"
+                              style={{ ...slackInputStyle, width: 140 }}
+                            />
+                            <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', lineHeight: '16px', color: 'var(--cth-ink-500)', textTransform: 'none' }}>
+                              {t('settings.autonomy.maxTempsPerAgentDesc')}
+                            </span>
+                          </label>
                         </div>
                       </div>
 

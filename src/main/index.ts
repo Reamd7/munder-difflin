@@ -139,7 +139,15 @@ import { guardNavigation } from './navigationGuard';
 import { debugSwitch, devRendererUrl, floorFoldersAllowed, floorRefusedWords, FLOOR_REFUSED_TITLE } from './packagedRoads';
 import { RosterStore } from './roster';
 import { buildWorkerLaunch, cloneBrief, cloneEngine, savedCardOf } from './workerLaunch';
-import { INBOUND_TEMP_WAIT_MS, resolveMaxTempsPerAgent } from '../shared/responder';
+import {
+  INBOUND_TEMP_WAIT_MS,
+  MAX_CONCURRENT_WORKERS_MAX,
+  MAX_CONCURRENT_WORKERS_MIN,
+  MAX_TEMPS_PER_AGENT_MAX,
+  MAX_TEMPS_PER_AGENT_MIN,
+  resolveMaxConcurrentWorkers,
+  resolveMaxTempsPerAgent
+} from '../shared/responder';
 import type { InboundSource } from './inboundTemp';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, WORKER_WAKE_REPORT_MS, WORKER_WAKE_STALL_MS, activityEvidenceAt, type WorkerWakeFacts } from './workerWake';
@@ -5787,6 +5795,18 @@ function updateLocalConfig(patch: Partial<HarnessConfig>): HarnessConfig {
   if ('seasonalTheme' in patch) {
     patch.seasonalTheme = patch.seasonalTheme === 'halloween' || patch.seasonalTheme === 'none' ? patch.seasonalTheme : undefined;
   }
+  if (patch && 'maxConcurrentWorkers' in patch) {
+    const raw = Number(patch.maxConcurrentWorkers);
+    patch.maxConcurrentWorkers = Number.isFinite(raw)
+      ? Math.min(MAX_CONCURRENT_WORKERS_MAX, Math.max(MAX_CONCURRENT_WORKERS_MIN, Math.round(raw)))
+      : resolveMaxConcurrentWorkers(undefined);
+  }
+  if (patch && 'maxTempsPerAgent' in patch) {
+    const raw = Number(patch.maxTempsPerAgent);
+    patch.maxTempsPerAgent = Number.isFinite(raw)
+      ? Math.min(MAX_TEMPS_PER_AGENT_MAX, Math.max(MAX_TEMPS_PER_AGENT_MIN, Math.round(raw)))
+      : resolveMaxTempsPerAgent(undefined);
+  }
   const next = writeConfig(patch);
   // Live opt-in/out from Settings → Privacy (TELEMETRY.md).
   if (typeof patch?.telemetryEnabled === 'boolean') analytics.setEnabled(patch.telemetryEnabled);
@@ -8487,7 +8507,7 @@ async function ephemeralWorkerTick(): Promise<void> {
   workerTickRunning = true;
   try {
     const cfg = readConfig();
-    const maxWorkers = Math.max(1, cfg.maxConcurrentWorkers ?? 4);
+    const maxWorkers = resolveMaxConcurrentWorkers(cfg.maxConcurrentWorkers);
     const idleTimeoutMs = Math.max(1, cfg.workerIdleTimeoutMinutes ?? 20) * 60_000;
     // Per-worker token cap. 0 = UNLIMITED (the default — wired but never throttles
     // unless a positive cap is set per-request or via defaultWorkerTokenCap).
@@ -8738,7 +8758,7 @@ ipcMain.handle('workers:list', (): { live: WorkerSnapshot[]; preserved: Preserve
   const preserved: PreservedSnapshot[] = [...preservedWorktrees.values()].map((e) => ({
     workerId: e.workerId, wtPath: e.wtPath, baseBranch: e.baseBranch, preservedAt: e.preservedAt
   }));
-  return { live, preserved, maxWorkers: Math.max(1, cfg.maxConcurrentWorkers ?? 4) };
+  return { live, preserved, maxWorkers: resolveMaxConcurrentWorkers(cfg.maxConcurrentWorkers) };
 });
 
 

@@ -63,11 +63,24 @@ export function resolveWebhookReceiver(endpointTo: unknown, webhookDefault: unkn
 
 /** How many temps one lasting agent may run at once when the setting is unset,
  *  and the most it can be set to. */
+export const MAX_CONCURRENT_WORKERS_MIN = 1;
+export const MAX_CONCURRENT_WORKERS_MAX = 20;
+export const MAX_CONCURRENT_WORKERS_DEFAULT = 4;
+
+export function resolveMaxConcurrentWorkers(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= MAX_CONCURRENT_WORKERS_MIN && v <= MAX_CONCURRENT_WORKERS_MAX
+    ? Math.floor(v)
+    : MAX_CONCURRENT_WORKERS_DEFAULT;
+}
+
+export const MAX_TEMPS_PER_AGENT_MIN = 0;
 export const MAX_TEMPS_PER_AGENT_DEFAULT = 2;
-export const MAX_TEMPS_PER_AGENT_MAX = 4;
+export const MAX_TEMPS_PER_AGENT_MAX = 10;
 
 export function resolveMaxTempsPerAgent(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_TEMPS_PER_AGENT_MAX ? Math.floor(v) : MAX_TEMPS_PER_AGENT_DEFAULT;
+  return typeof v === 'number' && Number.isFinite(v) && v >= MAX_TEMPS_PER_AGENT_MIN && v <= MAX_TEMPS_PER_AGENT_MAX
+    ? Math.floor(v)
+    : MAX_TEMPS_PER_AGENT_DEFAULT;
 }
 
 /** The agents a temp may be cloned from, and the agents that may start a temp. */

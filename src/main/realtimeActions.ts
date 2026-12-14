@@ -170,7 +170,7 @@ const SETTING_POLICY: Record<string, {
   // + distinct token (god's line, 9 Sep 2026: a setting that removes a
   // spending ceiling is in the same class as a hire)
   autoMode: { tier: 'confirm', type: 'boolean' },
-  maxConcurrentWorkers: { tier: 'confirm', type: 'number', min: 1, max: 16 },
+  maxConcurrentWorkers: { tier: 'confirm', type: 'number', min: 1, max: 20 },
   maxTurns: { tier: 'confirm', type: 'number', min: 1, max: 1000 }
 };
 
