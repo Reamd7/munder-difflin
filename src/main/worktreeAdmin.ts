@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { listWorktrees, removeWorktree, worktreeWorkSummary } from './git';
-import { linkWorktreeDeps, unlinkWorktreeDeps } from './worktreeDeps';
+import { isManagedWorktreeDepsDir, linkWorktreeDeps, unlinkWorktreeDeps } from './worktreeDeps';
 import {
   isSameOrInside, worktreeDeleteVerdict,
   type WorktreeDeleteRefusal, type WorktreeRow, type WorktreeWork
@@ -202,7 +202,10 @@ async function walkSize(root: string): Promise<number> {
       const child = join(dir, name);
       let s;
       try { s = await lstat(child); } catch { continue; }
-      if (s.isDirectory()) await walk(child, depth + 1);
+      if (s.isDirectory()) {
+        if (depth === 0 && name === 'node_modules' && await isManagedWorktreeDepsDir(child)) continue;
+        await walk(child, depth + 1);
+      }
       else total += s.size;
     }
   };
