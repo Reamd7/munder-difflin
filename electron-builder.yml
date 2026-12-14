@@ -52,6 +52,15 @@ extraResources:
   # repo resources/skills). Directory copy preserves the <id>/SKILL.md tree.
   - from: resources/skills
     to: skills
+  # Super-Agent worker CLI (`md-work.cjs`), standalone CLI (`md-cli.cjs`), and
+  # Scheme B remote worker daemon (`md-remote-worker.cjs`). Resolved via
+  # `officePaths().bundled(...)` -> `<process.resourcesPath>/<name>` in packaged runs.
+  - from: resources/md-work.cjs
+    to: md-work.cjs
+  - from: resources/md-remote-worker.cjs
+    to: md-remote-worker.cjs
+  - from: resources/md-cli.cjs
+    to: md-cli.cjs
 
 asarUnpack:
   - "**/node_modules/node-pty/**"

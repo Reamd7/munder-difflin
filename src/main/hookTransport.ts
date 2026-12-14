@@ -118,15 +118,38 @@ export function chooseHookTransport(input: {
   return { path: 'http', port: input.endpoint.port, token: input.endpoint.token };
 }
 
-/** Append the loopback names to a NO_PROXY value, keeping whatever the user had.
+/** Strip wrapping single/double quotes (including nested quotes) around a NO_PROXY value or token. */
+function stripOuterQuotes(raw: string): string {
+  let s = raw.trim();
+  while (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/** Append the loopback names (`127.0.0.1`, `localhost`, `::1`) to a NO_PROXY value,
+ *  keeping whatever the user had while stripping stray quotes and deduplicating
+ *  case-insensitively.
  *  Claude Code sends http hooks through HTTP_PROXY / HTTPS_PROXY like any other
  *  request (seen live), which would hand the token to the proxy in plain text and,
  *  behind a proxy that cannot reach this machine's loopback, fail every hook open. */
 export function withLoopbackNoProxy(existing: string | undefined): string {
-  const parts = (existing ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  for (const host of ['127.0.0.1', 'localhost']) {
-    if (!parts.includes(host)) parts.push(host);
-  }
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  const add = (raw: string): void => {
+    const cleaned = stripOuterQuotes(raw).replace(/^["']+|["']+$/g, '').trim();
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    parts.push(cleaned);
+  };
+  const whole = stripOuterQuotes(existing ?? '');
+  for (const part of whole.split(',')) add(part);
+  for (const host of ['127.0.0.1', 'localhost', '::1']) add(host);
   return parts.join(',');
 }
 

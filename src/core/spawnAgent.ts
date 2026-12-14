@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve, sep, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { resolveCommand as resolveCliCommand } from '../main/shellEnv';
+import { applyProxyEnvPatch } from '../main/proxyEnv';
 import { releaseClaudeSession } from '../main/claudeSessionRelease';
 import { effectiveMcp, enabledCustomMcp, sanitizeAgentMcp } from '../shared/agentMcp';
 import { skillsOffFor, skillsOffSupported } from '../shared/agentSkills';
@@ -513,7 +514,11 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
             // The shared palace is mutated by the agent's own `mempalace` calls, so
             // the OS sandbox must let it through (empty when memory is off).
             extraWritableDirs: [memory.env().MEMPALACE_PALACE_PATH].filter((p): p is string => !!p),
-            hookTransport
+            hookTransport,
+            baseEnv: {
+              ...applyProxyEnvPatch(process.env, ptyManager.getEnvDefaults?.() ?? {}),
+              ...(opts.env ?? {})
+            }
           }
         );
         opts.args = [...(opts.args ?? []), ...inj.args];

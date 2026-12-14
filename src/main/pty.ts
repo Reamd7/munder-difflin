@@ -7,8 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { ensureKilled, hardKillTree } from './procKill';
 import type { AgentLedger } from './staleAgents';
 import { expandTilde } from './fs';
-import { buildPtyEnv } from './ptyEnv';
-import { commonBinDirs, findCommandOnPath, forgetShellLookups, isSafeCommandName, shellPathGeneration, userShellPath, windowsFallbackCandidates } from './shellEnv';
+import { buildPtyEnv, type EnvOverrides } from './ptyEnv';
+import { commonBinDirs, envWithPath, findCommandOnPath, forgetShellLookups, isSafeCommandName, shellPathGeneration, userShellPath, windowsFallbackCandidates } from './shellEnv';
 
 /** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
  *  shim literally named `node`) to a child's PATH.
@@ -580,8 +580,9 @@ export class PtyManager {
 
   /** Optional host-level env defaults (e.g. auto-detected HTTP_PROXY/HTTPS_PROXY + NO_PROXY)
    *  merged beneath per-agent `opts.env` for every PTY spawn and CLI probe (`agy`, `claude`, `codex`, etc.). */
-  private envDefaults?: () => Record<string, string>;
-  setEnvDefaults(fn: (() => Record<string, string>) | undefined): void { this.envDefaults = fn; }
+  private envDefaults?: () => EnvOverrides;
+  setEnvDefaults(fn: (() => EnvOverrides) | undefined): void { this.envDefaults = fn; }
+  getEnvDefaults(): EnvOverrides { return this.envDefaults?.() ?? {}; }
 
   /** Buffer a chunk and make sure a flush is scheduled.
    *
@@ -639,12 +640,12 @@ export class PtyManager {
   /** The environment a child spawned with this agent env would get (same user
    *  PATH and the same strip as spawn()), for a short helper that must see
    *  exactly what the agent sees: the sign in check (batch 2). */
-  childEnv(agentEnv?: Record<string, string>): Record<string, string> {
+  childEnv(agentEnv?: EnvOverrides): Record<string, string> {
     const userPath = withHiveRuntimeFallback(
-      process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
+      userShellPath(),
       agentEnv?.HIVE_ROOT
     );
-    const mergedAgentEnv = { ...(this.envDefaults?.() ?? {}), ...(agentEnv ?? {}) };
+    const mergedAgentEnv: EnvOverrides = { ...(this.envDefaults?.() ?? {}), ...(agentEnv ?? {}) };
     return buildPtyEnv(process.env, userPath, mergedAgentEnv);
   }
 
@@ -712,25 +713,37 @@ export class PtyManager {
       // files are not directly spawnable by node-pty's CreateProcess (error 193);
       // spawn() either decodes the shim to its real interpreter or, failing that,
       // routes it through `cmd.exe /c` (see resolveWindowsShimSpawn below).
-      try {
-        // No `shell:true`: `command` is proven metacharacter-free above, and
-        // running `where` directly keeps cmd.exe from re-parsing the argument.
-        const res = spawnSync('where', [command], { encoding: 'utf8', timeout: 3000 });
-        const lines = (res.stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-        const pathExts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
-          .split(';').map((e) => e.trim().toUpperCase()).filter(Boolean);
-        const isExecutable = (p: string): boolean => {
-          const dot = p.lastIndexOf('.');
-          const sep = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
-          if (dot <= sep) return false; // no extension on the basename
-          return pathExts.includes(p.slice(dot).toUpperCase());
-        };
-        const exe = lines.find((p) => isExecutable(p) && existsSync(p));
-        if (exe) return { path: exe, found: true };
-      } catch { /* fall through */ }
+      const pathExts = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD')
+        .split(';').map((e) => e.trim().toUpperCase()).filter(Boolean);
+      const isExecutable = (p: string): boolean => {
+        const dot = p.lastIndexOf('.');
+        const sep = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
+        if (dot <= sep) return false; // no extension on the basename
+        return pathExts.includes(p.slice(dot).toUpperCase());
+      };
+      const whereInEnv = (env?: NodeJS.ProcessEnv): string | undefined => {
+        try {
+          // No `shell:true`: `command` is proven metacharacter-free above, and
+          // running `where` directly keeps cmd.exe from re-parsing the argument.
+          const res = spawnSync('where', [command], { encoding: 'utf8', timeout: 3000, ...(env ? { env } : {}) });
+          const lines = (res.stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          return lines.find((p) => isExecutable(p) && existsSync(p));
+        } catch {
+          return undefined;
+        }
+      };
+      const exe = whereInEnv();
+      if (exe) return { path: exe, found: true };
       // Common Windows install locations (npm global = %APPDATA%\npm\<cmd>.cmd).
       const winCandidates = windowsFallbackCandidates(command);
       for (const c of winCandidates) if (existsSync(c)) return { path: c, found: true };
+      // Also probe refreshed HKLM+HKCU registry PATH so tools installed after app
+      // launch are discovered even when process.env.PATH is stale.
+      const refreshed = userShellPath();
+      if (refreshed && refreshed !== (process.env.PATH || '')) {
+        const regExe = whereInEnv(envWithPath(refreshed));
+        if (regExe) return { path: regExe, found: true };
+      }
       // Last resort — let node-pty try; will fail with ENOENT if missing.
       return { path: command, found: false };
     }
@@ -821,7 +834,7 @@ export class PtyManager {
       // the interactive-shell launch it replaces cost ~1s of main-thread freeze
       // on EVERY spawn.
       const userPath = withHiveRuntimeFallback(
-        process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
+        userShellPath(),
         opts.env?.HIVE_ROOT
       );
 

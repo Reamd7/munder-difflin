@@ -43,37 +43,22 @@ const CLAUDE_CONFIG_KEEP = new Set([
   'CLAUDE_CODE_USE_VERTEX'
 ]);
 
+export type EnvOverrides = Record<string, string | undefined>;
+
 export function buildPtyEnv(
   parentEnv: NodeJS.ProcessEnv,
   userPath: string,
-  agentEnv?: Record<string, string>,
+  agentEnv?: EnvOverrides,
   platform: NodeJS.Platform = process.platform
 ): Record<string, string> {
   // Layer 1 — inherit, minus the parent session's Claude identity. Only this
   // layer is stripped: a marker set deliberately via `agentEnv` below survives,
   // so per-agent environment overrides (and future per-agent env features)
   // cannot be silently wiped by the strip.
-  const inherited: Record<string, string> = {};
-  // Started by `npm run` (a dev build): npm put its own npm_config_* and
-  // npm_package_* into our env. They are npm's, not the person's, and
-  // npm_config_prefix makes nvm print "nvm is not compatible with the
-  // npm_config_prefix environment variable" in every agent terminal (founder
-  // 25 Sep). A packaged app never has them; an exported NPM_CONFIG_* stays.
   const fromNpmRun = typeof parentEnv.npm_lifecycle_event === 'string';
-  for (const [k, v] of Object.entries(parentEnv)) {
-    if (v === undefined) continue;
-    if (CLAUDE_MARKER_RE.test(k) && !CLAUDE_CONFIG_KEEP.has(k)) continue;
-    if (fromNpmRun && (/^npm_/.test(k) || k === 'INIT_CWD')) continue;
-    // Windows keeps the search path as `Path`, and its environment ignores case,
-    // so an inherited `Path` beside the `PATH` below is two copies of one
-    // variable, and which one the child sees is not ours to choose. Drop every
-    // spelling; the one PATH below (the agent's, with the hive runtime folder
-    // the hook wrappers live in) is then the only one (plan F, gate of #190).
-    if (platform === 'win32' && k.toLowerCase() === 'path') continue;
-    inherited[k] = v;
-  }
-  return {
-    ...inherited,
+  const result: Record<string, string> = {};
+
+  const appDefaults: Record<string, string> = {
     PATH: userPath,
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
@@ -96,8 +81,82 @@ export function buildPtyEnv(
           LANG: parentEnv.LANG ?? 'en_US.UTF-8',
           LC_CTYPE:
             parentEnv.LC_ALL ?? parentEnv.LC_CTYPE ?? parentEnv.LANG ?? 'en_US.UTF-8'
-        }),
-    // Per-agent hive identity (AGENT_ID, HIVE_ROOT, …) when provided.
-    ...(agentEnv ?? {})
+        })
   };
+
+  if (platform !== 'win32') {
+    for (const [k, v] of Object.entries(parentEnv)) {
+      if (v === undefined) continue;
+      if (CLAUDE_MARKER_RE.test(k) && !CLAUDE_CONFIG_KEEP.has(k)) continue;
+      if (fromNpmRun && (/^npm_/.test(k) || k === 'INIT_CWD')) continue;
+      result[k] = v;
+    }
+    Object.assign(result, appDefaults);
+    if (agentEnv) {
+      for (const [k, v] of Object.entries(agentEnv)) {
+        if (v === undefined) delete result[k];
+        else result[k] = v;
+      }
+    }
+    return result;
+  }
+
+  // Windows environment blocks are case-insensitive: writing two spellings of
+  // the same key (e.g. `Path` + `PATH`, `HTTP_PROXY` + `http_proxy`, `NO_PROXY`
+  // + `no_proxy`) into CreateProcess produces duplicate keys whose precedence
+  // is undefined across runtimes. Deduplicate ALL keys case-insensitively across
+  // every layer so higher-priority layers win cleanly and `undefined` overrides
+  // genuinely delete inherited variables regardless of casing.
+  const lowerToKey = new Map<string, string>();
+  const applyEntry = (k: string, v: string | undefined, seenInLayer: Set<string>): void => {
+    const lower = k.toLowerCase();
+    const prevKey = lowerToKey.get(lower);
+    if (v === undefined) {
+      if (prevKey !== undefined) {
+        delete result[prevKey];
+        lowerToKey.delete(lower);
+      }
+      return;
+    }
+    const alreadyInLayer = seenInLayer.has(lower);
+    if (prevKey !== undefined) {
+      if (prevKey === k) {
+        result[k] = v;
+        seenInLayer.add(lower);
+        return;
+      }
+      // Within the same layer, if a POSIX-compatibility lowercase twin repeats
+      // the exact value just written (e.g. HTTP_PROXY + http_proxy), keep the
+      // canonical first spelling instead of flipping casing.
+      if (alreadyInLayer && result[prevKey] === v) {
+        return;
+      }
+      delete result[prevKey];
+    }
+    result[k] = v;
+    lowerToKey.set(lower, k);
+    seenInLayer.add(lower);
+  };
+
+  const seenParent = new Set<string>();
+  for (const [k, v] of Object.entries(parentEnv)) {
+    if (v === undefined) continue;
+    if (CLAUDE_MARKER_RE.test(k) && !CLAUDE_CONFIG_KEEP.has(k)) continue;
+    if (fromNpmRun && (/^npm_/.test(k) || k === 'INIT_CWD')) continue;
+    applyEntry(k, v, seenParent);
+  }
+
+  const seenDefaults = new Set<string>();
+  for (const [k, v] of Object.entries(appDefaults)) {
+    applyEntry(k, v, seenDefaults);
+  }
+
+  if (agentEnv) {
+    const seenAgent = new Set<string>();
+    for (const [k, v] of Object.entries(agentEnv)) {
+      applyEntry(k, v, seenAgent);
+    }
+  }
+
+  return result;
 }

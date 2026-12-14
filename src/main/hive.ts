@@ -92,6 +92,23 @@ import { HOOK_TOKEN_ENV, PROMPT_HOOK_TIMEOUT_S, httpHookEntry, httpHookHost, wit
 import type { OfficeHost } from '../core/host';
 import { holdsRestore, isLive, nextQuickExits, sweptByOldStartup, type RestoreHold } from '../shared/agentLive';
 
+/** Collect all case-insensitive `NO_PROXY` values from `baseEnv` (falling back to
+ *  `process.env` when omitted) and `env`, then merge cleanly with loopback hosts. */
+function mergeNoProxyEnv(
+  baseEnv: Record<string, string | undefined> | undefined,
+  env: Record<string, string>
+): string {
+  const values: string[] = [];
+  for (const source of [baseEnv ?? process.env, env]) {
+    for (const [k, v] of Object.entries(source)) {
+      if (k.toLowerCase() === 'no_proxy' && typeof v === 'string' && v.trim()) {
+        values.push(v);
+      }
+    }
+  }
+  return withLoopbackNoProxy(values.join(','));
+}
+
 /** The subset of HarnessConfig the hive consumes for the default-MCP merge.
  *  Kept as a local shape so hive.ts never imports the foundation-owned config
  *  module just for a type. */
@@ -960,7 +977,7 @@ export class HiveManager {
     try {
       // Never a blocking shell: before the login shell has answered this is
       // the fallback PATH, and refreshNodeLauncher() looks again once it has.
-      const pathValue = process.platform === 'win32' ? (process.env.PATH || '') : userShellPath();
+      const pathValue = userShellPath();
       const node = findNodeOnPath(pathValue);
       if (this.systemNodeCache !== undefined && node === this.systemNodeSeen) {
         this.systemNodeGen = gen;
@@ -1589,6 +1606,9 @@ export class HiveManager {
        *  decided by the caller (hookTransport.ts chooseHookTransport). Undefined
        *  means nobody decided, so the command hooks are written as before. */
       hookTransport?: HookTransport;
+      /** Effective base env (already merged with proxyEnv) so NO_PROXY merges
+       *  incrementally instead of overwriting proxyEnv's `::1` and ProxyOverride. */
+      baseEnv?: Record<string, string | undefined>;
     } = {}
   ): Promise<SpawnInjection> {
     const root = this.root();
@@ -1891,8 +1911,9 @@ export class HiveManager {
       }
       const deg = degraded ? { degraded } : {};
       // Ensure non-Claude CLIs (agy, codex, opencode, qwen, gemini, grok, kimi) also bypass
-      // HTTP_PROXY/HTTPS_PROXY for local loopback services (MD_WORK_ENDPOINT, hooks, MCP).
-      const nonClaudeNoProxy = withLoopbackNoProxy(env.NO_PROXY ?? env.no_proxy ?? process.env.NO_PROXY ?? process.env.no_proxy);
+      // HTTP_PROXY/HTTPS_PROXY for local loopback services (MD_WORK_ENDPOINT, hooks, MCP),
+      // merging incrementally with proxyEnv's NO_PROXY rather than overwriting with raw process.env.
+      const nonClaudeNoProxy = mergeNoProxyEnv(opts.baseEnv, env);
       env.NO_PROXY = nonClaudeNoProxy;
       env.no_proxy = nonClaudeNoProxy;
       if (preset.seedDelivery === 'type-into-tui') return { args: [...preArgs], env, seedPrompt: prompt, ...deg };
@@ -1929,8 +1950,9 @@ export class HiveManager {
       env.HIVE_SOCK = sock;
       // Claude Code routes an http hook through HTTP_PROXY / HTTPS_PROXY like any
       // other request, token header included. Loopback always bypasses the proxy;
-      // the user's own NO_PROXY entries are kept.
-      const noProxy = withLoopbackNoProxy(process.env.NO_PROXY ?? process.env.no_proxy);
+      // proxyEnv's resolved NO_PROXY (including `::1` and Windows ProxyOverride)
+      // and the user's own entries are merged incrementally.
+      const noProxy = mergeNoProxyEnv(opts.baseEnv, env);
       env.NO_PROXY = noProxy;
       env.no_proxy = noProxy;
       const transport = opts.hookTransport;

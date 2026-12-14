@@ -87,17 +87,26 @@ test('buildProxyEnvPatch enforces priority (config > env > windows-system), dire
   assert.ok(winPatch.NO_PROXY.includes('internal.corp'));
   assert.ok(!winPatch.NO_PROXY.includes('10.*'));
 
-  // 3) 'direct' explicitly clears proxy vars
+  // 3) 'direct' explicitly removes proxy vars (including ALL_PROXY) rather than setting ""
   const directRes = resolveProxySettings({
     configuredProxy: 'direct',
-    parentEnv: { HTTP_PROXY: 'http://127.0.0.1:7890' },
+    parentEnv: { HTTP_PROXY: 'http://127.0.0.1:7890', ALL_PROXY: 'socks5://127.0.0.1:7891' },
     platform: 'win32',
     winSystemProxy: { proxyUrl: 'http://127.0.0.1:7890', bypass: [] }
   });
   assert.equal(directRes.source, 'disabled');
-  const directPatch = buildProxyEnvPatch({ configuredProxy: 'direct', parentEnv: { HTTP_PROXY: 'http://127.0.0.1:7890' } });
-  assert.equal(directPatch.HTTP_PROXY, '');
-  assert.equal(directPatch.HTTPS_PROXY, '');
+  const directPatch = buildProxyEnvPatch({
+    configuredProxy: 'direct',
+    parentEnv: { HTTP_PROXY: 'http://127.0.0.1:7890', ALL_PROXY: 'socks5://127.0.0.1:7891' }
+  });
+  assert.equal(directPatch.HTTP_PROXY, undefined);
+  assert.equal(directPatch.HTTPS_PROXY, undefined);
+  assert.equal(directPatch.ALL_PROXY, undefined);
+  assert.equal(directPatch.http_proxy, undefined);
+  assert.equal(directPatch.https_proxy, undefined);
+  assert.equal(directPatch.all_proxy, undefined);
+  assert.ok('HTTP_PROXY' in directPatch);
+  assert.ok('ALL_PROXY' in directPatch);
 });
 
 test('parseAgyModelsOutput parses real agy v1.5.30 TSV models (Neon, Carbon, Hydrogen, Orchestrator, Opus 5.5)', () => {

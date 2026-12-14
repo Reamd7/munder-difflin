@@ -159,13 +159,168 @@ function startRead(): Promise<string> {
   return mine;
 }
 
+/** How long the Windows registry PATH cache stays warm (ms). */
+const WIN_PATH_CACHE_TTL_MS = 30_000;
+const WIN_MACHINE_ENV_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment';
+const WIN_USER_ENV_KEY = 'HKCU\\Environment';
+
+let cachedWinPath: { at: number; value: string } | null = null;
+
+/** Parse `reg.exe query "<key>" /v Path` stdout and extract the raw Path value. */
+export function parseWindowsRegPathOutput(stdout: string): string | null {
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const m = /^Path\s+REG_(?:EXPAND_)?SZ\s+(.+)$/i.exec(line);
+    if (m) {
+      const val = m[1].trim();
+      return val || null;
+    }
+  }
+  return null;
+}
+
+/** Expand Windows `%VAR%` environment placeholders case-insensitively against `env`.
+ *  Unknown `%VAR%` tokens remain untouched (matching `ExpandEnvironmentStrings`). */
+export function expandWindowsEnvVars(value: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (!value.includes('%')) return value;
+  const lookup = new Map<string, string>();
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v === 'string') lookup.set(k.toLowerCase(), v);
+  }
+  let out = value;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = out.replace(/%([^%]+)%/g, (match, name: string) => {
+      const resolved = lookup.get(name.toLowerCase());
+      return resolved !== undefined ? resolved : match;
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function normalizeWinPathDedupKey(entry: string): string {
+  let s = entry.trim();
+  while (s.length > 3 && (s.endsWith('\\') || s.endsWith('/'))) {
+    s = s.slice(0, -1);
+  }
+  return s.toLowerCase();
+}
+
+/** Merge Windows Machine (`HKLM`), User (`HKCU`), and current process PATH entries:
+ *  expands `%VAR%`, strips outer quotes, preserves additions from `processPath`, and
+ *  deduplicates case-insensitively (ignoring trailing slash differences). */
+export function mergeWindowsPaths(opts: {
+  machinePath?: string | null;
+  userPath?: string | null;
+  processPath?: string | null;
+  env?: NodeJS.ProcessEnv;
+}): string {
+  const env = opts.env ?? process.env;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const addList = (raw: string | null | undefined): void => {
+    if (!raw) return;
+    const expanded = expandWindowsEnvVars(raw, env);
+    for (const seg of expanded.split(';')) {
+      let cleaned = seg.trim();
+      if (cleaned.length >= 2 && cleaned.startsWith('"') && cleaned.endsWith('"')) {
+        cleaned = cleaned.slice(1, -1).trim();
+      }
+      if (!cleaned) continue;
+      const key = normalizeWinPathDedupKey(cleaned);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(cleaned);
+    }
+  };
+  addList(opts.machinePath);
+  addList(opts.userPath);
+  addList(opts.processPath);
+  return out.join(';');
+}
+
+function readWindowsProcessPath(env: NodeJS.ProcessEnv): string {
+  if (typeof env.PATH === 'string') return env.PATH;
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === 'path' && typeof v === 'string') return v;
+  }
+  return '';
+}
+
+function queryWindowsRegistryPath(key: string): string | null {
+  try {
+    const res = spawnSync('reg.exe', ['query', key, '/v', 'Path'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 1500
+    });
+    if (res.status === 0 && typeof res.stdout === 'string') {
+      return parseWindowsRegPathOutput(res.stdout);
+    }
+  } catch {
+    // Registry unavailable or timed out; caller falls back safely.
+  }
+  return null;
+}
+
+/** Clear the cached Windows registry PATH (called by `forgetShellLookups()` and tests). */
+export function resetWindowsPathCache(): void {
+  cachedWinPath = null;
+}
+
+/** Build a clean env copy with `PATH` replaced (dropping duplicate case variants on Windows). */
+export function envWithPath(pathValue: string, baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(baseEnv)) {
+    if (k.toLowerCase() === 'path') continue;
+    next[k] = v;
+  }
+  next.PATH = pathValue;
+  return next;
+}
+
+/** Read and merge the current Windows PATH from `HKLM` + `HKCU` registry keys and
+ *  `process.env.PATH`, with `%VAR%` expansion, deduplication, a 30s TTL cache, and
+ *  safe fallback to `process.env.PATH` if registry queries fail. Never throws. */
+export function windowsRefreshedPath(opts: {
+  force?: boolean;
+  env?: NodeJS.ProcessEnv;
+  queryReg?: (key: string) => string | null;
+  now?: () => number;
+} = {}): string {
+  const useCache = opts.env === undefined && opts.queryReg === undefined;
+  const now = (opts.now ?? Date.now)();
+  if (useCache && !opts.force && cachedWinPath && now - cachedWinPath.at < WIN_PATH_CACHE_TTL_MS) {
+    return cachedWinPath.value;
+  }
+  const env = opts.env ?? process.env;
+  const processPath = readWindowsProcessPath(env);
+  const query = opts.queryReg ?? queryWindowsRegistryPath;
+  let machinePath: string | null = null;
+  let userPath: string | null = null;
+  try { machinePath = query(WIN_MACHINE_ENV_KEY); } catch { machinePath = null; }
+  try { userPath = query(WIN_USER_ENV_KEY); } catch { userPath = null; }
+
+  const merged = (machinePath || userPath)
+    ? mergeWindowsPaths({ machinePath, userPath, processPath, env })
+    : processPath;
+
+  if (useCache) {
+    if (cachedWinPath && cachedWinPath.value !== merged) generation++;
+    cachedWinPath = { at: now, value: merged };
+  }
+  return merged;
+}
+
 /** The user's interactive-shell PATH, for a caller that can wait (0.5.5,
  *  Plan G). ONE login shell per launch reads it, off the main thread, however
  *  many callers ask; every agent start waits on this. After a read that
  *  failed it answers at once with the fallback, which is never stored, while
  *  the read is tried again in the background. */
 export function shellPathReady(): Promise<string> {
-  if (process.platform === 'win32') return Promise.resolve(process.env.PATH || '');
+  if (process.platform === 'win32') return Promise.resolve(windowsRefreshedPath());
   if (reading) return reading;
   if (shellPath !== null) return Promise.resolve(shellPath);
   if (readFailed) return Promise.resolve(fallbackShellPath());
@@ -176,7 +331,7 @@ export function shellPathReady(): Promise<string> {
  *  asked for a fresh look (the setup panel's check). Callers at the same
  *  time share one shell. */
 export function refreshShellPath(): Promise<string> {
-  if (process.platform === 'win32') return Promise.resolve(process.env.PATH || '');
+  if (process.platform === 'win32') return Promise.resolve(windowsRefreshedPath({ force: true }));
   if (reading) return reading;
   readFailed = false;
   retryCount = 0;
@@ -193,7 +348,10 @@ export function refreshShellPath(): Promise<string> {
  *  shellPathReady(). */
 export function forgetShellLookups(): void {
   generation++;
-  if (process.platform === 'win32') return;
+  if (process.platform === 'win32') {
+    resetWindowsPathCache();
+    return;
+  }
   readFailed = false;
   retryCount = 0;
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
@@ -217,8 +375,9 @@ export function commonBinDirs(home: string): string[] {
  *  fallback (and makes sure the read is under way). Anything that starts an
  *  agent waits on shellPathReady() first, so it reads the real one here. */
 export function userShellPath(): string {
-  // Windows has no interactive login-shell PATH problem — use the process PATH directly.
-  if (process.platform === 'win32') return process.env.PATH || '';
+  // On Windows, refresh PATH from HKLM + HKCU registry (cached 30s) merged with process.env.PATH
+  // so packaged builds pick up tools installed after app launch.
+  if (process.platform === 'win32') return windowsRefreshedPath();
   if (shellPath !== null) return shellPath;
   if (!reading && !readFailed) void startRead();
   return fallbackShellPath();
@@ -332,9 +491,10 @@ export function windowsFallbackCandidates(
   return candidates;
 }
 
-function whereAsync(command: string): Promise<string | null> {
+function whereAsync(command: string, pathValue?: string): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('where', [command], { encoding: 'utf8', timeout: 3000 }, (_error, stdout) => {
+    const env = pathValue !== undefined ? envWithPath(pathValue) : undefined;
+    execFile('where', [command], { encoding: 'utf8', timeout: 3000, env }, (_error, stdout) => {
       const resolvedPath = String(stdout ?? '').trim().split(/\r?\n/)[0];
       resolve(resolvedPath && existsSync(resolvedPath) ? resolvedPath : null);
     });
@@ -352,7 +512,8 @@ export async function resolveCommands(commands: readonly string[]): Promise<Map<
   if (names.length === 0) return found;
 
   if (process.platform === 'win32') {
-    const paths = await Promise.all(names.map(whereAsync));
+    const pathValue = await refreshShellPath();
+    const paths = await Promise.all(names.map((command) => whereAsync(command, pathValue)));
     names.forEach((command, i) => found.set(command, paths[i]));
   } else {
     const pathValue = await refreshShellPath();
@@ -388,6 +549,20 @@ export function resolveCommand(command: string): string {
     } catch { /* fall through */ }
     const winCandidates = windowsFallbackCandidates(command);
     for (const c of winCandidates) if (existsSync(c)) return c;
+    // Also probe the refreshed HKLM+HKCU registry PATH so tools installed after app
+    // launch are discovered even when process.env.PATH is stale.
+    try {
+      const refreshed = userShellPath();
+      if (refreshed && refreshed !== (process.env.PATH || '')) {
+        const res = spawnSync('where', [command], {
+          encoding: 'utf8',
+          timeout: 3000,
+          env: envWithPath(refreshed)
+        });
+        const path = (res.stdout ?? '').trim().split(/\r?\n/)[0];
+        if (path && existsSync(path)) return path;
+      }
+    } catch { /* fall through */ }
     return command;
   }
   const onPath = findCommandOnPath(command, userShellPath());

@@ -136,23 +136,71 @@ export function detectWindowsSystemProxy(force = false): WindowsSystemProxy {
   return empty;
 }
 
-/** Merge loopback addresses (`127.0.0.1`, `localhost`, `::1`) into NO_PROXY without duplicates. */
+export type ProxyEnvPatch = Record<string, string | undefined>;
+
+export const PROXY_ENV_KEYS = [
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy'
+] as const;
+
+function stripOuterQuotes(raw: string): string {
+  let s = raw.trim();
+  while (
+    s.length >= 2 &&
+    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function collectCaseInsensitiveEnv(env: NodeJS.ProcessEnv, lowerName: string): string[] {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (k.toLowerCase() === lowerName && typeof v === 'string' && v.trim()) {
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+function getEnvCaseInsensitive(env: NodeJS.ProcessEnv, names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const exact = env[name];
+    if (typeof exact === 'string' && exact.trim()) return exact;
+  }
+  const wanted = names.map((n) => n.toLowerCase());
+  for (const w of wanted) {
+    for (const [k, v] of Object.entries(env)) {
+      if (k.toLowerCase() === w && typeof v === 'string' && v.trim()) return v;
+    }
+  }
+  return undefined;
+}
+
+/** Merge loopback addresses (`127.0.0.1`, `localhost`, `::1`) into NO_PROXY without duplicates or stray quotes. */
 export function withLoopbackBypass(existing?: string, extraBypass: readonly string[] = []): string {
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (entry: string): void => {
-    const t = entry.trim();
+    const t = stripOuterQuotes(entry).replace(/^["']+|["']+$/g, '').trim();
     if (!t) return;
     const key = t.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
     out.push(t);
   };
-  for (const part of (existing ?? '').split(',')) add(part);
+  const whole = stripOuterQuotes(existing ?? '');
+  for (const part of whole.split(',')) add(part);
   for (const host of ['127.0.0.1', 'localhost', '::1']) add(host);
   for (const part of extraBypass) {
-    if (part.includes('*')) continue; // keep NO_PROXY safe for strict parsers (Go/Node/curl)
-    add(part);
+    const cleaned = stripOuterQuotes(part).replace(/^["']+|["']+$/g, '').trim();
+    if (!cleaned || cleaned.includes('*')) continue; // keep NO_PROXY safe for strict parsers (Go/Node/curl)
+    add(cleaned);
   }
   return out.join(',');
 }
@@ -165,7 +213,7 @@ export function resolveProxySettings(opts: {
 } = {}): ResolvedProxySettings {
   const parentEnv = opts.parentEnv ?? process.env;
   const platform = opts.platform ?? process.platform;
-  const existingNoProxy = parentEnv.NO_PROXY ?? parentEnv.no_proxy;
+  const existingNoProxy = collectCaseInsensitiveEnv(parentEnv, 'no_proxy').join(',');
 
   const rawCfg = (opts.configuredProxy ?? '').trim();
   if (rawCfg) {
@@ -187,12 +235,14 @@ export function resolveProxySettings(opts: {
   }
 
   const fromEnv = normalizeProxyUrl(
-    parentEnv.HTTPS_PROXY
-      || parentEnv.HTTP_PROXY
-      || parentEnv.https_proxy
-      || parentEnv.http_proxy
-      || parentEnv.ALL_PROXY
-      || parentEnv.all_proxy
+    getEnvCaseInsensitive(parentEnv, [
+      'HTTPS_PROXY',
+      'HTTP_PROXY',
+      'https_proxy',
+      'http_proxy',
+      'ALL_PROXY',
+      'all_proxy'
+    ])
   );
   if (fromEnv) {
     return {
@@ -220,20 +270,25 @@ export function resolveProxySettings(opts: {
   };
 }
 
-/** Build the environment patch merged into PTY spawns and CLI probes (`agy`, `claude`, `codex`, etc.). */
+/** Build the environment patch merged into PTY spawns and CLI probes (`agy`, `claude`, `codex`, etc.).
+ *  When proxy is explicitly disabled (`off`/`direct`/`none`), proxy keys are marked `undefined`
+ *  so downstream env builders (`buildPtyEnv` / `applyProxyEnvPatch`) genuinely delete inherited
+ *  `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and lowercase variants) instead of setting `""`. */
 export function buildProxyEnvPatch(opts: {
   configuredProxy?: string | null;
   parentEnv?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   winSystemProxy?: WindowsSystemProxy;
-} = {}): Record<string, string> {
+} = {}): ProxyEnvPatch {
   const resolved = resolveProxySettings(opts);
   if (resolved.source === 'disabled') {
     return {
-      HTTP_PROXY: '',
-      HTTPS_PROXY: '',
-      http_proxy: '',
-      https_proxy: '',
+      HTTP_PROXY: undefined,
+      HTTPS_PROXY: undefined,
+      ALL_PROXY: undefined,
+      http_proxy: undefined,
+      https_proxy: undefined,
+      all_proxy: undefined,
       NO_PROXY: resolved.noProxy,
       no_proxy: resolved.noProxy
     };
@@ -249,4 +304,61 @@ export function buildProxyEnvPatch(opts: {
     };
   }
   return {};
+}
+
+/** Merge a `ProxyEnvPatch` into a base environment object, genuinely deleting keys marked
+ *  `undefined` (case-insensitively on Windows) and avoiding duplicate-case keys on `win32`. */
+export function applyProxyEnvPatch(
+  baseEnv: NodeJS.ProcessEnv,
+  patch: ProxyEnvPatch,
+  platform: NodeJS.Platform = process.platform
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (platform !== 'win32') {
+    for (const [k, v] of Object.entries(baseEnv)) {
+      if (v !== undefined) out[k] = v;
+    }
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) delete out[k];
+      else out[k] = v;
+    }
+    return out;
+  }
+
+  const lowerToKey = new Map<string, string>();
+  const setWin = (k: string, v: string | undefined, seenInLayer?: Set<string>): void => {
+    const lower = k.toLowerCase();
+    const prevKey = lowerToKey.get(lower);
+    if (v === undefined) {
+      if (prevKey !== undefined) {
+        delete out[prevKey];
+        lowerToKey.delete(lower);
+      }
+      return;
+    }
+    const alreadyInLayer = seenInLayer ? seenInLayer.has(lower) : false;
+    if (prevKey !== undefined) {
+      if (prevKey === k) {
+        out[k] = v;
+        seenInLayer?.add(lower);
+        return;
+      }
+      if (alreadyInLayer && out[prevKey] === v) {
+        return;
+      }
+      delete out[prevKey];
+    }
+    out[k] = v;
+    lowerToKey.set(lower, k);
+    seenInLayer?.add(lower);
+  };
+
+  for (const [k, v] of Object.entries(baseEnv)) {
+    if (v !== undefined) setWin(k, v);
+  }
+  const seenPatch = new Set<string>();
+  for (const [k, v] of Object.entries(patch)) {
+    setWin(k, v, seenPatch);
+  }
+  return out;
 }
