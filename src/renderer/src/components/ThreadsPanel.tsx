@@ -80,18 +80,36 @@ export function ThreadsPanel({ agentId }: ThreadsPanelProps) {
     setDrafts(d => ({ ...d, [last.conversation]: '' }));
   };
 
+  const noticeBanner = (
+    <div style={{
+      padding: '6px 10px',
+      background: 'var(--cth-cream-100)',
+      boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+      fontFamily: 'var(--cth-font-ui)',
+      fontSize: 11,
+      lineHeight: '16px',
+      color: 'var(--cth-ink-700)'
+    }}>
+      {t('superagent.hiveMail.notice')}
+    </div>
+  );
+
   if (threads.length === 0) {
     return (
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: 'var(--cth-paper-200)' }}>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--cth-ink-700)', textAlign: 'center', maxWidth: 280 }}>
-          {t('threads.empty')}
-        </p>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 12, gap: 12, background: 'var(--cth-paper-200)' }}>
+        {noticeBanner}
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--cth-ink-700)', textAlign: 'center', maxWidth: 280 }}>
+            {t('threads.empty')}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--cth-space-3)', background: 'var(--cth-paper-200)', display: 'flex', flexDirection: 'column', gap: 'var(--cth-space-3)' }}>
+      {noticeBanner}
       {threads.map(thread => {
         const open = openThreads[thread.conversation] ?? true;
         const last = thread.messages[thread.messages.length - 1];

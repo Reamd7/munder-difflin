@@ -209,7 +209,7 @@ export function shellPathGeneration(): number { return generation; }
  *  native kimi and grok installers, whose folders are on no PATH until a new
  *  shell reads the line they added. */
 export function commonBinDirs(home: string): string[] {
-  return ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.local/bin`, `${home}/.claude/local`, `${home}/.volta/bin`, `${home}/.kimi-code/bin`, `${home}/.grok/bin`];
+  return ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.local/bin`, `${home}/.bun/bin`, `${home}/.claude/local`, `${home}/.volta/bin`, `${home}/.kimi-code/bin`, `${home}/.grok/bin`];
 }
 
 /** The user's interactive-shell PATH, for a caller that cannot wait. Never
@@ -259,7 +259,7 @@ export function isSafeCommandName(command: string): boolean {
 
 interface WindowsFallbackLocation {
   commands: readonly string[];
-  root: 'LOCALAPPDATA';
+  root: 'LOCALAPPDATA' | 'USERPROFILE';
   segments: readonly string[];
 }
 
@@ -271,6 +271,26 @@ const WINDOWS_FALLBACK_LOCATIONS: readonly WindowsFallbackLocation[] = [
     commands: ['agy'],
     root: 'LOCALAPPDATA',
     segments: ['agy', 'bin', 'agy.exe']
+  },
+  {
+    commands: ['omp'],
+    root: 'LOCALAPPDATA',
+    segments: ['Tern', 'omp', 'bin', 'omp.exe']
+  },
+  {
+    commands: ['omp'],
+    root: 'USERPROFILE',
+    segments: ['.bun', 'bin', 'omp.exe']
+  },
+  {
+    commands: ['devin'],
+    root: 'LOCALAPPDATA',
+    segments: ['Programs', 'devin', 'devin.exe']
+  },
+  {
+    commands: ['devin'],
+    root: 'USERPROFILE',
+    segments: ['.local', 'bin', 'devin.exe']
   }
 ];
 

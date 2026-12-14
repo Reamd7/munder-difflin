@@ -123,6 +123,10 @@ export interface Agent {
   /** An agent an old sync brought that has not run here: stopped until it is
    *  started. No new one is made; rows can still hold it. */
   neverStarted?: true;
+  /** Remote machine id & metadata when hosted on a remote SSH or Agent Daemon machine. */
+  remoteMachineId?: string;
+  remoteMachineName?: string;
+  remoteMachineMode?: 'ssh' | 'agent';
 }
 
 export interface FeedEntry {
@@ -337,6 +341,9 @@ interface State {
    *  task board → 'tasks'). `seq` makes repeated identical requests distinct. */
   ccTabRequest: { tab: string; seq: number } | null;
   requestCommandCenterTab: (tab: string) => void;
+  /** ADR-001: Right-dock mode decoupled from agent selection ('control' = Router Console, 'agent' = Worker Inspector). */
+  rightDockMode: 'control' | 'agent';
+  setRightDockMode: (mode: 'control' | 'agent') => void;
   /** The task whose detail overlay is open (rendered app-wide over the office
    *  floor — the card content grows: contracts, deps, the human Q&A trail). */
   taskDetailId: string | null;
@@ -881,8 +888,19 @@ export const useStore = create<State>((set, get) => ({
   feeds: {},
   addAgentOpen: false,
   ccTabRequest: null,
+  rightDockMode: 'control',
+  setRightDockMode: (mode) => set({ rightDockMode: mode }),
   requestCommandCenterTab: (tab) =>
-    set((s) => ({ ccTabRequest: { tab, seq: (s.ccTabRequest?.seq ?? 0) + 1 } })),
+    set((s) => {
+      const normalized = tab === 'floor' ? 'workers'
+        : tab === 'graph' ? 'memory'
+        : tab === 'skills' || tab === 'activity' ? 'triggers'
+        : tab;
+      return {
+        rightDockMode: 'control',
+        ccTabRequest: { tab: normalized, seq: (s.ccTabRequest?.seq ?? 0) + 1 }
+      };
+    }),
   fullscreenAgentId: focusOnLoad(initialPrefersFocusMode, initialSelectedId),
   prefersFocusMode: initialPrefersFocusMode,
   ideInitialFile: null,
@@ -902,7 +920,15 @@ export const useStore = create<State>((set, get) => ({
   bumpToolCount: (id) =>
     set((s) => ({ toolCounts: { ...s.toolCounts, [id]: (s.toolCounts[id] ?? 0) + 1 } })),
   setGodStatus: (status) => set({ godStatus: status }),
-  select: (id) => set((s) => { persistAgents(s.agents, id); return { selectedId: id, ccTabRequest: null }; }),
+  select: (id) => set((s) => {
+    persistAgents(s.agents, id);
+    const picked = s.agents.find((a) => a.id === id);
+    return {
+      selectedId: id,
+      rightDockMode: picked?.isGod ? 'control' : 'agent',
+      ccTabRequest: null
+    };
+  }),
   updateAgent: (id, patch) =>
     set((s) => {
       const agents = s.agents.map(a => a.id === id ? { ...a, ...patch } : a);

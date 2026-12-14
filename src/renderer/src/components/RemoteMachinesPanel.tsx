@@ -1,0 +1,550 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type {
+  RemoteBootstrapInfo,
+  RemoteGatewayStatus,
+  RemoteMachineInput,
+  RemoteMachineMode,
+  RemoteMachineView,
+  SshKeepaliveMode
+} from '@shared/remoteMachines';
+import { PixelButton } from './PixelButton';
+
+const cardStyle: React.CSSProperties = {
+  background: 'var(--cth-paper-100)',
+  boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)',
+  padding: '10px 12px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8
+};
+
+const inputStyle: React.CSSProperties = {
+  background: 'var(--cth-cream-50)',
+  border: 'none',
+  boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+  padding: '4px 7px',
+  fontFamily: 'var(--cth-font-mono)',
+  fontSize: 12,
+  color: 'var(--cth-ink-900)',
+  width: '100%',
+  boxSizing: 'border-box'
+};
+
+const labelStyle: React.CSSProperties = {
+  fontFamily: 'var(--cth-font-display)',
+  fontSize: 8,
+  color: 'var(--cth-ink-600)',
+  textTransform: 'uppercase',
+  marginBottom: 3,
+  display: 'block'
+};
+
+const chipStyle: React.CSSProperties = {
+  fontFamily: 'var(--cth-font-mono)',
+  fontSize: 10,
+  padding: '1px 6px',
+  background: 'var(--cth-cream-200)',
+  boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+  color: 'var(--cth-ink-800)'
+};
+
+function statusTone(status: RemoteMachineView['status']): { bg: string; dot: string } {
+  if (status === 'online') return { bg: 'var(--cth-mint-light)', dot: '#2f8f4e' };
+  if (status === 'error') return { bg: 'var(--cth-coral-light)', dot: '#c84b31' };
+  if (status === 'offline') return { bg: 'var(--cth-cream-200)', dot: '#7d7a72' };
+  return { bg: 'var(--cth-lemon-light)', dot: '#b58900' };
+}
+
+export function RemoteMachinesPanel() {
+  const { t } = useTranslation();
+  const [machines, setMachines] = useState<RemoteMachineView[]>([]);
+  const [gateway, setGateway] = useState<RemoteGatewayStatus | null>(null);
+  const [gwPort, setGwPort] = useState('17891');
+  const [gwPublicHost, setGwPublicHost] = useState('');
+  const [gwBusy, setGwBusy] = useState(false);
+
+  // Add / Edit form
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [mode, setMode] = useState<RemoteMachineMode>('agent');
+  const [name, setName] = useState('');
+  const [sshHost, setSshHost] = useState('');
+  const [sshPort, setSshPort] = useState('22');
+  const [sshIdentityFile, setSshIdentityFile] = useState('');
+  const [sshExtraArgs, setSshExtraArgs] = useState('');
+  const [keepaliveMode, setKeepaliveMode] = useState<SshKeepaliveMode>('none');
+  const [defaultCwd, setDefaultCwd] = useState('~');
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Bootstrap modal/card & probe busy state
+  const [bootstrap, setBootstrap] = useState<RemoteBootstrapInfo | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [probing, setProbing] = useState<Record<string, boolean>>({});
+  const [probeMsg, setProbeMsg] = useState<Record<string, string>>({});
+
+  const refresh = useCallback(async () => {
+    try {
+      const [list, gw] = await Promise.all([
+        window.cth.remoteListMachines(),
+        window.cth.remoteGatewayStatus()
+      ]);
+      setMachines(Array.isArray(list) ? list : []);
+      if (gw) {
+        setGateway(gw);
+        setGwPort((cur) => (cur ? cur : String(gw.port)));
+      }
+    } catch { /* main not ready */ }
+  }, []);
+
+  useEffect(() => {
+    void refresh().then(() => {
+      window.cth.remoteGatewayStatus().then((gw) => {
+        if (!gw) return;
+        setGwPort(String(gw.port));
+        setGwPublicHost(gw.publicHost && !gw.candidateHosts.includes(gw.publicHost) ? gw.publicHost : '');
+      }).catch(() => { /* ignore */ });
+    });
+    const off = window.cth.onRemoteUpdated?.(() => { void refresh(); });
+    const timer = setInterval(() => { void refresh(); }, 4000);
+    return () => {
+      if (typeof off === 'function') off();
+      clearInterval(timer);
+    };
+  }, [refresh]);
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => { /* ignore */ });
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1800);
+  };
+
+  const applyGateway = async (overrideEnabled?: boolean) => {
+    setGwBusy(true);
+    try {
+      const parsedPort = Number(gwPort);
+      const res = await window.cth.remoteSaveGatewayConfig({
+        enabled: overrideEnabled ?? gateway?.enabled ?? true,
+        port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 17891,
+        publicHost: gwPublicHost.trim()
+      });
+      if (res.ok && res.status) setGateway(res.status);
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  const openCreate = (initialMode: RemoteMachineMode) => {
+    setEditingId(null);
+    setMode(initialMode);
+    setName('');
+    setSshHost('');
+    setSshPort('22');
+    setSshIdentityFile('');
+    setSshExtraArgs('');
+    setKeepaliveMode('none');
+    setDefaultCwd('~');
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (m: RemoteMachineView) => {
+    setEditingId(m.id);
+    setMode(m.mode);
+    setName(m.name);
+    setSshHost(m.sshHost ?? '');
+    setSshPort(String(m.sshPort || 22));
+    setSshIdentityFile(m.sshIdentityFile ?? '');
+    setSshExtraArgs(m.sshExtraArgs ?? '');
+    setKeepaliveMode(m.keepaliveMode);
+    setDefaultCwd(m.defaultCwd || '~');
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const submitForm = async () => {
+    setFormError(null);
+    if (!name.trim()) { setFormError(t('remoteMachines.errName')); return; }
+    if (mode === 'ssh' && !sshHost.trim()) { setFormError(t('remoteMachines.errSshHost')); return; }
+    setSaving(true);
+    try {
+      const input: RemoteMachineInput = {
+        ...(editingId ? { id: editingId } : {}),
+        name: name.trim(),
+        mode,
+        sshHost: mode === 'ssh' ? sshHost.trim() : null,
+        sshPort: mode === 'ssh' ? (Number(sshPort) || 22) : 22,
+        sshIdentityFile: mode === 'ssh' && sshIdentityFile.trim() ? sshIdentityFile.trim() : null,
+        sshExtraArgs: mode === 'ssh' && sshExtraArgs.trim() ? sshExtraArgs.trim() : null,
+        keepaliveMode: mode === 'ssh' ? keepaliveMode : 'none',
+        defaultCwd: defaultCwd.trim() || '~'
+      };
+      const res = await window.cth.remoteSaveMachine(input);
+      if (!res.ok) {
+        setFormError(res.error ?? 'Save failed');
+        return;
+      }
+      setFormOpen(false);
+      if (res.bootstrap) setBootstrap(res.bootstrap);
+      await refresh();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const runProbe = async (id: string) => {
+    setProbing((p) => ({ ...p, [id]: true }));
+    setProbeMsg((m) => ({ ...m, [id]: '' }));
+    try {
+      const res = await window.cth.remoteProbeMachine(id);
+      if (res.probe.ok) {
+        setProbeMsg((m) => ({
+          ...m,
+          [id]: t('remoteMachines.probeOk', {
+            ms: res.probe.latencyMs ?? 0,
+            count: res.probe.detectedClis?.length ?? 0
+          })
+        }));
+      } else {
+        setProbeMsg((m) => ({ ...m, [id]: res.probe.error ?? t('remoteMachines.probeFailed') }));
+      }
+      await refresh();
+    } finally {
+      setProbing((p) => { const n = { ...p }; delete n[id]; return n; });
+    }
+  };
+
+  const showBootstrap = async (id: string) => {
+    const res = await window.cth.remoteGetBootstrap(id);
+    if (res.ok && res.bootstrap) setBootstrap(res.bootstrap);
+  };
+
+  const rotateToken = async (id: string) => {
+    const res = await window.cth.remoteRotateToken(id);
+    if (res.ok && res.bootstrap) setBootstrap(res.bootstrap);
+  };
+
+  const removeMachine = async (id: string) => {
+    await window.cth.remoteDeleteMachine(id);
+    if (bootstrap?.machineId === id) setBootstrap(null);
+    await refresh();
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px 14px 18px', overflow: 'auto', flex: 1 }}>
+      {/* Header & quick add */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <div>
+          <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
+            {t('remoteMachines.title')}
+          </div>
+          <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-600)', marginTop: 2 }}>
+            {t('remoteMachines.subtitle')}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <PixelButton size="sm" variant="primary" onClick={() => openCreate('agent')}>
+            + {t('remoteMachines.addAgentBtn')}
+          </PixelButton>
+          <PixelButton size="sm" variant="secondary" onClick={() => openCreate('ssh')}>
+            + {t('remoteMachines.addSshBtn')}
+          </PixelButton>
+        </div>
+      </div>
+
+      {/* Scheme B Gateway Control Card */}
+      <div style={cardStyle}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{
+              width: 8, height: 8, borderRadius: '50%', display: 'inline-block',
+              background: gateway?.running ? '#2f8f4e' : '#9c968b'
+            }} />
+            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8.5, color: 'var(--cth-ink-900)' }}>
+              {t('remoteMachines.gatewayTitle')}
+            </span>
+            <span style={chipStyle}>
+              {gateway?.running
+                ? t('remoteMachines.gatewayRunning', { port: gateway.port, count: gateway.connectedMachines })
+                : t('remoteMachines.gatewayStopped')}
+            </span>
+          </div>
+          <PixelButton
+            size="sm"
+            variant="secondary"
+            disabled={gwBusy}
+            onClick={() => void applyGateway(!(gateway?.enabled ?? true))}
+          >
+            {gateway?.enabled ? t('remoteMachines.disableGateway') : t('remoteMachines.enableGateway')}
+          </PixelButton>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr auto', gap: 8, alignItems: 'end' }}>
+          <div>
+            <label style={labelStyle}>{t('remoteMachines.gatewayPort')}</label>
+            <input value={gwPort} onChange={(e) => setGwPort(e.target.value)} style={inputStyle} />
+          </div>
+          <div>
+            <label style={labelStyle}>{t('remoteMachines.gatewayPublicHost')}</label>
+            <input
+              value={gwPublicHost}
+              onChange={(e) => setGwPublicHost(e.target.value)}
+              placeholder={gateway?.publicHost ?? '192.168.x.x'}
+              style={inputStyle}
+            />
+          </div>
+          <PixelButton size="sm" variant="secondary" disabled={gwBusy} onClick={() => void applyGateway()}>
+            {t('remoteMachines.apply')}
+          </PixelButton>
+        </div>
+
+        {gateway && gateway.candidateHosts.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: 11, color: 'var(--cth-ink-600)' }}>
+            <span>{t('remoteMachines.detectedIps')}:</span>
+            {gateway.candidateHosts.map((ip) => (
+              <button
+                key={ip}
+                type="button"
+                onClick={() => setGwPublicHost(ip)}
+                style={{
+                  ...chipStyle,
+                  border: 'none',
+                  cursor: 'pointer',
+                  background: (gwPublicHost || gateway.publicHost) === ip ? 'var(--cth-mint-light)' : 'var(--cth-cream-100)'
+                }}
+              >
+                {ip}
+              </button>
+            ))}
+          </div>
+        )}
+        {gateway?.lastError && (
+          <div style={{ fontSize: 11, color: 'var(--cth-coral)', fontFamily: 'var(--cth-font-mono)' }}>
+            {gateway.lastError}
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Machine Form */}
+      {formOpen && (
+        <div style={{ ...cardStyle, background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+              {editingId ? t('remoteMachines.editMachine') : t('remoteMachines.newMachine')}
+            </span>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {(['agent', 'ssh'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  style={{
+                    border: 'none', cursor: 'pointer', padding: '3px 8px',
+                    fontFamily: 'var(--cth-font-display)', fontSize: 8,
+                    background: mode === m ? 'var(--cth-ink-900)' : 'var(--cth-paper-100)',
+                    color: mode === m ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
+                    boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                  }}
+                >
+                  {m === 'agent' ? t('remoteMachines.modeAgent') : t('remoteMachines.modeSsh')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ fontSize: 12, color: 'var(--cth-ink-600)' }}>
+            {mode === 'agent' ? t('remoteMachines.modeAgentHint') : t('remoteMachines.modeSshHint')}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <div>
+              <label style={labelStyle}>{t('remoteMachines.fieldName')}</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Win-GPU / Linux-Box" style={inputStyle} />
+            </div>
+            <div>
+              <label style={labelStyle}>{t('remoteMachines.fieldDefaultCwd')}</label>
+              <input value={defaultCwd} onChange={(e) => setDefaultCwd(e.target.value)} placeholder={mode === 'agent' ? '~' : '/home/dev/project'} style={inputStyle} />
+            </div>
+          </div>
+
+          {mode === 'ssh' && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 90px 130px', gap: 8 }}>
+                <div>
+                  <label style={labelStyle}>{t('remoteMachines.fieldSshHost')}</label>
+                  <input value={sshHost} onChange={(e) => setSshHost(e.target.value)} placeholder="ubuntu@192.168.1.50" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>{t('remoteMachines.fieldSshPort')}</label>
+                  <input value={sshPort} onChange={(e) => setSshPort(e.target.value)} placeholder="22" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>{t('remoteMachines.fieldKeepalive')}</label>
+                  <select
+                    value={keepaliveMode}
+                    onChange={(e) => setKeepaliveMode(e.target.value as SshKeepaliveMode)}
+                    style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)' }}
+                  >
+                    <option value="none">{t('remoteMachines.keepaliveNone')}</option>
+                    <option value="tmux">{t('remoteMachines.keepaliveTmux')}</option>
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label style={labelStyle}>{t('remoteMachines.fieldIdentityFile')}</label>
+                  <input value={sshIdentityFile} onChange={(e) => setSshIdentityFile(e.target.value)} placeholder="~/.ssh/id_ed25519" style={inputStyle} />
+                </div>
+                <div>
+                  <label style={labelStyle}>{t('remoteMachines.fieldExtraArgs')}</label>
+                  <input value={sshExtraArgs} onChange={(e) => setSshExtraArgs(e.target.value)} placeholder="-J bastion" style={inputStyle} />
+                </div>
+              </div>
+            </>
+          )}
+
+          {formError && (
+            <div style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{formError}</div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+            <PixelButton size="sm" variant="secondary" onClick={() => setFormOpen(false)}>
+              {t('common.cancel')}
+            </PixelButton>
+            <PixelButton size="sm" variant="primary" disabled={saving} onClick={() => void submitForm()}>
+              {saving ? '...' : t('remoteMachines.saveMachine')}
+            </PixelButton>
+          </div>
+        </div>
+      )}
+
+      {/* Scheme B Bootstrap Command Card */}
+      {bootstrap && (
+        <div style={{ ...cardStyle, background: 'var(--cth-sky-light)', boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8.5, color: 'var(--cth-ink-900)' }}>
+              {t('remoteMachines.bootstrapTitle', { name: bootstrap.machineName })}
+            </span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <PixelButton size="sm" variant="secondary" onClick={() => void rotateToken(bootstrap.machineId)}>
+                {t('remoteMachines.rotateToken')}
+              </PixelButton>
+              <PixelButton size="sm" variant="secondary" onClick={() => setBootstrap(null)}>
+                {t('common.close')}
+              </PixelButton>
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--cth-ink-700)' }}>
+            {t('remoteMachines.bootstrapHint')}
+          </div>
+
+          {([
+            ['ps', 'Windows PowerShell (No SSH)', bootstrap.powershellCommand],
+            ['bash', 'macOS / Linux Bash (No SSH)', bootstrap.bashCommand],
+            ['node', 'Offline Single-File (md-remote-worker.cjs)', bootstrap.localNodeCommand]
+          ] as const).map(([key, title, cmd]) => (
+            <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={labelStyle}>{title}</span>
+                <button
+                  type="button"
+                  onClick={() => copyText(key, cmd)}
+                  style={{ ...chipStyle, border: 'none', cursor: 'pointer' }}
+                >
+                  {copiedKey === key ? t('remoteMachines.copied') : t('remoteMachines.copy')}
+                </button>
+              </div>
+              <pre style={{
+                margin: 0, padding: '6px 8px', background: 'var(--cth-paper-100)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+                fontFamily: 'var(--cth-font-mono)', fontSize: 11,
+                whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: 'var(--cth-ink-900)'
+              }}>{cmd}</pre>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Machine List */}
+      {machines.length === 0 ? (
+        <div style={{ ...cardStyle, color: 'var(--cth-ink-600)', fontSize: 12 }}>
+          {t('remoteMachines.empty')}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {machines.map((m) => {
+            const tone = statusTone(m.status);
+            return (
+              <div key={m.id} style={cardStyle}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: tone.dot, display: 'inline-block' }} />
+                    <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+                      {m.name}
+                    </span>
+                    <span style={{ ...chipStyle, background: tone.bg }}>
+                      {t(`remoteMachines.status_${m.status}`)}
+                    </span>
+                    <span style={chipStyle}>
+                      {m.mode === 'agent' ? t('remoteMachines.badgeAgent') : t('remoteMachines.badgeSsh')}
+                    </span>
+                    {m.activeSessionCount > 0 && (
+                      <span style={{ ...chipStyle, background: 'var(--cth-mint-light)' }}>
+                        {t('remoteMachines.activeSessions', { count: m.activeSessionCount })}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    <PixelButton size="sm" variant="secondary" disabled={probing[m.id]} onClick={() => void runProbe(m.id)}>
+                      {probing[m.id] ? '...' : t('remoteMachines.probe')}
+                    </PixelButton>
+                    {m.mode === 'agent' && (
+                      <PixelButton size="sm" variant="secondary" onClick={() => void showBootstrap(m.id)}>
+                        {t('remoteMachines.setupCmd')}
+                      </PixelButton>
+                    )}
+                    <PixelButton size="sm" variant="secondary" onClick={() => openEdit(m)}>
+                      {t('remoteMachines.edit')}
+                    </PixelButton>
+                    <PixelButton size="sm" variant="secondary" onClick={() => void removeMachine(m.id)}>
+                      {t('remoteMachines.delete')}
+                    </PixelButton>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-700)' }}>
+                  {m.mode === 'ssh' && m.sshHost && (
+                    <span>ssh://{m.sshHost}:{m.sshPort}{m.keepaliveMode === 'tmux' ? ' (tmux)' : ''}</span>
+                  )}
+                  <span>cwd: {m.defaultCwd}</span>
+                  {m.platform && <span>{m.platform}/{m.arch ?? '?'}{m.hostname ? ` · ${m.hostname}` : ''}</span>}
+                  {m.latencyMs !== null && <span>{m.latencyMs}ms</span>}
+                </div>
+
+                {m.detectedClis.length > 0 && (
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, color: 'var(--cth-ink-500)' }}>CLIs:</span>
+                    {m.detectedClis.map((cli) => (
+                      <span key={cli} style={{ ...chipStyle, background: 'var(--cth-cream-50)' }}>{cli}</span>
+                    ))}
+                  </div>
+                )}
+
+                {(probeMsg[m.id] || m.lastError) && (
+                  <div style={{
+                    fontSize: 11,
+                    fontFamily: 'var(--cth-font-mono)',
+                    color: m.status === 'error' || (!probeMsg[m.id] && m.lastError) ? 'var(--cth-coral)' : 'var(--cth-ink-600)'
+                  }}>
+                    {probeMsg[m.id] || m.lastError}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

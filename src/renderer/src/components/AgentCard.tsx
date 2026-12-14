@@ -65,6 +65,10 @@ export interface AgentCardProps {
   /** Set when the process ended on its own (feature 18): the live line says so. */
   exit?: AgentExit;
   onHold?: boolean;
+  /** Super-Agent Watchdog alert badge (e.g. `⚠ 1/3`) when worker assignment is stalled. */
+  watchdogBadge?: string;
+  /** Remote machine chip (e.g. `SSH:devbox` or `NODE:win-gpu`) when running off-host. */
+  remoteBadge?: string;
   /** Right click: the surface's agent menu. */
   onContextMenu?: (e: React.MouseEvent) => void;
   /** A counter; each new value opens the name editor (the menu's Rename). */
@@ -87,7 +91,7 @@ export function AgentCard({
   name, character, accent, status, ptyId, project, action, progress = 0,
   contextTokens, contextLimit, selected, isGod, onClick, onRename,
   doingCount = 0, onTaskNoteClick, draggable,
-  provider, model, ticketId, ticketTitle, lastTs, exit, onHold, onContextMenu, editRequest
+  provider, model, ticketId, ticketTitle, lastTs, exit, onHold, watchdogBadge, remoteBadge, onContextMenu, editRequest
 }: AgentCardProps) {
   const { t } = useTranslation();
   const [hover, setHover] = useState(false);
@@ -183,7 +187,14 @@ export function AgentCard({
                   fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
                   background: `var(--cth-${accent})`, color: 'var(--cth-ink-900)',
                   padding: '1px 4px 0', flexShrink: 0
-                }}>{t('agentCard.boss')}</span>
+                }}>ROUTER</span>
+              )}
+              {watchdogBadge && (
+                <span style={{
+                  fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
+                  background: 'var(--cth-lemon)', color: 'var(--cth-ink-900)',
+                  padding: '1px 4px 0', flexShrink: 0
+                }}>{watchdogBadge}</span>
               )}
               {onHold && (
                 <span data-hold title={t('agentRow.oneOnOne')} style={{
@@ -199,10 +210,19 @@ export function AgentCard({
                   the name down to "MICHA…". Same chip, tighter box. */}
               <PixelBadge status={typing ? 'typing' : status} style={{ flexShrink: 0, marginLeft: 'auto', padding: '1px 5px 0', gap: 4, fontSize: 10.5, lineHeight: '14px' }} />
             </div>
-            {/* Line 2: engine tile, model, context percent. */}
+            {/* Line 2: engine tile, model, remote chip, context percent. */}
             <div data-engine-line style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14, fontSize: 10.5, color: 'var(--cth-ink-500)' }}>
               <EngineMark provider={provider} size={13} title={`${engine} · ${word}`} />
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{word}</span>
+              {remoteBadge && (
+                <span title={remoteBadge} style={{
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 8.5, lineHeight: '11px',
+                  padding: '0 4px', flexShrink: 0, maxWidth: 78,
+                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                  background: 'var(--cth-sky-light)', color: 'var(--cth-ink-900)',
+                  boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)'
+                }}>{remoteBadge}</span>
+              )}
               {pct !== null && (
                 <span data-context-pct title={gaugeTitle} style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', fontWeight: 500, color: percentColor(pct) }}>{pct}%</span>
               )}

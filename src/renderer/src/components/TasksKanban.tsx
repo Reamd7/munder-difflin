@@ -4,8 +4,10 @@ import { Icon } from './Icon';
 import { PixelBadge } from './PixelBadge';
 import { useStore } from '@/store/store';
 import { MarkdownPreview } from '@/markdown/MarkdownPreview';
+import { TicketDeliverySection } from './TicketDeliverySection';
 import { useRtl } from '@/i18n/useDirection';
 import { openQuestion as openAsk, waitsOnHuman as waitsOnHumanShared } from '@shared/humanAsk';
+import type { TicketDetailView, TicketRow } from '@shared/superagent';
 import { PixelButton } from './PixelButton';
 import { PixelPanel } from './PixelPanel';
 
@@ -193,6 +195,7 @@ export function TasksKanban() {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
+  const [saTickets, setSaTickets] = useState<TicketRow[]>([]);
   // Detail view: cards show just the title — clicking one opens the full
   // breakdown as an APP-WIDE overlay over the office floor (see
   // TaskDetailOverlay) — the content grows (contracts, deps, human Q&A), so it
@@ -202,6 +205,7 @@ export function TasksKanban() {
 
   const refresh = useCallback(async () => {
     try { setTasks(parseTasks(await window.cth.hiveTasks())); } catch { /* keep last good */ }
+    try { setSaTickets(await window.cth.superagentTickets({ limit: 120 })); } catch { /* best-effort */ }
   }, []);
 
   // Dismiss a card off the board (human-initiated). The kanban is otherwise the
@@ -273,16 +277,20 @@ export function TasksKanban() {
                 {cards.length === 0 && (
                   <div style={{ fontSize: 12, color: 'var(--cth-ink-300)', textAlign: 'center', padding: '8px 0' }}>—</div>
                 )}
-                {cards.map((t) => (
-                  <TaskCard
-                    key={t.id}
-                    task={t}
-                    accent={col.accent}
-                    assigneeName={nameFor(t.assignee)}
-                    onOpen={() => openTaskDetail(t.id)}
-                    onDismiss={() => dismissTask(t.id)}
-                  />
-                ))}
+                {cards.map((t) => {
+                  const ticket = saTickets.find((st) => st.id === t.id || st.hiveTaskId === t.id);
+                  return (
+                    <TaskCard
+                      key={t.id}
+                      task={t}
+                      ticket={ticket}
+                      accent={ticket?.status === 'failed' ? 'var(--cth-coral)' : col.accent}
+                      assigneeName={nameFor(t.assignee)}
+                      onOpen={() => openTaskDetail(t.id)}
+                      onDismiss={() => dismissTask(t.id)}
+                    />
+                  );
+                })}
               </div>
             </div>
           );
@@ -298,8 +306,9 @@ export function TasksKanban() {
 // lives in the detail view a click away: a kanban card can carry little more
 // than a title.
 
-function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
+function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
   task: HiveTask;
+  ticket?: TicketRow;
   accent: string;
   assigneeName?: string;
   onOpen: () => void;
@@ -329,8 +338,20 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
               the '?' badge. */}
           <span style={{
             fontFamily: 'var(--cth-font-mono)', fontSize: 10,
-            color: 'var(--cth-ink-500)'
-          }}>{task.id}</span>
+            color: 'var(--cth-ink-500)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap'
+          }}>
+            <span>{task.id}</span>
+            {ticket?.channel && (
+              <span style={{ padding: '0 4px', background: 'var(--cth-sky-light)', boxShadow: 'inset 0 0 0 1px var(--cth-sky)', fontSize: 8, fontFamily: 'var(--cth-font-display)', color: 'var(--cth-ink-900)' }}>
+                {ticket.channel.toUpperCase()}
+              </span>
+            )}
+            {ticket?.status === 'failed' && (
+              <span style={{ padding: '0 4px', background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-coral)', fontSize: 8, fontFamily: 'var(--cth-font-display)', color: 'var(--cth-ink-900)' }}>
+                FAILED
+              </span>
+            )}
+          </span>
           <span style={{
             fontFamily: 'var(--cth-font-ui)', fontSize: 12, lineHeight: '16px',
             color: 'var(--cth-ink-900)',
@@ -378,10 +399,13 @@ function TaskCard({ task, accent, assigneeName, onOpen, onDismiss }: {
 // the big stage instead of the narrow side panel. Exported for App's
 // TaskDetailOverlay; opened via the store's openTaskDetail from anywhere.
 
-export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose }: {
+export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedispatch, onRefreshSuperagent, onMove, onAssign, onClose }: {
   task: HiveTask;
   all: HiveTask[];
   assigneeName?: string;
+  superagentDetail?: TicketDetailView | null;
+  onRedispatch?: () => void;
+  onRefreshSuperagent?: () => void;
   onMove: (s: Status) => void;
   onAssign: () => void;
   onClose: () => void;
@@ -404,7 +428,7 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24
       }}
     >
-      <div onClick={(e) => e.stopPropagation()} style={{ width: 720, maxWidth: '94vw', maxHeight: '90vh', display: 'flex' }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: 820, maxWidth: '95vw', maxHeight: '90vh', display: 'flex' }}>
         <PixelPanel title={t('kanban.taskTitle')} noPadding style={{ display: 'flex', flexDirection: 'column', width: '100%', minHeight: 0 }}>
           <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, overflowY: 'auto' }}>
             {/* Title under a status-colored bar */}
@@ -507,6 +531,81 @@ export function TaskDetail({ task, all, assigneeName, onMove, onAssign, onClose 
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Delivery Credibility & One-Click Acceptance: Verify-on-Stop, Diff Viewer, Merge/PR/Rework */}
+            {superagentDetail && (
+              <TicketDeliverySection
+                detail={superagentDetail}
+                onUpdated={() => { onRefreshSuperagent?.(); }}
+              />
+            )}
+
+            {/* Super-Agent provenance: Origin Thread, Recalled Memories, Assignments Timeline, Outbox */}
+            {superagentDetail && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 8, background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)' }}>
+                {superagentDetail.thread && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+                      {t('superagent.ticketDetail.originThread')}
+                    </span>
+                    <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)' }}>
+                      [{superagentDetail.thread.channel}] {superagentDetail.thread.externalRef}
+                    </span>
+                    {onRedispatch && (
+                      <div style={{ marginLeft: 'auto' }}>
+                        <PixelButton size="sm" variant="secondary" onClick={onRedispatch}>
+                          {t('superagent.ticketDetail.retryDispatch')}
+                        </PixelButton>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {superagentDetail.recalledMemories.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+                      {t('superagent.ticketDetail.recalledMemory')}
+                    </div>
+                    {superagentDetail.recalledMemories.map((m) => (
+                      <div key={m.id} style={{ fontSize: 11, color: 'var(--cth-ink-700)', padding: '3px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
+                        <strong>[{m.scope}] {m.title || m.id}</strong>: {m.excerpt}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {superagentDetail.assignments.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+                      {t('superagent.ticketDetail.assignments')}
+                    </div>
+                    {superagentDetail.assignments.map((a) => (
+                      <div key={a.id} style={{ fontSize: 11, color: 'var(--cth-ink-900)', padding: '4px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8 }}>
+                          {t('superagent.ticketDetail.attempt', { n: a.attempt })}
+                        </span>
+                        <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{a.workerId}</span>
+                        <span>{a.status}</span>
+                        {a.failReason && <span style={{ color: 'var(--cth-coral)' }}>{a.failReason}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {superagentDetail.outbox.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+                      {t('superagent.ticketDetail.outbox')}
+                    </div>
+                    {superagentDetail.outbox.map((o) => (
+                      <div key={o.id} style={{ fontSize: 11, color: 'var(--cth-ink-700)', padding: '3px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
+                        <strong>{t(`superagent.outbox.${o.status}`, o.status)}</strong> · {o.body}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

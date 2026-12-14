@@ -91,6 +91,15 @@ const SHIPPED = {
     ["groq/llama-3.3-70b", "Llama 3.3 70B (Groq)"],
     ["local/llama3", "Local · OpenAI-compatible (set base-URL)"]
   ],
+  omp: [
+    [undefined, "CLI default (~/.omp config)"],
+    ["opus", "Claude Opus (role/fuzzy)"],
+    ["sonnet", "Claude Sonnet (role/fuzzy)"],
+    ["anthropic/claude-sonnet-4-6", "Claude Sonnet 4.6 (Anthropic)"],
+    ["openai/gpt-5.4", "GPT-5.4 (OpenAI)"],
+    ["google/gemini-2.5-pro", "Gemini 2.5 Pro (Google)"],
+    ["deepseek/deepseek-chat", "DeepSeek Chat"]
+  ],
   copilot: [
     [undefined, "Copilot default"],
     ["auto", "Auto (Copilot picks)"],
@@ -114,6 +123,14 @@ const SHIPPED = {
     ["gpt-5.2", "GPT-5.2"],
     ["claude-opus-4-8-high", "Opus 4.8 1M"],
     ["claude-sonnet-5-thinking-high", "Sonnet 5 1M Thinking"]
+  ],
+  devin: [
+    [undefined, "CLI default"],
+    ["swe", "SWE (Cognition)"],
+    ["opus", "Claude Opus"],
+    ["sonnet", "Claude Sonnet"],
+    ["codex", "OpenAI Codex"],
+    ["gemini", "Google Gemini"]
   ],
 };
 
@@ -158,7 +175,7 @@ test('the catalog is the schema config.ts expects', () => {
   assert.deepEqual(
     Object.keys(catalog.providers).sort(),
     ['antigravity', 'claude', 'copilot', 'codex', 'crush', 'cursor', 'custom',
-      'gemini', 'grok', 'kimi', 'opencode', 'pi', 'qwen'].sort()
+      'devin', 'gemini', 'grok', 'kimi', 'omp', 'opencode', 'pi', 'qwen'].sort()
   );
 });
 

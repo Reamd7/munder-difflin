@@ -11,6 +11,7 @@ import { useAgentMenu } from './agentRow/AgentContextMenu';
 import { requestComposerFocus } from './MessageQueueComposer';
 import { CARD_H } from './AgentCard';
 import type { HiveTask } from './TasksKanban';
+import type { WatchdogAssignmentView } from '@shared/superagent';
 import { type HarnessConfig } from '@/store/config';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { useRtl } from '@/i18n/useDirection';
@@ -94,6 +95,24 @@ export function AgentStrip({ config }: AgentStripProps) {
   // poll (store/taskLedger.ts) — rendered as a sticky note on the avatar
   // card (click → task detail). The strip used to run a poll of its own.
   const { tasks } = useTaskLedger(5000);
+  const [wdMap, setWdMap] = useState<Record<string, WatchdogAssignmentView>>({});
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      window.cth.superagentWatchdogSnapshot()
+        .then((rows) => {
+          if (!alive) return;
+          const m: Record<string, WatchdogAssignmentView> = {};
+          for (const r of rows ?? []) m[r.workerId] = r;
+          setWdMap(m);
+        })
+        .catch(() => { /* best-effort */ });
+    };
+    load();
+    const off = window.cth.onSuperagentUpdated?.(load);
+    const iv = setInterval(load, 5000);
+    return () => { alive = false; if (typeof off === 'function') off(); clearInterval(iv); };
+  }, []);
 
   return (
     <div data-agent-strip style={{
@@ -131,6 +150,7 @@ export function AgentStrip({ config }: AgentStripProps) {
           onContextMenu={menu.open}
           renameRequest={renameReq.id === id ? renameReq.n : 0}
           ticket={ticketOf(tasks, id)}
+          watchdog={wdMap[id] ?? null}
         />
       ))}
       {menu.element}
@@ -266,6 +286,7 @@ interface StripEntryProps {
   /** The card this agent is on, from the shared ledger; the same object
    *  until the ledger changes, so the memo holds between polls. */
   ticket: HiveTask | null;
+  watchdog?: WatchdogAssignmentView | null;
 }
 
 /** ONE AGENT'S PLACE IN THE STRIP: the draggable wrapper, the card and the
@@ -277,7 +298,7 @@ interface StripEntryProps {
 const StripEntry = memo(function StripEntry({
   id, selected, dragging, over, dragActive, noteEditing, doingCount, firstDoing,
   onDragStart, onDragOverEntry, onDragLeaveEntry, onDropOn, onDragEnd, openNoteEditor, closeNoteEditor,
-  onContextMenu, renameRequest, ticket
+  onContextMenu, renameRequest, ticket, watchdog
 }: StripEntryProps) {
   const { t } = useTranslation();
   const rtl = useRtl();
@@ -347,8 +368,10 @@ const StripEntry = memo(function StripEntry({
         onEditNote={agent.isGod ? undefined : () => openNoteEditor(id)}
         provider={agent.provider}
         model={agent.model}
-        ticketId={ticket?.id}
-        ticketTitle={ticket?.title}
+        ticketId={ticket?.id ?? watchdog?.ticketId}
+        ticketTitle={ticket?.title ?? watchdog?.ticketTitle}
+        watchdogBadge={watchdog && watchdog.health === 'stalled' ? `⚠ ${watchdog.stallNudges}/${watchdog.maxNudges}` : undefined}
+        remoteBadge={agent.remoteMachineName ? `${agent.remoteMachineMode === 'ssh' ? 'SSH' : 'NODE'}:${agent.remoteMachineName}` : undefined}
         lastTs={agent.recentTextTs}
         exit={agent.exit}
         onHold={agent.onHold}

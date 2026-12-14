@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { SchedulesSection } from './SchedulesSection';
 import { ContextSection } from './ContextSection';
 import { WebhooksSection } from './WebhooksSection';
+import { SuperAgentChannelsSection } from './SuperAgentChannelsSection';
 import { Muted, Scroll, TriggerCard } from './ui';
 
 /**
@@ -21,6 +22,7 @@ export function TriggersTab() {
   const [schedulesSummary, setSchedulesSummary] = useState('');
   const [contextSummary, setContextSummary] = useState('');
   const [webhooksSummary, setWebhooksSummary] = useState('');
+  const [channelsSummary, setChannelsSummary] = useState('');
 
   return (
     <Scroll>
@@ -50,6 +52,14 @@ export function TriggersTab() {
         summary={webhooksSummary}
       >
         <WebhooksSection onSummary={setWebhooksSummary} />
+      </TriggerCard>
+
+      <TriggerCard
+        title={t('superagent.routing.channelsTitle')}
+        blurb={t('superagent.routing.label')}
+        summary={channelsSummary}
+      >
+        <SuperAgentChannelsSection onSummary={setChannelsSummary} />
       </TriggerCard>
     </Scroll>
   );

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { WatchdogAssignmentView } from '@shared/superagent';
 import { PixelButton } from './PixelButton';
 import { AgentHoldButton } from './AgentHoldButton';
 import { isComposingKey } from '@shared/imeGuard';
+import { useStore } from '@/store/store';
 
 /**
  * Operator control for one agent (#7C.1-7C.3) — pause (deny tools at the next
@@ -35,15 +37,25 @@ interface Snapshot {
 
 export function AgentControlStrip({ agentId }: { agentId: string }) {
   const { t } = useTranslation();
+  const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [assignment, setAssignment] = useState<WatchdogAssignmentView | null>(null);
   const [steer, setSteer] = useState('');
   const [note, setNote] = useState('');
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let alive = true;
-    window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ });
-    return () => { alive = false; };
+    const load = () => {
+      window.cth.controlSnapshot(agentId).then((s) => { if (alive && s) setSnap(s); }).catch(() => { /* none */ });
+      window.cth.superagentWatchdogSnapshot()
+        .then((rows) => { if (alive) setAssignment((rows ?? []).find((r) => r.workerId === agentId) ?? null); })
+        .catch(() => { /* best-effort */ });
+    };
+    load();
+    const off = window.cth.onSuperagentUpdated?.(load);
+    const iv = setInterval(load, 4000);
+    return () => { alive = false; if (typeof off === 'function') off(); clearInterval(iv); };
   }, [agentId]);
 
   const flash = (m: string) => {
@@ -77,6 +89,37 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
       padding: '6px 8px', background: 'var(--cth-paper-100)',
       borderBottom: '1px solid var(--cth-ink-300)', flexShrink: 0
     }}>
+      {assignment && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
+          padding: '4px 6px', background: assignment.health === 'stalled' ? 'var(--cth-lemon-light)' : 'var(--cth-cream-100)',
+          boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)', fontSize: 11
+        }}>
+          <button
+            type="button"
+            onClick={() => openTaskDetail(assignment.ticketId)}
+            style={{
+              border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
+              fontFamily: 'var(--cth-font-mono)', fontSize: 11, fontWeight: 700, color: 'var(--cth-ink-900)', textDecoration: 'underline'
+            }}
+          >
+            {assignment.ticketId} · #{assignment.attempt}
+          </button>
+          <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-700)' }}>
+            {assignment.health === 'stalled'
+              ? `⚠ ${assignment.stallNudges}/${assignment.maxNudges}`
+              : assignment.health.toUpperCase()}
+          </span>
+          <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+            <PixelButton size="sm" variant="secondary" onClick={() => void window.cth.superagentAssignmentRemind(assignment.assignmentId)}>
+              {t('superagent.watchdog.remind')}
+            </PixelButton>
+            <PixelButton size="sm" variant="destructive" onClick={() => void window.cth.superagentAssignmentFailRetry(assignment.assignmentId)}>
+              {t('superagent.watchdog.failRetry')}
+            </PixelButton>
+          </div>
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         {/* Neither of these kills anything, and the old two-word labels never
             said so — the difference is WHEN the agent stops and whether it keeps

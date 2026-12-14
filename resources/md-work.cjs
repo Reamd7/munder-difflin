@@ -1,0 +1,306 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * md-work.cjs — Cross-process CLI shim for all 12 external Worker CLIs.
+ *
+ * Subcommands:
+ *   md-work report   --state ready|blocked|failed|progress --summary "..." [--reply "..."] [--question "..."] [--memory "..."]
+ *   md-work handback --event <eventId> --reason "..."
+ *   md-work memory search "<query>" [--limit 8]
+ *
+ * Talks to SuperAgentRuntime's authenticated 127.0.0.1 loopback server using
+ * MD_WORK_ENDPOINT + MD_WORK_TOKEN + MD_ASSIGNMENT_ID + MD_TICKET_ID + MD_WORKER_ID.
+ * Falls back to writing an atomic JSON envelope into MD_HIVE_OUTBOX when offline.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+
+function parseFlags(argv) {
+  const flags = {};
+  const positional = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const cur = argv[i];
+    if (cur.startsWith('--')) {
+      const eq = cur.indexOf('=');
+      if (eq > 0) {
+        flags[cur.slice(2, eq)] = cur.slice(eq + 1);
+      } else {
+        const key = cur.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith('--')) {
+          flags[key] = next;
+          i += 1;
+        } else {
+          flags[key] = 'true';
+        }
+      }
+    } else {
+      positional.push(cur);
+    }
+  }
+  return { flags, positional };
+}
+
+function postJson(endpoint, pathname, token, body, timeoutMs = 15_000) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(pathname, endpoint);
+    const data = Buffer.from(JSON.stringify(body), 'utf8');
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: url.port,
+        path: url.pathname + url.search,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(data.length),
+          'authorization': `Bearer ${token}`
+        },
+        timeout: timeoutMs
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          let parsed = null;
+          try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = { raw }; }
+          if ((res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(`HTTP ${res.statusCode}: ${raw}`));
+          }
+        });
+      }
+    );
+    req.on('error', reject);
+    req.on('timeout', () => { req.destroy(new Error('md-work request timed out')); });
+    req.write(data);
+    req.end();
+  });
+}
+
+function fallbackOutboxDrop(act, subject, payload) {
+  const outboxDir = process.env.MD_HIVE_OUTBOX;
+  if (!outboxDir) return false;
+  fs.mkdirSync(outboxDir, { recursive: true });
+  const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
+  const file = path.join(outboxDir, `${id}.json`);
+  const tmp = `${file}.${process.pid}.tmp`;
+  const msg = {
+    id,
+    conversation: process.env.MD_TICKET_ID || 'superagent',
+    in_reply_to: null,
+    from: process.env.MD_WORKER_ID || 'worker',
+    to: 'god',
+    act,
+    subject,
+    body: JSON.stringify(payload),
+    hops: 0,
+    requires_reply: false,
+    created_at: new Date().toISOString()
+  };
+  fs.writeFileSync(tmp, JSON.stringify(msg, null, 2), 'utf8');
+  fs.renameSync(tmp, file);
+  return true;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const cmd = args[0];
+  const endpoint = process.env.MD_WORK_ENDPOINT || '';
+  const token = process.env.MD_WORK_TOKEN || '';
+
+  if (cmd === 'report') {
+    const { flags } = parseFlags(args.slice(1));
+    const state = flags.state || 'ready';
+    const summary = flags.summary || '';
+    if (!summary) {
+      console.error('Usage: md-work report --state ready|blocked|failed|progress --summary "..." [--reply "..."] [--question "..."] [--memory "..."]');
+      process.exit(2);
+    }
+    const payload = {
+      assignmentId: flags.assignment || process.env.MD_ASSIGNMENT_ID || undefined,
+      ticketId: flags.ticket || process.env.MD_TICKET_ID || undefined,
+      workerId: flags.worker || process.env.MD_WORKER_ID || undefined,
+      state,
+      summary,
+      reply: flags.reply || undefined,
+      question: flags.question || undefined,
+      memoryNote: flags.memory || undefined
+    };
+    if (endpoint && token) {
+      const res = await postJson(endpoint, '/work/report', token, payload, state === 'ready' ? 120_000 : 15_000);
+      console.log(JSON.stringify(res));
+      return;
+    }
+    if (fallbackOutboxDrop(state === 'ready' ? 'done' : 'inform', `[md-work:${state}] ${summary.slice(0, 60)}`, payload)) {
+      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
+      return;
+    }
+    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+  }
+
+  if (cmd === 'handback') {
+    const { flags } = parseFlags(args.slice(1));
+    const eventId = flags.event || flags['event-id'] || '';
+    const reason = flags.reason || 'Out of scope for current ticket';
+    if (!eventId) {
+      console.error('Usage: md-work handback --event <eventId> --reason "..."');
+      process.exit(2);
+    }
+    const payload = {
+      eventId,
+      workerId: flags.worker || process.env.MD_WORKER_ID || '',
+      assignmentId: flags.assignment || process.env.MD_ASSIGNMENT_ID || undefined,
+      reason
+    };
+    if (endpoint && token) {
+      const res = await postJson(endpoint, '/work/handback', token, payload);
+      console.log(JSON.stringify(res));
+      return;
+    }
+    if (fallbackOutboxDrop('inform', `[md-work:handback] ${eventId}`, payload)) {
+      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
+      return;
+    }
+    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+  }
+
+  if (cmd === 'memory' && args[1] === 'search') {
+    const { flags, positional } = parseFlags(args.slice(2));
+    const query = positional.join(' ').trim();
+    const limit = flags.limit ? Number(flags.limit) : 8;
+    if (!endpoint || !token) throw new Error('MD_WORK_ENDPOINT is not configured');
+    const res = await postJson(endpoint, '/work/memory/search', token, {
+      query,
+      limit,
+      threadId: process.env.MD_THREAD_ID || undefined
+    });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (cmd === 'mail' && args[1] === 'send') {
+    const { flags } = parseFlags(args.slice(2));
+    const to = flags.to || 'god';
+    const act = flags.act || 'inform';
+    const subject = flags.subject || '';
+    const body = flags.body || '';
+    const from = flags.from || process.env.MD_WORKER_ID || process.env.AGENT_ID || 'worker';
+    if (!body && !subject) {
+      console.error('Usage: md-work mail send --to <id|god> --act <inform|request|done|ask> --subject "..." --body "..."');
+      process.exit(2);
+    }
+    if (endpoint && token) {
+      const res = await postJson(endpoint, '/work/hive-mail', token, {
+        from,
+        to,
+        act,
+        subject,
+        body,
+        conversation: flags.conversation || process.env.MD_TICKET_ID || undefined,
+        requires_reply: flags['requires-reply'] === 'true' || flags.requires_reply === 'true'
+      });
+      console.log(JSON.stringify(res));
+      return;
+    }
+    if (fallbackOutboxDrop(act, subject || '[md-work:mail]', { to, body })) {
+      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
+      return;
+    }
+    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+  }
+
+  if (cmd === 'mail' && args[1] === 'inbox') {
+    const { flags } = parseFlags(args.slice(2));
+    const workerId = flags.worker || process.env.MD_WORKER_ID || process.env.AGENT_ID || '';
+    const drain = flags.drain === 'true';
+    if (!endpoint || !token) throw new Error('MD_WORK_ENDPOINT is not configured');
+    const res = await postJson(endpoint, '/work/hive-inbox', token, { workerId, drain });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (cmd === 'hook') {
+    const fallbackEvent = args[1] || 'Unknown';
+    const agentId = process.env.AGENT_ID || process.env.MD_WORKER_ID || null;
+    if (!agentId || !endpoint || !token) {
+      process.exit(0);
+    }
+    let stdinText = '';
+    if (!process.stdin.isTTY) {
+      stdinText = await new Promise((resolve) => {
+        let data = '';
+        process.stdin.setEncoding('utf8');
+        process.stdin.on('data', (c) => { data += c; });
+        process.stdin.on('end', () => resolve(data));
+        process.stdin.on('error', () => resolve(data));
+      });
+    }
+    let raw = {};
+    try { raw = JSON.parse(stdinText || '{}'); } catch { raw = {}; }
+    const payload = {
+      hook_event_name: raw.hook_event_name || raw.hookEventName || raw.event || fallbackEvent,
+      agent_id: raw.agent_id || raw.agentId || agentId,
+      session_id: raw.session_id || raw.sessionId || raw.conversationId || undefined,
+      cwd: raw.cwd || undefined,
+      tool_name: raw.tool_name || raw.toolName || (raw.tool && raw.tool.name) || undefined,
+      tool_input: raw.tool_input !== undefined ? raw.tool_input : (raw.toolInput !== undefined ? raw.toolInput : undefined),
+      prompt: typeof raw.prompt === 'string' ? raw.prompt : (typeof raw.text === 'string' ? raw.text : undefined),
+      source: raw.source || undefined
+    };
+    try {
+      const res = await postJson(endpoint, '/work/hook', token, payload);
+      if (res && typeof res === 'object' && Object.keys(res).length > 0) {
+        process.stdout.write(JSON.stringify(res));
+      }
+    } catch {
+      // Fail open so a transient remote tunnel blip never stalls the remote CLI
+    }
+    return;
+  }
+
+  if (cmd === 'hire') {
+    const { flags } = parseFlags(args.slice(1));
+    const name = flags.name || '';
+    const id = flags.id || undefined;
+    if (!name && !id) {
+      console.error('Usage: md-work hire --name "<Name>" [--id <slug>] [--role "<Role>"] [--cwd "<dir>"] [--provider claude|codex|agy|omp|devin|...] [--model <id>] [--remote <machineId|name>] [--task "<initial task>"] [--character <cast>] [--accent <color>]');
+      process.exit(2);
+    }
+    const caps = flags.capabilities ? flags.capabilities.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    const payload = {
+      from: flags.from || process.env.MD_WORKER_ID || process.env.AGENT_ID || 'god',
+      id,
+      name: name || undefined,
+      role: flags.role || undefined,
+      cwd: flags.cwd || undefined,
+      provider: flags.provider || undefined,
+      command: flags.command || undefined,
+      model: flags.model || undefined,
+      remoteMachineId: flags.remote || flags['remote-machine'] || undefined,
+      character: flags.character || undefined,
+      accent: flags.accent || undefined,
+      capabilities: caps,
+      standingGoal: flags.goal || flags['standing-goal'] || undefined,
+      initialTask: flags.task || flags['initial-task'] || undefined
+    };
+    if (endpoint && token) {
+      const res = await postJson(endpoint, '/work/hire', token, payload, 30_000);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    throw new Error('MD_WORK_ENDPOINT is not configured (hint: or write JSON into HIVE_ROOT/hire-requests/<id>.json)');
+  }
+
+  console.error('Unknown command. Supported: report, handback, memory search, mail send, mail inbox, hook, hire');
+  process.exit(2);
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

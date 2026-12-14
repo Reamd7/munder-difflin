@@ -32,8 +32,10 @@ export type AgentProvider =
   | 'opencode'
   | 'crush'
   | 'pi'
+  | 'omp'
   | 'copilot'
   | 'cursor'
+  | 'devin'
   | 'custom';
 
 /** Structured descriptor for how a NON-hiveAware provider gets hive lifecycle
@@ -51,7 +53,7 @@ export type AgentProvider =
  *               and `inboxDelivery` is how mail reaches it ('terminal' work-order
  *               handoff today; 'serve' reserved for a future HTTP push path). */
 export type BridgeDescriptor =
-  | { kind: 'hooks'; shim: 'agy' | 'codex' | 'pi' | 'opencode' | 'grok' | 'gemini' }
+  | { kind: 'hooks'; shim: 'agy' | 'codex' | 'pi' | 'omp' | 'opencode' | 'grok' | 'gemini' | 'devin' }
   | {
       kind: 'proxy';
       api: 'openai' | 'anthropic';
@@ -553,6 +555,29 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     docsUrl: 'https://pi.dev/docs/latest'
   },
   {
+    // Oh My Pi (`omp`, npm @oh-my-pi/pi-coding-agent). Runs on Bun with native
+    // `-e <ext.mjs>` extension loading and `--append-system-prompt`, so we do NOT
+    // override PI_CODING_AGENT_DIR and leave ~/.omp/agent (agent.db/models.db,
+    // config.yml, presets, smol/slow/plan roles, and OAuth/API credentials) intact.
+    id: 'omp',
+    label: 'Oh My Pi (OMP)',
+    defaultCommand: 'omp',
+    commandGroups: [],
+    autoModeFlag: '--auto-approve',
+    autoFlag: '--auto-approve',
+    autoStanceTokens: ['--approval-mode', '--no-auto-approve'],
+    supportsModel: true,
+    modelFlag: '--model',
+    hiveAware: false,
+    bridge: { kind: 'hooks', shim: 'omp' },
+    canReceiveInbox: true,
+    initialPromptFlag: '--append-system-prompt',
+    recommendedOrchestratorModel: undefined,
+    resumeFlag: '--resume',
+    installCommand: 'npm install -g @oh-my-pi/pi-coding-agent',
+    docsUrl: 'https://github.com/can1357/oh-my-pi'
+  },
+  {
     // GitHub Copilot CLI (`copilot`, npm @github/copilot). Driven INTERACTIVE
     // (0.5.3, founder retest 25 Sep: after sign in the terminal stayed white):
     // `copilot -i "<prompt>" --allow-all-tools --no-ask-user [--model]` opens
@@ -625,6 +650,31 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     docsUrl: 'https://cursor.com/docs/cli/install'
   },
   {
+    // Cognition Devin CLI (`devin`). Interactive local terminal agent with
+    // Claude-compatible lifecycle hooks (`hooks.v1.json`) and `--permission-mode bypass`.
+    id: 'devin',
+    label: 'Devin CLI',
+    defaultCommand: 'devin',
+    commandGroups: [],
+    autoModeFlag: '--permission-mode bypass',
+    autoFlag: '--permission-mode bypass',
+    autoStanceTokens: ['--permission-mode'],
+    supportsModel: true,
+    modelFlag: '--model',
+    hiveAware: false,
+    bridge: { kind: 'hooks', shim: 'devin' },
+    canReceiveInbox: true,
+    initialPromptFlag: undefined,
+    seedDelivery: 'type-into-tui',
+    recommendedOrchestratorModel: undefined,
+    resumeFlag: '--resume',
+    nativeInstallCommand: {
+      posix: 'curl -fsSL https://cli.devin.ai/install.sh | bash',
+      win32: 'powershell -c irm https://static.devin.ai/cli/setup.ps1 ^| iex'
+    },
+    docsUrl: 'https://docs.devin.ai'
+  },
+  {
     id: 'custom',
     label: 'Custom',
     defaultCommand: '',
@@ -649,8 +699,10 @@ export function isAgentProvider(value: unknown): value is AgentProvider {
     value === 'opencode' ||
     value === 'crush' ||
     value === 'pi' ||
+    value === 'omp' ||
     value === 'copilot' ||
     value === 'cursor' ||
+    value === 'devin' ||
     value === 'custom'
   );
 }
@@ -701,7 +753,9 @@ export function inferAgentProvider(command: string | undefined, explicit?: unkno
   if (bin === 'opencode') return 'opencode';
   if (bin === 'crush') return 'crush';
   if (bin === 'pi') return 'pi';
+  if (bin === 'omp' || bin === 'oh-my-pi') return 'omp';
   if (bin === 'copilot') return 'copilot';
+  if (bin === 'devin') return 'devin';
   // Cursor ships as `cursor-agent`; `agent` is a shorter alias (generic name — check last).
   if (bin === 'cursor-agent') return 'cursor';
   if (bin === 'agent') return 'cursor';

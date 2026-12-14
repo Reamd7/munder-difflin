@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { WatchdogAssignmentView } from '@shared/superagent';
 import { PixelButton } from './PixelButton';
 import { useStore } from '@/store/store';
 
@@ -67,17 +68,44 @@ function StatusBadge({ w }: { w: WorkerSnapshot }) {
 export function WorkersTab() {
   const { t } = useTranslation();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [data, setData] = useState<WorkersData | null>(null);
+  const [assignments, setAssignments] = useState<WatchdogAssignmentView[]>([]);
+  const [ticking, setTicking] = useState(false);
+  const [asgnBusy, setAsgnBusy] = useState<Record<string, boolean>>({});
   const [stopping, setStopping] = useState<Record<string, boolean>>({});
 
   const refresh = useCallback(() => {
     window.cth.listWorkers().then(setData).catch(() => { /* main not ready */ });
+    window.cth.superagentWatchdogSnapshot().then((rows) => setAssignments(Array.isArray(rows) ? rows : [])).catch(() => { /* best-effort */ });
   }, []);
 
   useEffect(() => {
     refresh();
+    const off = window.cth.onSuperagentUpdated?.(refresh);
     const timer = setInterval(refresh, POLL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      if (typeof off === 'function') off();
+      clearInterval(timer);
+    };
+  }, [refresh]);
+
+  const tickNow = useCallback(async () => {
+    setTicking(true);
+    try { await window.cth.superagentWatchdogTick(); refresh(); }
+    finally { setTicking(false); }
+  }, [refresh]);
+
+  const remind = useCallback(async (assignmentId: string) => {
+    setAsgnBusy((b) => ({ ...b, [assignmentId]: true }));
+    try { await window.cth.superagentAssignmentRemind(assignmentId); refresh(); }
+    finally { setAsgnBusy((b) => { const n = { ...b }; delete n[assignmentId]; return n; }); }
+  }, [refresh]);
+
+  const failRetry = useCallback(async (assignmentId: string) => {
+    setAsgnBusy((b) => ({ ...b, [assignmentId]: true }));
+    try { await window.cth.superagentAssignmentFailRetry(assignmentId); refresh(); }
+    finally { setAsgnBusy((b) => { const n = { ...b }; delete n[assignmentId]; return n; }); }
   }, [refresh]);
 
   const stop = useCallback((workerId: string) => {
@@ -93,6 +121,77 @@ export function WorkersTab() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '12px 14px 16px', overflow: 'auto' }}>
+      {/* Super-Agent Active Assignments & Watchdog */}
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span style={sectionHead}>{t('superagent.watchdog.title')}</span>
+          <PixelButton size="sm" variant="secondary" disabled={ticking} onClick={() => void tickNow()}>
+            {t('superagent.watchdog.tickNow')}
+          </PixelButton>
+        </div>
+        {assignments.length === 0 ? (
+          <div style={{ ...card, marginTop: 6, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-ui)', fontSize: 12 }}>
+            {t('superagent.watchdog.noneActive')}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+            {assignments.map((a) => {
+              const bg = a.health === 'stalled' ? 'var(--cth-lemon-light)'
+                : a.health === 'failed' ? 'var(--cth-coral-light)'
+                : a.health === 'exempt' ? 'var(--cth-sky-light)'
+                : 'var(--cth-mint-light)';
+              const badgeLabel = a.health === 'stalled'
+                ? t('superagent.watchdog.stalled', { n: a.stallNudges, max: a.maxNudges })
+                : a.health === 'exempt'
+                ? t(`superagent.watchdog.exempt_${a.exemptReason ?? 'active_turn'}`, t('superagent.watchdog.exempt'))
+                : a.health === 'failed'
+                ? t('superagent.watchdog.failed')
+                : t('superagent.watchdog.healthy');
+              return (
+                <div key={a.assignmentId} style={card}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '1px 6px',
+                      background: bg, color: 'var(--cth-ink-900)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                    }}>{badgeLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => openTaskDetail(a.ticketId)}
+                      style={{
+                        border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 11, fontWeight: 700, color: 'var(--cth-ink-900)',
+                        textDecoration: 'underline'
+                      }}
+                    >
+                      {a.ticketId} · {t('superagent.ticketDetail.attempt', { n: a.attempt })}
+                    </button>
+                    {a.channel && (
+                      <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, padding: '1px 4px', background: 'var(--cth-cream-200)', color: 'var(--cth-ink-700)' }}>
+                        {a.channel.toUpperCase()}
+                      </span>
+                    )}
+                    <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+                      <PixelButton size="sm" variant="secondary" disabled={!!asgnBusy[a.assignmentId]} onClick={() => void remind(a.assignmentId)}>
+                        {t('superagent.watchdog.remind')}
+                      </PixelButton>
+                      <PixelButton size="sm" variant="destructive" disabled={!!asgnBusy[a.assignmentId]} onClick={() => void failRetry(a.assignmentId)}>
+                        {t('superagent.watchdog.failRetry')}
+                      </PixelButton>
+                    </div>
+                  </div>
+                  <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)' }}>{a.ticketTitle}</div>
+                  <div style={metaRow}>
+                    <span>{a.workerId}</span>
+                    {a.engine && <span>{a.engine}</span>}
+                    <span>{t('superagent.watchdog.silent', { age: relAge(a.silentMs) })}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       <div>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
           <span style={sectionHead}>{t('workersTab.liveWorkers')}</span>

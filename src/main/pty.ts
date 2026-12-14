@@ -59,9 +59,24 @@ export interface PtyExitInfo {
   startedAt?: number;
 }
 
+/** Minimal IPty-compatible handle for remote virtual PTYs (Scheme B Agent Daemon). */
+export interface VirtualPtyProcess {
+  readonly pid: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly process: string;
+  write(data: string): void;
+  resize(cols: number, rows: number): void;
+  kill(signal?: string): void;
+  onData(cb: (data: string) => void): { dispose(): void } | void;
+  onExit(cb: (e: { exitCode: number; signal?: number }) => void): { dispose(): void } | void;
+}
+
 interface PtySession {
   id: string;
-  proc: pty.IPty;
+  proc: pty.IPty | VirtualPtyProcess;
+  /** True for non-local virtual PTYs multiplexed over WebSocket (no local OS PID). */
+  virtual?: boolean;
   cwd: string;
   command: string;
   /** The window (webContents) that spawned this PTY and should receive its
@@ -496,8 +511,10 @@ export class PtyManager {
         try {
           const pid = s.proc.pid;
           s.proc.kill();
-          ensureKilled(pid);
-          forceClosePty(s.proc);
+          if (!s.virtual) {
+            ensureKilled(pid);
+            forceClosePty(s.proc as pty.IPty);
+          }
         } catch { /* already gone */ }
         // The sink is closing with the window: cancel the flush rather than
         // aim it at a webContents that is about to be destroyed.
@@ -518,6 +535,7 @@ export class PtyManager {
   reapDeadSessions(): string[] {
     const reaped: string[] = [];
     for (const [id, s] of [...this.sessions.entries()]) {
+      if (s.virtual) continue;
       let alive = true;
       try { process.kill(s.proc.pid, 0); } catch (e) {
         // EPERM means the pid exists but belongs to someone else: alive.
@@ -529,7 +547,7 @@ export class PtyManager {
       this.flushOutput(s);
       this.safeSend(`pty:exit:${id}`, { exitCode: undefined, signal: undefined }, s.owner);
       this.sessions.delete(id);
-      forceClosePty(s.proc);
+      forceClosePty(s.proc as pty.IPty);
       this.forgetPid(s.proc.pid);
       reaped.push(id);
       try {
@@ -559,6 +577,11 @@ export class PtyManager {
    *  never throws into node-pty's callback. */
   private dataHook?: (id: string, data: string) => void;
   setDataHook(hook: ((id: string, data: string) => void) | undefined): void { this.dataHook = hook; }
+
+  /** Optional host-level env defaults (e.g. auto-detected HTTP_PROXY/HTTPS_PROXY + NO_PROXY)
+   *  merged beneath per-agent `opts.env` for every PTY spawn and CLI probe (`agy`, `claude`, `codex`, etc.). */
+  private envDefaults?: () => Record<string, string>;
+  setEnvDefaults(fn: (() => Record<string, string>) | undefined): void { this.envDefaults = fn; }
 
   /** Buffer a chunk and make sure a flush is scheduled.
    *
@@ -621,7 +644,8 @@ export class PtyManager {
       process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
       agentEnv?.HIVE_ROOT
     );
-    return buildPtyEnv(process.env, userPath, agentEnv);
+    const mergedAgentEnv = { ...(this.envDefaults?.() ?? {}), ...(agentEnv ?? {}) };
+    return buildPtyEnv(process.env, userPath, mergedAgentEnv);
   }
 
   /** Look again from scratch: a fresh login shell PATH and no cached `which`.
@@ -900,7 +924,7 @@ export class PtyManager {
         // Inherited env minus the parent Claude session's identity markers,
         // then the app's defaults and locale, then per-agent values — see
         // ptyEnv.ts for why the strip exists and why it is prefix-based.
-        env: buildPtyEnv(process.env, userPath, opts.env)
+        env: buildPtyEnv(process.env, userPath, { ...(this.envDefaults?.() ?? {}), ...(opts.env ?? {}) })
       });
 
       // Capture THIS session object so the proc's callbacks can tell whether the
@@ -958,7 +982,7 @@ export class PtyManager {
         // node-pty closes the master fd before emitting exit, but that chain has
         // observable failure modes. Close it again so an exit NEVER leaves the
         // fd behind (idempotent; see forceClosePty).
-        forceClosePty(session.proc);
+        forceClosePty(session.proc as pty.IPty);
         // Natural exit must run the same lifecycle teardown as an explicit kill.
         // Guarded so a teardown error can never crash node-pty's exit callback.
         // `signal` is forwarded, not dropped: a provider killed by SIGILL/SIGSEGV
@@ -990,6 +1014,57 @@ export class PtyManager {
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
+  }
+
+  /** Attach an externally managed virtual PTY (e.g. Scheme B Remote Worker over WebSocket)
+   *  so xterm.js, resize, redraw, Watchdog, Queue Composer, and Pixel Office treat it
+   *  identically to a local node-pty process without touching local OS PIDs. */
+  spawnVirtual(
+    opts: { id: string; cwd: string; command: string; proc: VirtualPtyProcess },
+    owner: PtyOwner | null = null
+  ): { ok: boolean; error?: string } {
+    if (this.sessions.has(opts.id)) {
+      return { ok: false, error: `pty already exists for id ${opts.id}` };
+    }
+    const session: PtySession = {
+      id: opts.id,
+      proc: opts.proc,
+      virtual: true,
+      cwd: opts.cwd,
+      command: opts.command,
+      lastOutputAt: Date.now(),
+      startedAt: Date.now(),
+      hasOutput: false,
+      tail: '',
+      owner,
+      pending: '',
+      flushTimer: null
+    };
+    this.sessions.set(opts.id, session);
+    opts.proc.onData((data) => {
+      if (this.sessions.get(opts.id) !== session) return;
+      session.hasOutput = true;
+      session.lastOutputAt = Date.now();
+      session.tail = (session.tail + data).slice(-TAIL_MAX);
+      this.queueOutput(session, data);
+      if (this.dataHook) { try { this.dataHook(opts.id, data); } catch (e) { console.error('[pty] data hook:', e); } }
+    });
+    opts.proc.onExit(({ exitCode, signal }) => {
+      if (this.sessions.get(opts.id) !== session) return;
+      this.flushOutput(session);
+      this.safeSend(`pty:exit:${opts.id}`, { exitCode, signal }, session.owner);
+      this.sessions.delete(opts.id);
+      try {
+        this.exitHandler?.(opts.id, exitCode, {
+          signal,
+          startedAt: session.startedAt,
+          tail: session.tail,
+          command: session.command,
+          cwd: session.cwd
+        });
+      } catch { /* never throw out of onExit */ }
+    });
+    return { ok: true };
   }
 
   write(id: string, data: string): { ok: boolean; error?: string } {
@@ -1084,12 +1159,14 @@ export class PtyManager {
     try {
       const pid = s.proc.pid;
       s.proc.kill();
-      ensureKilled(pid); // verify + sweep the process group so no PID leaks
-      forceClosePty(s.proc); // release the master fd now, not whenever node-pty's close chain runs
+      if (!s.virtual) {
+        ensureKilled(pid); // verify + sweep the process group so no PID leaks
+        forceClosePty(s.proc as pty.IPty); // release the master fd now, not whenever node-pty's close chain runs
+      }
       // Deliver the last buffered bytes (they may be the reason it was killed),
       // and make sure no timer outlives the session.
       this.flushOutput(s);
-      this.forgetPid(pid);
+      if (!s.virtual) this.forgetPid(pid);
       this.sessions.delete(id);
       return { ok: true };
     } catch (e) {
@@ -1113,10 +1190,10 @@ export class PtyManager {
   }
 
   /** One pty's process facts for the submitter, or null. */
-  info(id: string): { pid: number; cols: number; rows: number; hasOutput: boolean; startedAt: number; command: string } | null {
+  info(id: string): { pid: number; cols: number; rows: number; hasOutput: boolean; startedAt: number; command: string; cwd: string } | null {
     const s = this.sessions.get(id);
     if (!s) return null;
-    return { pid: s.proc.pid, cols: s.proc.cols, rows: s.proc.rows, hasOutput: s.hasOutput, startedAt: s.startedAt, command: s.command };
+    return { pid: s.proc.pid, cols: s.proc.cols, rows: s.proc.rows, hasOutput: s.hasOutput, startedAt: s.startedAt, command: s.command, cwd: s.cwd };
   }
 
   /** Send to the window that owns this pty (the default sink when none).
@@ -1171,6 +1248,11 @@ export class PtyManager {
     const sweepNow = process.platform === 'win32';
     for (const s of this.sessions.values()) {
       const pid = s.proc.pid;
+      if (s.virtual) {
+        try { s.proc.kill(); } catch { /* noop */ }
+        this.flushOutput(s);
+        continue;
+      }
       if (sweepNow) {
         // Capture and kill the intact Windows process tree before closing
         // ConPTY: once the root exits, taskkill may no longer be able to find
@@ -1182,7 +1264,7 @@ export class PtyManager {
         try { s.proc.kill(); } catch { /* noop */ }
         ensureKilled(pid);
       }
-      forceClosePty(s.proc);
+      forceClosePty(s.proc as pty.IPty);
       this.flushOutput(s);
       // Forget each PTY AS IT DIES, not the whole ledger at the end: a teardown
       // that wedges part way must leave exactly its survivors recorded for the

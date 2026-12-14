@@ -11,6 +11,7 @@ import { AskMeTab } from './AskMeTab';
 import { TriggersTab } from './triggers/TriggersTab';
 import { TriggerHistoryTab } from './triggers/TriggerHistoryTab';
 import { WorkersTab } from './WorkersTab';
+import { RemoteMachinesPanel } from './RemoteMachinesPanel';
 import { SkillsTab } from './SkillsTab';
 import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool';
 import { terminalInstanceKey } from './terminalRecovery';
@@ -22,7 +23,8 @@ import { roleForHiveSpawn } from '@shared/agentRole';
 import { useStore, triggerHistoryVisible, type Agent } from '@/store/store';
 import { usePtyParser } from '@/hooks/usePtyParser';
 import { useReopenAgent } from '@/hooks/useReopenAgent';
-import { AGENT_PROVIDER_PRESETS, type AgentProvider, buildSpawnCommand, type HarnessConfig, decodeProviderModel, encodeProviderModel, inferAgentProvider, isClaudeProvider, modelProvidersForAgent, modelsForProvider, modelWord, providerPreset, tokenizeCommand } from '@/store/config';
+import { AGENT_PROVIDER_PRESETS, type AgentProvider, buildSpawnCommand, type HarnessConfig, decodeProviderModel, encodeProviderModel, inferAgentProvider, isClaudeProvider, modelProvidersForAgent, modelsForProvider, modelWord, providerPreset, recommendedModelForProvider, tokenizeCommand } from '@/store/config';
+import { useModelCatalog } from '@/hooks/useModelCatalog';
 import { orchestratorEngineOptions } from '../../../shared/engineOptions';
 import { canReceiveInbox } from '@shared/agentProvider';
 import { isComposingKey } from '@shared/imeGuard';
@@ -52,19 +54,15 @@ interface GHIssue {
   assignees: string[];
 }
 
-/** Canonical tab order. Not every entry is always shown — see `visibleTabs`. */
+/** Canonical 7-tab Super-Agent Control Plane order (ADR-001). */
 const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['name'] }[] = [
-  { key: 'terminal', labelKey: 'commandCenter.tabs.terminal', icon: 'terminal' },
-  { key: 'floor', labelKey: 'commandCenter.tabs.floor', icon: 'mcp' },
-  { key: 'tasks', labelKey: 'commandCenter.tabs.tasks', icon: 'check' },
-  { key: 'human', labelKey: 'commandCenter.tabs.human', icon: 'bell' },
-  { key: 'triggers', labelKey: 'commandCenter.tabs.triggers', icon: 'clock' },
-  { key: 'trigger-history', labelKey: 'commandCenter.tabs.history', icon: 'ledger' },
-  { key: 'memory', labelKey: 'commandCenter.tabs.memory', icon: 'sparkle' },
-  { key: 'graph', labelKey: 'commandCenter.tabs.graph', icon: 'web' },
-  { key: 'activity', labelKey: 'commandCenter.tabs.activity', icon: 'bell' },
-  { key: 'skills', labelKey: 'commandCenter.tabs.skills', icon: 'sparkle' },
-  { key: 'workers', labelKey: 'commandCenter.tabs.workers', icon: 'gear' }
+  { key: 'terminal', labelKey: 'superagent.tabs.terminal', icon: 'terminal' },
+  { key: 'trigger-history', labelKey: 'superagent.tabs.threads', icon: 'ledger' },
+  { key: 'tasks', labelKey: 'superagent.tabs.tickets', icon: 'check' },
+  { key: 'human', labelKey: 'superagent.tabs.attention', icon: 'bell' },
+  { key: 'workers', labelKey: 'superagent.tabs.workers', icon: 'gear' },
+  { key: 'memory', labelKey: 'superagent.tabs.memory', icon: 'sparkle' },
+  { key: 'triggers', labelKey: 'superagent.tabs.triggers', icon: 'clock' }
 ];
 
 /** @param fullscreen this instance IS the fullscreen overlay, so it owns the pty
@@ -74,18 +72,17 @@ const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['na
 export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent; fullscreen?: boolean }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<CCTab>('terminal');
+  const [workersSub, setWorkersSub] = useState<'watchdog' | 'floor' | 'machines'>('watchdog');
+  const [triggersSub, setTriggersSub] = useState<'triggers' | 'skills' | 'activity'>('triggers');
   // The trigger-history ledger has nothing to say until an outside party can
   // reach us, so its tab appears only once an org key or a webhook exists. This
   // is the first config-gated tab in the panel: TABS stays the canonical order
   // and the gate is applied at render, so nothing else has to know about it.
   // The rule itself lives in the store (`triggerHistoryVisible`) beside the two
   // mirrors it reads — a second copy here would drift from Settings.
-  const showHistory = useStore(triggerHistoryVisible);
-  // Never leave the panel parked on a tab that has just been hidden.
-  useEffect(() => {
-    if (!showHistory && tab === 'trigger-history') setTab('terminal');
-  }, [showHistory, tab]);
-  const visibleTabs = TABS.filter((t) => t.key !== 'trigger-history' || showHistory);
+  // Super-Agent Stage B: Threads & Outbox is always visible across all channels.
+  const showHistory = useStore(triggerHistoryVisible) || true;
+  const visibleTabs = TABS;
 
   // External tab requests (the office task board → 'tasks', the boss-room
   // calendar → 'triggers'). seq-keyed so clicking again re-opens the tab even
@@ -93,11 +90,15 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
   const ccTabRequest = useStore((s) => s.ccTabRequest);
   useEffect(() => {
     if (!ccTabRequest) return;
-    const key = ccTabRequest.tab as CCTab;
+    const raw = ccTabRequest.tab;
+    if (raw === 'floor') { setTab('workers'); setWorkersSub('floor'); return; }
+    if (raw === 'machines') { setTab('workers'); setWorkersSub('machines'); return; }
+    if (raw === 'skills') { setTab('triggers'); setTriggersSub('skills'); return; }
+    if (raw === 'activity') { setTab('triggers'); setTriggersSub('activity'); return; }
+    if (raw === 'graph') { setTab('memory'); return; }
+    const key = raw as CCTab;
     if (!TABS.some((t) => t.key === key)) return;
-    // Read the gate live rather than depending on it — as a dependency it would
-    // re-fire a stale request the moment the tab appeared.
-    if (key === 'trigger-history' && !triggerHistoryVisible(useStore.getState())) return;
+    void showHistory;
     setTab(key);
   }, [ccTabRequest]);
   // A task-detail "assign" pre-fills the Floor dispatch box and jumps to it.
@@ -310,23 +311,68 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             <Centered>{t('commandCenter.noTerminal', { name: agent.name })}</Centered>
           )
         )}
-        {tab === 'floor' && <FloorTab seed={dispatchSeed} />}
         {tab === 'tasks' && <TasksKanban />}
         {tab === 'human' && <AskMeTab />}
-        {tab === 'triggers' && <TriggersTab />}
+        {tab === 'triggers' && (
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', gap: 4, padding: '6px 8px', background: 'var(--cth-cream-100)', borderBottom: '1px solid var(--cth-ink-200)', flexShrink: 0 }}>
+              {([
+                ['triggers', t('commandCenter.tabs.triggers')],
+                ['skills', t('commandCenter.tabs.skills')],
+                ['activity', t('commandCenter.tabs.activity')]
+              ] as const).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTriggersSub(k)}
+                  style={{
+                    border: 'none', cursor: 'pointer', padding: '3px 7px',
+                    fontFamily: 'var(--cth-font-display)', fontSize: 8,
+                    background: triggersSub === k ? 'var(--cth-ink-900)' : 'var(--cth-cream-200)',
+                    color: triggersSub === k ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
+                    boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                  }}
+                >{lbl}</button>
+              ))}
+            </div>
+            {triggersSub === 'triggers' && <TriggersTab />}
+            {triggersSub === 'skills' && <SkillsTab agentCwd={agent.cwd} />}
+            {triggersSub === 'activity' && <ActivityTab />}
+          </div>
+        )}
         {tab === 'trigger-history' && <TriggerHistoryTab />}
         {tab === 'memory' && (
           <MemoryTab godId={agent.id} who={selectedMemoryAgent ?? undefined} onWho={setSelectedMemoryAgent} />
         )}
-        {tab === 'graph' && (
-          <MemoryGraphPanel
-            godId={agent.id}
-            onJumpToMemory={(id) => { setSelectedMemoryAgent(id); setTab('memory'); }}
-          />
+        {tab === 'workers' && (
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', gap: 4, padding: '6px 8px', background: 'var(--cth-cream-100)', borderBottom: '1px solid var(--cth-ink-200)', flexShrink: 0 }}>
+              {([
+                ['watchdog', t('superagent.tabs.workers')],
+                ['floor', t('commandCenter.tabs.floor')],
+                ['machines', t('remoteMachines.tabTitle')]
+              ] as const).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setWorkersSub(k)}
+                  style={{
+                    border: 'none', cursor: 'pointer', padding: '3px 7px',
+                    fontFamily: 'var(--cth-font-display)', fontSize: 8,
+                    background: workersSub === k ? 'var(--cth-ink-900)' : 'var(--cth-cream-200)',
+                    color: workersSub === k ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
+                    boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                  }}
+                >{lbl}</button>
+              ))}
+            </div>
+            {workersSub === 'watchdog'
+              ? <WorkersTab />
+              : workersSub === 'machines'
+                ? <RemoteMachinesPanel />
+                : <FloorTab seed={dispatchSeed} />}
+          </div>
         )}
-        {tab === 'activity' && <ActivityTab />}
-        {tab === 'skills' && <SkillsTab agentCwd={agent.cwd} />}
-        {tab === 'workers' && <WorkersTab />}
       </div>
     </PixelPanel>
   );
@@ -336,6 +382,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
 
 function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
   const { t } = useTranslation();
+  const modelCatalogState = useModelCatalog();
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
   const godName = agents.find((a) => a.isGod)?.name ?? 'the orchestrator';
@@ -943,8 +990,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   onChange={(v) => {
                     const p = v as AgentProvider;
                     setEngineProvider(p);
-                    const preset = AGENT_PROVIDER_PRESETS.find((x) => x.id === p);
-                    setEngineModel(preset?.recommendedOrchestratorModel);
+                    setEngineModel(recommendedModelForProvider(p));
                   }}
                 >
                   {/* Every engine is listed; the ones that cannot run him are disabled
@@ -960,10 +1006,33 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                   disabled={restarting === a.id}
                   onChange={(v) => setEngineModel(v || undefined)}
                 >
+                  {engineModel && !modelsForProvider(engineProvider).some((m) => m.id === engineModel) && (
+                    <option value={engineModel}>{engineModel}</option>
+                  )}
                   {modelsForProvider(engineProvider).map((m) => (
-                    <option key={m.label} value={m.id ?? ''}>{m.label}</option>
+                    <option key={`${m.id ?? 'default'}:${m.label}`} value={m.id ?? ''}>{m.label}</option>
                   ))}
                 </Select>
+                <input
+                  type="text"
+                  value={engineModel ?? ''}
+                  disabled={restarting === a.id}
+                  onChange={(e) => setEngineModel(e.target.value.trim() || undefined)}
+                  placeholder="Custom model ID"
+                  style={{
+                    width: 150, padding: '3px 6px', background: 'var(--cth-paper-100)', border: 'none',
+                    boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
+                    fontSize: 11, color: 'var(--cth-ink-900)'
+                  }}
+                />
+                <PixelButton
+                  variant="secondary"
+                  size="sm"
+                  disabled={modelCatalogState.refreshing}
+                  onClick={() => void modelCatalogState.refresh()}
+                >
+                  {modelCatalogState.refreshing ? '…' : '↻'}
+                </PixelButton>
                 <PixelButton
                   variant="secondary"
                   size="sm"
@@ -1154,99 +1223,250 @@ function ArchivedSection() {
   );
 }
 
-// ─── Memory tab ──────────────────────────────────────────────────────────────
+// ─── Memory tab (Unified SQLite FTS5 + Graph + Raw memory.md) ────────────────
 
 function MemoryTab({ godId, who: controlledWho, onWho }: { godId: string; who?: string; onWho?: (id: string) => void }) {
   const { t } = useTranslation();
+  const rtl = useRtl();
   const agents = useStore((s) => s.agents);
-  // Selection is controllable from the graph tab; falls back to local state.
   const [internalWho, setInternalWho] = useState<string>(godId);
   const who = controlledWho ?? internalWho;
   const setWho = onWho ?? setInternalWho;
+  const [subTab, setSubTab] = useState<'search' | 'graph' | 'files'>('search');
   const [mem, setMem] = useState('');
   const [query, setQuery] = useState('');
-  const [searchOut, setSearchOut] = useState('');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'rule' | 'episode' | 'thread' | 'agent' | 'shared'>('all');
+  const [hits, setHits] = useState<Array<{
+    entry: {
+      id: string; scope: string; title: string; content: string; agentId: string | null;
+      ticketId: string | null; threadId: string | null; pinned: boolean; tainted: boolean; updatedAt: number;
+    };
+    excerpt: string;
+    score: number;
+  }>>([]);
   const [busy, setBusy] = useState(false);
-  // Full-text search across hive files (board, tasks, memory) — additive.
-  const [textQuery, setTextQuery] = useState('');
-  const [textResults, setTextResults] = useState<Array<{ source: string; excerpt: string }>>([]);
-  const [textSearched, setTextSearched] = useState(false);
-  const [textBusy, setTextBusy] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [newScope, setNewScope] = useState<'rule' | 'shared' | 'agent'>('rule');
+  const [newTitle, setNewTitle] = useState('');
+  const [newContent, setNewContent] = useState('');
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     window.cth.hiveMemory(who).then(setMem).catch(() => setMem(''));
   }, [who]);
 
-  const search = async () => {
-    if (!query.trim()) return;
+  const loadMemories = async (q = query, sc = scopeFilter) => {
     setBusy(true);
     try {
-      const res = await window.cth.searchMemory(query.trim());
-      setSearchOut(res.ok ? (res.output || t('commandCenter.searchNoMatch')) : `${t('commandCenter.dispatchFailed', { error: res.error })}`);
-    } finally { setBusy(false); }
+      const res = await window.cth.superagentMemorySearch({
+        query: q.trim(),
+        scopes: sc === 'all' ? undefined : [sc],
+        limit: 30
+      });
+      if (res.ok) setHits(res.hits ?? []);
+    } catch { /* best-effort */ }
+    finally { setBusy(false); }
   };
 
-  const textSearch = async () => {
-    if (!textQuery.trim()) return;
-    setTextBusy(true);
-    try {
-      const res = await window.cth.textSearch(textQuery.trim());
-      setTextResults(res.ok ? res.results.slice(0, 10) : []);
-    } catch { setTextResults([]); }
-    finally { setTextBusy(false); setTextSearched(true); }
+  useEffect(() => {
+    if (subTab === 'search') void loadMemories(query, scopeFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subTab, scopeFilter]);
+
+  const addMemory = async () => {
+    if (!newContent.trim()) return;
+    const res = await window.cth.superagentMemoryAdd({
+      scope: newScope,
+      title: newTitle.trim() || undefined,
+      content: newContent.trim(),
+      pinned: newScope === 'rule'
+    });
+    if (res.ok) {
+      setNewTitle('');
+      setNewContent('');
+      setAddOpen(false);
+      setNote('');
+      await loadMemories();
+    } else {
+      setNote(res.error ?? 'failed');
+    }
   };
+
+  const togglePin = async (id: string, pinned: boolean) => {
+    await window.cth.superagentMemoryPin(id, !pinned);
+    await loadMemories();
+  };
+
+  const correctMemory = async (id: string, currentContent: string) => {
+    const next = window.prompt(t('superagent.memory.supersedePrompt'), currentContent);
+    if (!next || !next.trim() || next.trim() === currentContent.trim()) return;
+    await window.cth.superagentMemorySupersede(id, { content: next.trim() });
+    await loadMemories();
+  };
+
+  const SCOPE_PILLS: Array<{ key: 'all' | 'rule' | 'episode' | 'thread' | 'agent' | 'shared'; labelKey: string }> = [
+    { key: 'all', labelKey: 'superagent.memory.scopeAll' },
+    { key: 'rule', labelKey: 'superagent.memory.scopeRule' },
+    { key: 'episode', labelKey: 'superagent.memory.scopeEpisode' },
+    { key: 'thread', labelKey: 'superagent.memory.scopeThread' },
+    { key: 'agent', labelKey: 'superagent.memory.scopeAgent' },
+    { key: 'shared', labelKey: 'superagent.memory.scopeShared' }
+  ];
 
   return (
-    <Scroll>
-      <Section title={t('commandCenter.textSearch')}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
-            value={textQuery}
-            onChange={(e) => setTextQuery(e.target.value)}
-            onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter') textSearch(); }}
-            placeholder={t('commandCenter.textSearchPlaceholder')}
-            style={{ ...textareaStyle, height: 30 }}
-          />
-          <PixelButton variant="primary" size="sm" onClick={textSearch} disabled={textBusy || !textQuery.trim()}>
-            {textBusy ? '…' : t('common.search')}
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {/* Sub-view switcher: Search & Manage | Graph | Raw files */}
+      <div style={{ display: 'flex', gap: 4, padding: '6px 8px', background: 'var(--cth-cream-100)', borderBottom: '1px solid var(--cth-ink-300)', flexShrink: 0 }}>
+        {(['search', 'graph', 'files'] as const).map((k) => {
+          const active = subTab === k;
+          const labelKey = k === 'search' ? 'superagent.memory.subSearch' : k === 'graph' ? 'superagent.memory.subGraph' : 'superagent.memory.subFiles';
+          return (
+            <button
+              key={k}
+              onClick={() => setSubTab(k)}
+              style={{
+                border: 'none', cursor: 'pointer', padding: '3px 8px',
+                background: active ? 'var(--cth-lemon-light)' : 'transparent',
+                boxShadow: active ? 'inset 0 0 0 1px var(--cth-ink-500)' : 'none',
+                fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)'
+              }}
+            >{t(labelKey)}</button>
+          );
+        })}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+          <PixelButton variant="secondary" size="sm" onClick={async () => { await window.cth.superagentMemorySync(); await loadMemories(); }}>
+            {t('superagent.memory.syncBtn')}
           </PixelButton>
+          {subTab === 'search' && (
+            <PixelButton variant="primary" size="sm" onClick={() => setAddOpen((v) => !v)}>
+              {t('superagent.memory.addBtn')}
+            </PixelButton>
+          )}
         </div>
-        {textResults.length > 0 && (
-          <div style={{ marginTop: 6 }}>
-            {textResults.map((r, i) => (
-              <div key={i} style={{ marginBottom: 4 }}>
-                <div style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{r.source}</div>
-                <Pre>{r.excerpt}</Pre>
+      </div>
+
+      {subTab === 'graph' && (
+        <MemoryGraphPanel
+          godId={godId}
+          onJumpToMemory={(id) => { setWho(id); setSubTab('files'); }}
+        />
+      )}
+
+      {subTab === 'files' && (
+        <Scroll>
+          <Section title={t('commandCenter.memoryFile')}>
+            <Select value={who} onChange={setWho}>
+              {agents.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+            </Select>
+            <Pre>{mem || t('commandCenter.noMemory')}</Pre>
+          </Section>
+        </Scroll>
+      )}
+
+      {subTab === 'search' && (
+        <Scroll>
+          {addOpen && (
+            <Section title={t('superagent.memory.addBtn')}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <Select value={newScope} onChange={(v) => setNewScope(v as 'rule' | 'shared' | 'agent')}>
+                    <option value="rule">{t('superagent.memory.scopeRule')}</option>
+                    <option value="shared">{t('superagent.memory.scopeShared')}</option>
+                    <option value="agent">{t('superagent.memory.scopeAgent')}</option>
+                  </Select>
+                  <input
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder={t('superagent.memory.titlePlaceholder')}
+                    dir={rtl ? 'auto' : undefined}
+                    style={{ ...textareaStyle, height: 28, flex: 1 }}
+                  />
+                </div>
+                <textarea
+                  value={newContent}
+                  onChange={(e) => setNewContent(e.target.value)}
+                  placeholder={t('superagent.memory.contentPlaceholder')}
+                  rows={3}
+                  dir={rtl ? 'auto' : undefined}
+                  style={textareaStyle}
+                />
+                {note && <div style={{ fontSize: 11, color: 'var(--cth-coral)' }}>{note}</div>}
+                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                  <PixelButton variant="ghost" size="sm" onClick={() => setAddOpen(false)}>{t('superagent.memory.cancel')}</PixelButton>
+                  <PixelButton variant="primary" size="sm" onClick={() => void addMemory()} disabled={!newContent.trim()}>{t('superagent.memory.save')}</PixelButton>
+                </div>
               </div>
+            </Section>
+          )}
+
+          <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter') void loadMemories(); }}
+              placeholder={t('superagent.memory.searchPlaceholder')}
+              dir={rtl ? 'auto' : undefined}
+              style={{ ...textareaStyle, height: 30 }}
+            />
+            <PixelButton variant="primary" size="sm" onClick={() => void loadMemories()} disabled={busy}>
+              {busy ? '…' : t('common.search')}
+            </PixelButton>
+          </div>
+
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 10 }}>
+            {SCOPE_PILLS.map((p) => (
+              <button
+                key={p.key}
+                onClick={() => setScopeFilter(p.key)}
+                style={{
+                  border: 'none', cursor: 'pointer', padding: '2px 7px',
+                  background: scopeFilter === p.key ? 'var(--cth-lemon-light)' : 'var(--cth-paper-100)',
+                  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                  fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
+                }}
+              >{t(p.labelKey)}</button>
             ))}
           </div>
-        )}
-        {textSearched && textResults.length === 0 && <Muted>{t('commandCenter.nothingMatched')}</Muted>}
-      </Section>
 
-      <Section title={t('commandCenter.semanticSearch')}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (isComposingKey(e)) return; if (e.key === 'Enter') search(); }}
-            placeholder={t('commandCenter.semanticPlaceholder')}
-            style={{ ...textareaStyle, height: 30 }}
-          />
-          <PixelButton variant="primary" size="sm" onClick={search} disabled={busy || !query.trim()}>
-            {busy ? '…' : t('common.search')}
-          </PixelButton>
-        </div>
-        {searchOut && <Pre>{searchOut}</Pre>}
-      </Section>
-
-      <Section title={t('commandCenter.memoryFile')}>
-        <Select value={who} onChange={setWho}>
-          {agents.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
-        </Select>
-        <Pre>{mem || t('commandCenter.noMemory')}</Pre>
-      </Section>
-    </Scroll>
+          {hits.length === 0 ? (
+            <Muted>{t('superagent.memory.empty')}</Muted>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {hits.map(({ entry, excerpt }) => (
+                <div key={entry.id} style={{ padding: '7px 8px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{
+                      fontFamily: 'var(--cth-font-mono)', fontSize: 10, padding: '0 5px', textTransform: 'uppercase',
+                      background: entry.scope === 'rule' ? 'var(--cth-lemon-light)' : 'var(--cth-cream-200)',
+                      boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-900)'
+                    }}>{entry.scope}</span>
+                    <strong style={{ fontSize: 12, color: 'var(--cth-ink-900)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {entry.title || entry.id}
+                    </strong>
+                    {entry.pinned && <span style={{ fontSize: 10, color: 'var(--cth-ink-500)' }}>📌 {t('superagent.memory.pinned')}</span>}
+                    {entry.tainted && <span style={{ fontSize: 10, color: 'var(--cth-coral)' }}>⚠ {t('superagent.memory.tainted')}</span>}
+                  </div>
+                  <div dir={rtl ? 'auto' : undefined} style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {excerpt}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--cth-ink-500)' }}>
+                    <span>{entry.ticketId ? `Ticket ${entry.ticketId}` : entry.agentId ? `agent:${entry.agentId}` : entry.scope}</span>
+                    <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+                      <PixelButton variant="ghost" size="sm" onClick={() => void togglePin(entry.id, entry.pinned)}>
+                        {entry.pinned ? t('superagent.memory.unpin') : t('superagent.memory.pin')}
+                      </PixelButton>
+                      <PixelButton variant="ghost" size="sm" onClick={() => void correctMemory(entry.id, entry.content)}>
+                        {t('superagent.memory.supersede')}
+                      </PixelButton>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Scroll>
+      )}
+    </div>
   );
 }
 

@@ -16,6 +16,7 @@ import {
   providerPreset,
   isClaudeProvider
 } from '@/store/config';
+import { useModelCatalog } from '@/hooks/useModelCatalog';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
 
@@ -30,6 +31,7 @@ export interface EditAgentModalProps {
  * via updateAgent (engine changes apply on the next restart).
  */
 export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
+  const modelCatalogState = useModelCatalog();
   const updateAgent = useStore((s) => s.updateAgent);
   const [config, setConfig] = useState<HarnessConfig | null>(null);
 
@@ -227,6 +229,27 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                         </button>
                       );
                     })}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>
+                    <input
+                      type="text"
+                      value={model ?? ''}
+                      onChange={(e) => setModel(e.target.value.trim() || undefined)}
+                      placeholder="Custom model ID (e.g. gemini-4-neon-high)"
+                      style={{
+                        flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
+                        boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
+                        fontSize: 11, color: 'var(--cth-ink-900)'
+                      }}
+                    />
+                    <PixelButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={modelCatalogState.refreshing}
+                      onClick={() => void modelCatalogState.refresh()}
+                    >
+                      {modelCatalogState.refreshing ? '…' : '↻'}
+                    </PixelButton>
                   </div>
                 </Row>
               )}

@@ -8,6 +8,9 @@ const MAIN_ASSETS = [
   ['src/main/slack-trigger.cjs', 'out/main/slack-trigger.cjs'],
   // Knowledge Graph core (pure-JS, no native deps) — required by knowledge.ts.
   ['src/main/kg-core.cjs', 'out/main/kg-core.cjs'],
+  // Remote worker & cross-process work CLI shims.
+  ['resources/md-work.cjs', 'out/resources/md-work.cjs'],
+  ['resources/md-remote-worker.cjs', 'out/resources/md-remote-worker.cjs']
 ];
 
 for (const [fromRel, toRel] of MAIN_ASSETS) {

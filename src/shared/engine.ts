@@ -39,8 +39,10 @@ export const ENGINE_NAME: Record<AgentProvider, string> = {
   opencode: 'OpenCode',
   crush: 'Crush',
   pi: 'Pi',
+  omp: 'Oh My Pi',
   copilot: 'Copilot',
   cursor: 'Cursor',
+  devin: 'Devin CLI',
   custom: 'Custom'
 };
 
@@ -55,8 +57,10 @@ export const ENGINE_MONOGRAM: Record<AgentProvider, string> = {
   opencode: 'Oc',
   crush: 'Cr',
   pi: 'Pi',
+  omp: 'Om',
   copilot: 'Cp',
   cursor: 'Cu',
+  devin: 'Dv',
   custom: '>_'
 };
 

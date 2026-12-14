@@ -25,7 +25,7 @@ import { CodexDaemons } from './codexDaemons';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, shellPathGeneration, shellPathReady } from './shellEnv';
 import { initUpdateNotice } from './updater';
 import { RealtimeFloorWatcher } from './realtimeFloorWatcher';
-import { readConfig, writeConfig, setAgentMcp, setAgentSkillOff, setAgentCodexMemory, saveAvatar, deleteAvatar, resetConfig, onConfigWritten, configFileStamp, ensureHarnessHome, ensureClaudePermissionsAccepted, configIntegrityIssues, configDamagedPath, setGraphicsMode, allowCodexLayerFolders, withdrawCodexLayerFolder, modelForRole, HEARTBEAT_MISSION, COMPACT_MAINTENANCE_MISSION, type HarnessConfig, type ScheduledMission, pruneRecentHivesOnDisk } from './config';
+import { readConfig, writeConfig, setAgentMcp, setAgentSkillOff, setAgentCodexMemory, setAgentTokenCap, saveAvatar, deleteAvatar, resetConfig, onConfigWritten, configFileStamp, ensureHarnessHome, ensureClaudePermissionsAccepted, configIntegrityIssues, configDamagedPath, setGraphicsMode, allowCodexLayerFolders, withdrawCodexLayerFolder, modelForRole, HEARTBEAT_MISSION, COMPACT_MAINTENANCE_MISSION, type HarnessConfig, type ScheduledMission, pruneRecentHivesOnDisk } from './config';
 import { asAttachWant, attachDialogOptions, attachName } from '../shared/attachDialog';
 import { listDir, readFileText, readFileBinary, writeFileText, statAbs, expandTilde, folderState, searchInRoot, makeDirIn, createFileIn, renameIn, safeResolve, type SearchOptions } from './fs';
 import { readToolsStatus } from './toolsStatus';
@@ -64,6 +64,19 @@ import { KnowledgeManager } from './knowledge';
 import { MemoryReflector, type ReflectSettings } from './reflect';
 import { HandoffJob } from './handoffJob';
 import { PersistStore } from './db';
+import { SuperAgentRuntime } from './superagent/runtime';
+import { RemoteExecutionManager } from './remote/manager';
+import { SlackChannelAdapter } from './superagent/channels';
+import type { RemoteGatewayConfig, RemoteMachineInput } from '../shared/remoteMachines';
+import { resolveRoutingPolicy } from '../shared/responder';
+import type {
+  MemoryScope,
+  OutboxStatus,
+  SuperAgentChannel,
+  SuperAgentConfig,
+  TicketRow,
+  TicketStatus
+} from '../shared/superagent';
 import { readAgentUsage, readContextTokens, resolveSessionCwd } from './transcript';
 import { listIssues, listCIRuns } from './github';
 import { SlackWebhookServer, SlackReplyServer, postSlackReply, setSlackPostSink, type SlackInboundMessage } from './slack';
@@ -175,6 +188,9 @@ import { isFloorState, type FloorState } from '../shared/hivePicker';
 import { freshAfterFailedResume, freshOrSignIn, resumeRefusal, withoutResume } from '../shared/resumeRetry';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
+import { buildProxyEnvPatch, resolveProxySettings } from './proxyEnv';
+import { probeLocalAgyModels } from './agyModels';
+import { executePermanentHire, type PermanentHireRequest, type PermanentHireResult } from './superagent/permanentHire';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
   codexRemoteAliasPath,
@@ -280,6 +296,12 @@ process.on('exit', (code) => {
 setTunnelLog((e) => { try { hive.appendLog(e); } catch { /* no hive yet */ } });
 
 const ptyManager = new PtyManager();
+// Inject proxy env (config override -> process.env -> Windows system proxy) + loopback NO_PROXY
+// into every spawned CLI (`agy`, `claude`, `codex`, etc.) and every CLI probe (`agy models`, `agy usage`, `codex app-server`).
+ptyManager.setEnvDefaults(() => buildProxyEnvPatch({
+  configuredProxy: readConfig().httpProxy,
+  parentEnv: process.env
+}));
 // 0.5.5, Plan G: the person's login shell is asked for its PATH ONCE, in the
 // background, from the moment the app starts. It used to be asked on the main
 // thread (1.5 to 3.5 s with the window frozen), and once more per command.
@@ -443,8 +465,7 @@ async function enableCodexRemoteForSpawn(
 
     const socket = join(alias, CODEX_REMOTE_SOCKET_RELATIVE);
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      ...(opts.env ?? {}),
+      ...ptyManager.childEnv(opts.env),
       CODEX_HOME: alias
     };
     // shellEnv's resolver mirrors PtyManager's (which is private + returns
@@ -1205,6 +1226,329 @@ const handoffJob = new HandoffJob(
 // Durable harness state (SQLite, main process). Phase A: window bounds (kv) +
 // net-new command history. Opened in whenReady, closed in the teardown blocks.
 const persist = new PersistStore();
+let superagentUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+function notifySuperagentUpdated(): void {
+  if (superagentUpdateTimer) return;
+  superagentUpdateTimer = setTimeout(() => {
+    superagentUpdateTimer = null;
+    for (const win of allWindows) {
+      if (!win.isDestroyed()) {
+        try { win.webContents.send('superagent:updated'); } catch { /* window closed */ }
+      }
+    }
+  }, 150);
+  if (typeof superagentUpdateTimer.unref === 'function') superagentUpdateTimer.unref();
+}
+function notifyRemoteUpdated(): void {
+  for (const win of allWindows) {
+    if (!win.isDestroyed()) {
+      try { win.webContents.send('remote:updated'); } catch { /* window closed */ }
+    }
+  }
+  notifySuperagentUpdated();
+}
+
+function ticketToHiveStatus(status: TicketStatus): 'todo' | 'doing' | 'blocked' | 'done' {
+  if (status === 'assigned') return 'doing';
+  if (status === 'blocked' || status === 'failed') return 'blocked';
+  if (status === 'done' || status === 'cancelled') return 'done';
+  return 'todo';
+}
+
+function mirrorSuperagentTicketToHive(ticket: TicketRow, opts?: { question?: string }): string | null {
+  try {
+    if (!hive.enabled()) return ticket.hiveTaskId;
+    const mappedStatus = ticketToHiveStatus(ticket.status);
+    const note = ticket.status === 'failed'
+      ? `[FAILED] ${ticket.lastError ?? 'Task failed'}`
+      : ticket.resultSummary ?? undefined;
+    if (ticket.hiveTaskId) {
+      const patched = hive.patchTask(ticket.hiveTaskId, {
+        status: mappedStatus,
+        ...(note ? { result: note } : {}),
+        ...(opts?.question ? {
+          humanQA: [{ q: opts.question, from: 'router', askedAt: new Date().toISOString() }]
+        } : {})
+      });
+      if (patched) return ticket.hiveTaskId;
+    }
+    const cardId = ticket.hiveTaskId || ticket.id;
+    hive.addTask({
+      id: cardId,
+      title: ticket.title,
+      description: ticket.body,
+      status: mappedStatus,
+      dependsOn: [],
+      priority: ticket.priority,
+      createdAt: new Date(ticket.createdAt).toISOString(),
+      ...(note ? { result: note } : {}),
+      ...(opts?.question ? {
+        humanQA: [{ q: opts.question, from: 'router', askedAt: new Date().toISOString() }]
+      } : {})
+    });
+    return cardId;
+  } catch {
+    return ticket.hiveTaskId;
+  }
+}
+
+const superagent = new SuperAgentRuntime({
+  getDb: () => persist.driver,
+  getHiveRoot: () => hive.root(),
+  getKv: <T = unknown>(key: string) => persist.getKv<T>(key),
+  setKv: (key: string, value: unknown) => persist.setKv(key, value),
+  getRoutingPolicy: (channel) => {
+    const cfg = readConfig();
+    const configured = cfg.superagent?.routingPolicies?.[channel];
+    const legacy = channel === 'webhook' ? cfg.webhookResponder : cfg.responder;
+    return resolveRoutingPolicy(configured, legacy);
+  },
+  getBatchWindowMs: () => readConfig().superagent?.batchWindowMs ?? 1500,
+  getMaxRetries: () => readConfig().superagent?.maxRetries ?? 1,
+  getEvalWaitTimeoutMs: () => readConfig().superagent?.evalWaitTimeoutMs ?? 20_000,
+  getStallThresholdMs: () => readConfig().superagent?.stallMs ?? 180_000,
+  getFeishuConfig: () => {
+    const f = readConfig().superagent?.feishu ?? {};
+    const sec = persist.getKv<{ appSecret?: string; encryptKey?: string; verificationToken?: string }>('superagent.feishu.secrets') ?? {};
+    return { ...f, ...sec };
+  },
+  getGitHubConfig: () => ({
+    enabled: true,
+    token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN || undefined
+  }),
+  getA2AConfig: () => readConfig().superagent?.a2a ?? { enabled: true },
+  isWorkerAlive: (workerId) => liveWorkers.has(workerId) || !!ptyForAgent(workerId),
+  inspectWorker: (workerId) => {
+    const ptyId = ptyForAgent(workerId) ?? (liveWorkers.has(workerId) ? workerId : undefined);
+    const snap = control.snapshot(workerId);
+    const bLevel = breaker.levelFor(workerId);
+    return {
+      ptyAlive: Boolean(ptyId && (ptyManager.info(ptyId) || liveWorkers.has(workerId))),
+      lastOutputAt: ptyId ? (ptyManager.lastOutputAt(ptyId) ?? null) : null,
+      openTurn: workerWake.openTurn(workerId),
+      waitsOnPerson: workerWake.waitsOnPerson(workerId),
+      onHold: Boolean(hive.enabled() && hive.registry().agents[workerId]?.role === 'hold'),
+      paused: snap.paused || snap.autoDeliveryPaused || snap.halted,
+      breakerState: bLevel === 'stopped' ? 'stopped' : bLevel === 'constrained' ? 'paused' : 'running'
+    };
+  },
+  remindWorker: (assignment, nudgeCount, maxNudges) => {
+    try {
+      if (!hive.enabled()) return;
+      hive.send({
+        to: assignment.workerId,
+        act: 'inform',
+        subject: `[Watchdog reminder ${nudgeCount}/${maxNudges}] ${assignment.ticketId}`,
+        body: `Watchdog noticed no progress on Ticket ${assignment.ticketId} (Attempt #${assignment.attempt}). Please report status via md-work report --state progress|ready|blocked --summary "...".`
+      }, 'watchdog');
+      const pty = ptyForAgent(assignment.workerId);
+      if (pty) nudgeWorker(pty, hive.inbox(assignment.workerId), assignment.workerId);
+      else wakeDemand(assignment.workerId);
+    } catch (e) {
+      console.error('[superagent:watchdog] remindWorker failed:', e);
+    }
+  },
+  killWorkerTree: (workerId) => {
+    try {
+      const ptyId = ptyForAgent(workerId) ?? (liveWorkers.has(workerId) ? workerId : undefined);
+      if (ptyId) {
+        ptyManager.kill(ptyId);
+        teardownPty(ptyId, 'worker');
+      }
+    } catch (e) {
+      console.error('[superagent:watchdog] killWorkerTree failed:', e);
+    }
+  },
+  deliverToWorker: (workerId, assignment, events) => {
+    try {
+      if (!hive.enabled()) return;
+      const body = events.map((e) => (e.sender ? `[${e.sender}] ${e.text}` : e.text)).join('\n\n');
+      hive.send({
+        to: workerId,
+        act: 'inform',
+        subject: `[Thread update] ${assignment.ticketId}`,
+        body: `${body}\n\n(Event IDs: ${events.map((e) => e.id).join(', ')}. Use md-work handback --event <id> --reason "..." if out of scope.)`
+      }, 'router');
+      if (ptyForAgent(workerId)) {
+        const pty = ptyForAgent(workerId);
+        if (pty) nudgeWorker(pty, hive.inbox(workerId), workerId);
+      } else {
+        wakeDemand(workerId);
+      }
+    } catch (e) {
+      console.error('[superagent] deliverToWorker failed:', e);
+    }
+  },
+  dispatchWorker: ({ ticket, assignment, recalledMemories, preferredTarget }) => {
+    const reg = hive.enabled() ? hive.registry() : { agents: {} as Record<string, any> };
+    const memLines = recalledMemories.length > 0
+      ? `\n\n[Recalled Memory]\n${recalledMemories.map((m) => `- (${m.entry.scope}) ${m.entry.title || m.entry.id}: ${m.excerpt}`).join('\n')}`
+      : '';
+    const brief = `${assignment.objective}${memLines}\n\n[Super-Agent Ticket ${ticket.id} · Attempt #${assignment.attempt}]\nWhen finished, report via: node "$MD_WORK_CLI" report --state ready --summary "<summary>" --reply "<external reply>"`;
+
+    // 1) Prefer an existing persistent agent when explicitly targeted.
+    if (preferredTarget && reg.agents[preferredTarget]) {
+      try {
+        hive.send({
+          to: preferredTarget,
+          act: 'request',
+          subject: `[Ticket ${ticket.id}] ${ticket.title}`,
+          body: brief
+        }, 'router');
+        wakeDemand(preferredTarget);
+      } catch (e) {
+        console.error('[superagent] dispatch to persistent agent failed:', e);
+      }
+      return {
+        workerId: preferredTarget,
+        engine: reg.agents[preferredTarget]?.provider
+      };
+    }
+
+    // 2) Queue an ephemeral worker when hive is ready.
+    if (hive.enabled()) {
+      try {
+        const queued = queueTempFor({
+          source: 'webhook',
+          id: `${ticket.id}-a${assignment.attempt}`,
+          title: ticket.title,
+          message: brief,
+          taskId: ticket.hiveTaskId ?? ticket.id
+        });
+        return { workerId: queued.workerId };
+      } catch (e) {
+        console.warn('[superagent] queueTempFor fallback to god:', e instanceof Error ? e.message : String(e));
+      }
+      try {
+        hive.send({
+          to: 'god',
+          act: 'request',
+          subject: `[Ticket ${ticket.id}] ${ticket.title}`,
+          body: brief
+        }, 'router');
+      } catch { /* best-effort */ }
+    }
+    return { workerId: assignment.workerId };
+  },
+  mirrorHiveTask: mirrorSuperagentTicketToHive,
+  onHiveMailSend: (msg) => {
+    try {
+      if (!hive.enabled()) return { ok: false, error: 'Hive is not enabled' };
+      const act = (['request', 'inform', 'propose', 'query', 'agree', 'refuse', 'done', 'note'].includes(msg.act)
+        ? msg.act
+        : 'inform') as 'request' | 'inform' | 'propose' | 'query' | 'agree' | 'refuse' | 'done' | 'note';
+      const sent = hive.send({
+        to: msg.to,
+        act,
+        subject: msg.subject,
+        body: msg.body,
+        conversation: msg.conversation,
+        requires_reply: msg.requires_reply
+      }, msg.from);
+      return { ok: true, id: sent.id };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  onHiveMailInbox: (workerId, drain) => {
+    try {
+      if (!hive.enabled()) return { ok: false, messages: [], error: 'Hive is not enabled' };
+      const messages = hive.inbox(workerId);
+      if (drain && messages.length > 0) {
+        const ids = new Set(messages.map((m) => m.id).filter(Boolean));
+        hive.settleInbox(workerId, Number.POSITIVE_INFINITY, ids);
+      }
+      return { ok: true, messages };
+    } catch (e) {
+      return { ok: false, messages: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  onRemoteHook: (payload) => hookServer.ingestRemoteHook(payload),
+  onHirePermanentAgent: (req) => hirePermanentAgentFromRouter(req),
+  getVerifyConfig: () => readConfig().superagent?.verify ?? { enabled: true, mode: 'auto', maxBounces: 2 },
+  resolveWorkerWorkspace: (workerId, assignment) => {
+    const regEntry = hive.enabled() ? hive.registry().agents[workerId] : undefined;
+    const ptyId = ptyForAgent(workerId) ?? (liveWorkers.has(workerId) ? workerId : undefined);
+    const ptyInfo = ptyId ? ptyManager.info(ptyId) : undefined;
+    const remoteMachineId = regEntry?.remoteMachineId ?? null;
+    const cwd = assignment?.worktreePath
+      ?? regEntry?.remoteCwd
+      ?? regEntry?.cwd
+      ?? ptyInfo?.cwd
+      ?? null;
+    return { cwd, remoteMachineId };
+  },
+  onBounceToWorker: ({ workerId, ticket, verification, bounceCount, maxBounces, digest }) => {
+    try {
+      if (!hive.enabled()) return;
+      hive.send({
+        to: workerId,
+        act: 'request',
+        subject: `[Verify-on-Stop FAILED ${bounceCount}/${maxBounces}] ${ticket.id}`,
+        body: [
+          `Your \`ready\` report for Ticket ${ticket.id} (${ticket.title}) was REJECTED by Verify-on-Stop (${verification.summary}).`,
+          `Attempt ${bounceCount}/${maxBounces}. Please fix the failures below and run \`md-work report --state ready\` again:`,
+          '',
+          digest
+        ].join('\n')
+      }, 'verifier');
+      const pty = ptyForAgent(workerId);
+      if (pty) nudgeWorker(pty, hive.inbox(workerId), workerId);
+      else wakeDemand(workerId);
+    } catch (e) {
+      console.error('[superagent:verify] onBounceToWorker failed:', e);
+    }
+  },
+  onRejectReworkToWorker: ({ workerId, ticket, feedback }) => {
+    try {
+      const alive = liveWorkers.has(workerId) || Boolean(ptyForAgent(workerId));
+      if (!alive || !hive.enabled()) return false;
+      hive.send({
+        to: workerId,
+        act: 'request',
+        subject: `[Rework requested] ${ticket.id}`,
+        body: `Operator reviewed Ticket ${ticket.id} (${ticket.title}) and requested rework:\n\n${feedback}\n\nPlease address this feedback and report via md-work report --state ready --summary "...".`
+      }, 'operator');
+      const pty = ptyForAgent(workerId);
+      if (pty) nudgeWorker(pty, hive.inbox(workerId), workerId);
+      else wakeDemand(workerId);
+      return true;
+    } catch (e) {
+      console.error('[superagent:verify] onRejectReworkToWorker failed:', e);
+      return false;
+    }
+  },
+  onUpdated: notifySuperagentUpdated
+});
+
+const remoteManager = new RemoteExecutionManager({
+  getDb: () => persist.driver,
+  getKv: <T = unknown>(key: string) => persist.getKv<T>(key),
+  setKv: (key: string, value: unknown) => persist.setKv(key, value),
+  getHive: () => hive,
+  getPtyManager: () => ptyManager,
+  getLocalAnchorCwd: () => readConfig().harnessHome || homedir(),
+  getWorkEndpoint: () => superagent.endpoint,
+  getWorkToken: () => superagent.token,
+  handleWorkRpc: (method, pathname, body) => superagent.handleWorkRpc(method, pathname, body),
+  resolveResourcePath: (filename) => officePaths().bundled(filename as 'md-work.cjs' | 'md-remote-worker.cjs'),
+  onUpdated: notifyRemoteUpdated
+});
+superagent.setRemoteProvider(remoteManager);
+
+superagent.registerChannel(new SlackChannelAdapter({
+  isConfigured: () => Boolean(readConfig().slackBotToken),
+  postReply: async (channel, threadTs, text) => {
+    const token = readConfig().slackBotToken;
+    if (!token) return { ok: false, error: 'Missing Slack bot token' };
+    const res = await postSlackReply({ botToken: token, channel, thread_ts: threadTs, text });
+    const err = res.error ?? '';
+    const gone = /channel_not_found|thread_not_found|is_archived/i.test(err);
+    return { ok: res.ok, error: res.error, gone };
+  }
+}));
+
+const superagentMemory = superagent.memory;
 /** The PRIMARY window — the one running the hive/god orchestration and the sink
  *  for process-global timer events (missions, breaker, Slack ingestion). It is
  *  the most-recently-focused live window, so global events follow the user.
@@ -1337,7 +1681,12 @@ const webhookListNow = (): WebhookListInput[] => {
 const engineModels = createEngineModels({
   where: 'this computer',
   appVersion: app.getVersion(),
-  remote: async () => (await loadModelCatalog(MODEL_CATALOG_CACHE())).catalog,
+  remote: async () => {
+    const res = await loadEffectiveModelCatalog();
+    if (!res.localModels || Object.keys(res.localModels).length === 0) return res.catalog;
+    const providers = { ...(res.catalog?.providers ?? {}), ...res.localModels };
+    return { version: res.catalog?.version ?? 1, providers };
+  },
   command: (provider) => commandForExplicitProvider(provider, readConfig().defaultCommand),
   installed: (program) => ptyManager.commandPath(program) !== null,
   signedIn: (provider, program) => (hasSignInCheck(provider)
@@ -1438,6 +1787,10 @@ const worktreeFinalizing = new Map<string, Promise<unknown>>();
 // person keep force removing uncommitted work after the fix that was meant to
 // stop it. Leaving the reason out is a compile error.
 function teardownPty(id: string, reason: TeardownReason): void {
+  const exitingRun = agentRuns.get(id);
+  if (exitingRun?.opts.remoteMachineId) {
+    remoteManager.noteSshExit(exitingRun.opts.remoteMachineId);
+  }
   loginWatcher.forget(id); ptyOwners.delete(id); // I2 part 2: nothing to read from a dead pty
   // Ephemeral-worker flag, read BEFORE the cleanup below deletes the entry. All
   // worker deaths (done-release, idle/token reap, manual stop, crash) funnel
@@ -4677,6 +5030,24 @@ function demandBeat(): void {
 }
 
 function startAgent(opts: AgentSpawnOptions, owner: Electron.WebContents | null): Promise<SpawnResult> {
+  if (opts.hive?.id) {
+    const active = superagent.router.listActiveAssignments().find((a) => a.workerId === opts.hive?.id);
+    const outboxDir = hive.root() ? join(hive.root()!, 'agents', opts.hive.id, 'outbox') : undefined;
+    opts = {
+      ...opts,
+      env: {
+        ...(opts.env ?? {}),
+        ...superagent.workerEnv({
+          workerId: opts.hive.id,
+          ticketId: active?.ticketId,
+          assignmentId: active?.id,
+          threadId: active?.threadId ?? undefined,
+          hiveOutboxDir: outboxDir,
+          mdWorkCliPath: officePaths().bundled('md-work.cjs')
+        })
+      }
+    };
+  }
   boundSpawnAgent ??= createSpawnAgent<Electron.WebContents>({
     ptyManager, launchEnvReady, ptyOwners, loginWatcher, enableCodexRemoteForSpawn, ptyToAgent,
     pendingInstallRelaunch, pendingCliMissing, sendCliMissing, pendingCliSetup, agentRuns, watchSignIn,
@@ -4686,6 +5057,7 @@ function startAgent(opts: AgentSpawnOptions, owner: Electron.WebContents | null)
     worktreePaths, worktreeOrigins, worktreeBases, worktreeFinalizing, brokerGrants, BACKEND_KEY_ENV,
     providerKeyRef, syncKeepAwake, breakerToast, skillsResourceDir, findCodexHomeForSession,
     spawnFailReason, claudeHookTransport, readConfig, ensureClaudePermissionsAccepted, modelForRole, integrations,
+    remoteManager,
     // 0.5.8: the Codex folder hold, the switch of work clear and the skills started off are this app's.
     codexHold: {
       hold: holdForCodexFolders,
@@ -4863,9 +5235,21 @@ ipcMain.handle('pty:write', async (_evt, id: string, data: string, wake = true) 
   // prompt, past any sign in; the watcher stops reading this pty (unless its
   // ask is still open: they may be typing the code in the terminal).
   if (/[\r\n]/.test(data)) loginWatcher.pastLogin(id);
-  const agentId = ptyToAgent.get(id) ?? Object.values(hive.registry().agents).find((a) => a.id === id)?.id
+  const reg = hive.registry();
+  const agentId = ptyToAgent.get(id) ?? Object.values(reg.agents).find((a) => a.id === id)?.id
     ?? (roster.read()?.agents as Array<{ id: string; ptyId?: string }> | undefined)?.find((a) => a.ptyId === id)?.id;
-  if (agentId && data && wake) { await agentDemand.wake(agentId); agentDemand.touch(agentId); }
+  if (agentId && data) {
+    if (ptyManager.info(id)) {
+      agentDemand.touch(agentId);
+    } else if (wake && localDemandAllowed(agentId, reg.agents[agentId], roster.read(), reg.godId)) {
+      try {
+        await agentDemand.wake(agentId);
+        agentDemand.touch(agentId);
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    }
+  }
   return ptyManager.write(id, data);
 });
 ipcMain.handle('pty:resize', (_evt, id: string, cols: number, rows: number) => {
@@ -5076,18 +5460,76 @@ ipcMain.handle('dialog:chooseFolder', async (evt) => {
   return { ok: true as const, path: res.filePaths[0] };
 });
 
-// ─── IPC: Terminal.app at a folder ──────────────────────────────────────────
+// ─── IPC: System Terminal at a folder (Windows / macOS / Linux) ─────────────
 ipcMain.handle('terminal:openAtFolder', async (_evt, cwd: unknown) => {
-  if (typeof cwd !== 'string' || cwd.length === 0) return { ok: false, error: 'invalid cwd' };
-  return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-    const p = spawn('open', ['-a', 'Terminal', cwd]);
-    let err = '';
-    p.stderr.on('data', (d) => { err += d.toString(); });
-    p.on('error', (e) => resolve({ ok: false, error: e.message }));
-    p.on('close', (code) => {
-      if (code === 0) resolve({ ok: true });
-      else resolve({ ok: false, error: err.trim() || `open exited ${code}` });
+  if (typeof cwd !== 'string' || cwd.trim().length === 0) return { ok: false, error: 'invalid cwd' };
+  const targetDir = expandTilde(cwd.trim());
+  if (!existsSync(targetDir)) return { ok: false, error: `Folder not found: ${targetDir}` };
+
+  if (process.platform === 'win32') {
+    // Prefer Windows Terminal (`wt.exe -d <dir>`) when available; otherwise launch pwsh / powershell via Start-Process.
+    if (ptyManager.isCommandAvailable('wt')) {
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        try {
+          const p = spawn('wt.exe', ['-d', targetDir], { cwd: targetDir, detached: true, stdio: 'ignore' });
+          p.once('error', (e) => resolve({ ok: false, error: e.message }));
+          p.once('spawn', () => { p.unref(); resolve({ ok: true }); });
+        } catch (e) {
+          resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+        }
+      });
+    }
+    const fallbackExe = ptyManager.isCommandAvailable('pwsh') ? 'pwsh.exe' : 'powershell.exe';
+    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      try {
+        const p = spawn(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:MD_OPEN_EXE -WorkingDirectory $env:MD_OPEN_DIR'],
+          {
+            cwd: targetDir,
+            windowsHide: true,
+            env: { ...process.env, MD_OPEN_EXE: fallbackExe, MD_OPEN_DIR: targetDir },
+            stdio: ['ignore', 'ignore', 'pipe']
+          }
+        );
+        let err = '';
+        p.stderr?.on('data', (d) => { err += d.toString(); });
+        p.once('error', (e) => resolve({ ok: false, error: e.message }));
+        p.once('close', (code) => {
+          if (code === 0) resolve({ ok: true });
+          else resolve({ ok: false, error: err.trim() || `powershell exited ${code}` });
+        });
+      } catch (e) {
+        resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
     });
+  }
+
+  if (process.platform === 'darwin') {
+    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      const p = spawn('open', ['-a', 'Terminal', targetDir]);
+      let err = '';
+      p.stderr.on('data', (d) => { err += d.toString(); });
+      p.on('error', (e) => resolve({ ok: false, error: e.message }));
+      p.on('close', (code) => {
+        if (code === 0) resolve({ ok: true });
+        else resolve({ ok: false, error: err.trim() || `open exited ${code}` });
+      });
+    });
+  }
+
+  // Linux fallback
+  const linuxTerms = ['x-terminal-emulator', 'gnome-terminal', 'konsole', 'xfce4-terminal', 'kitty', 'alacritty', 'xterm'];
+  const term = linuxTerms.find((t) => ptyManager.isCommandAvailable(t));
+  if (!term) return { ok: false, error: 'No system terminal emulator found on PATH' };
+  return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    try {
+      const p = spawn(term, [], { cwd: targetDir, detached: true, stdio: 'ignore' });
+      p.once('error', (e) => resolve({ ok: false, error: e.message }));
+      p.once('spawn', () => { p.unref(); resolve({ ok: true }); });
+    } catch (e) {
+      resolve({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
   });
 });
 ipcMain.handle('integrations:list', (evt) => {
@@ -5363,6 +5805,9 @@ function updateLocalConfig(patch: Partial<HarnessConfig>): HarnessConfig {
 }
 ipcMain.handle('config:setAgentMcp', (evt, agentId: unknown, mcpId: unknown, enabled: unknown) => {
   return setAgentMcp(agentId, mcpId, enabled);
+});
+ipcMain.handle('config:setAgentTokenCap', (_evt, agentId: unknown, tokenCap: unknown) => {
+  return setAgentTokenCap(agentId, tokenCap);
 });
 // 0.5.6: one skill turned off or back on for one agent (shared/agentSkills.ts).
 ipcMain.handle('config:setAgentSkillOff', (evt, agentId: unknown, skill: unknown, off: unknown) => {
@@ -5712,7 +6157,389 @@ ipcMain.handle('hive:searchMemory', (_evt, query: unknown, wing: unknown) => {
 });
 ipcMain.handle('hive:memoryWakeUp', (_evt, wing: unknown) => memory.wakeUp(typeof wing === 'string' ? wing : undefined));
 ipcMain.handle('hive:mineNow', () => { memory.mineNow(); return { ok: true }; });
-ipcMain.handle('memory:reflectNow', (_evt, id: unknown) => reflector.reflectNow(typeof id === 'string' && id ? id : undefined));
+ipcMain.handle('memory:reflectNow', async (_evt, id: unknown) => {
+  const res = await reflector.reflectNow(typeof id === 'string' && id ? id : undefined);
+  try { superagentMemory.syncHiveMarkdown(); } catch { /* best-effort */ }
+  return res;
+});
+ipcMain.handle('superagent:memoryStats', () => {
+  try { return superagentMemory.stats(); }
+  catch { return { ready: false, totalActive: 0, byScope: { rule: 0, agent: 0, shared: 0, episode: 0, thread: 0 }, lastSyncAt: null }; }
+});
+ipcMain.handle('superagent:memorySync', () => {
+  try { return { ok: true, ...superagentMemory.syncHiveMarkdown() }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:memorySearch', (_evt, req: unknown) => {
+  const q = (req && typeof req === 'object' ? req : { query: String(req ?? '') }) as {
+    query?: unknown; scopes?: unknown; agentId?: unknown; threadId?: unknown; limit?: unknown; includeSuperseded?: unknown;
+  };
+  try {
+    return {
+      ok: true,
+      hits: superagentMemory.recall({
+        query: typeof q.query === 'string' ? q.query : '',
+        scopes: Array.isArray(q.scopes) ? (q.scopes as MemoryScope[]) : undefined,
+        agentId: typeof q.agentId === 'string' && q.agentId ? q.agentId : undefined,
+        threadId: typeof q.threadId === 'string' && q.threadId ? q.threadId : undefined,
+        limit: typeof q.limit === 'number' ? q.limit : 20,
+        includeSuperseded: q.includeSuperseded === true
+      })
+    };
+  } catch (e) {
+    return { ok: false, hits: [], error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:memoryList', (_evt, opts: unknown) => {
+  const o = (opts && typeof opts === 'object' ? opts : {}) as {
+    scopes?: unknown; agentId?: unknown; threadId?: unknown; limit?: unknown; includeSuperseded?: unknown;
+  };
+  try {
+    return superagentMemory.list({
+      scopes: Array.isArray(o.scopes) ? (o.scopes as MemoryScope[]) : undefined,
+      agentId: typeof o.agentId === 'string' && o.agentId ? o.agentId : undefined,
+      threadId: typeof o.threadId === 'string' && o.threadId ? o.threadId : undefined,
+      limit: typeof o.limit === 'number' ? o.limit : 100,
+      includeSuperseded: o.includeSuperseded === true
+    });
+  } catch { return []; }
+});
+ipcMain.handle('superagent:memoryAdd', (_evt, input: unknown) => {
+  const p = (input && typeof input === 'object' ? input : {}) as {
+    scope?: unknown; title?: unknown; content?: unknown; tags?: unknown; agentId?: unknown; pinned?: unknown;
+  };
+  try {
+    const scope = (typeof p.scope === 'string' ? p.scope : 'shared') as MemoryScope;
+    const entry = superagentMemory.remember({
+      scope,
+      title: typeof p.title === 'string' ? p.title : undefined,
+      content: typeof p.content === 'string' ? p.content : '',
+      tags: typeof p.tags === 'string' || Array.isArray(p.tags) ? (p.tags as string | string[]) : undefined,
+      agentId: typeof p.agentId === 'string' && p.agentId ? p.agentId : null,
+      pinned: p.pinned === true || scope === 'rule',
+      verifiedByHuman: true
+    });
+    return { ok: true, entry };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:memoryPin', (_evt, id: unknown, pinned: unknown, promoteToRule?: unknown) => {
+  if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid id' };
+  try {
+    const entry = superagentMemory.pin(id, Boolean(pinned), promoteToRule === true, true);
+    return { ok: true, entry };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:memorySupersede', (_evt, oldId: unknown, input: unknown) => {
+  if (typeof oldId !== 'string' || !oldId) return { ok: false, error: 'invalid id' };
+  const p = (input && typeof input === 'object' ? input : {}) as { title?: unknown; content?: unknown; tags?: unknown };
+  try {
+    const res = superagentMemory.supersede(oldId, {
+      title: typeof p.title === 'string' ? p.title : undefined,
+      content: typeof p.content === 'string' ? p.content : '',
+      tags: typeof p.tags === 'string' || Array.isArray(p.tags) ? (p.tags as string | string[]) : undefined,
+      verifiedByHuman: true
+    });
+    return { ok: true, ...res };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:memoryHistory', (_evt, id: unknown) => {
+  if (typeof id !== 'string' || !id) return [];
+  try { return superagentMemory.history(id); } catch { return []; }
+});
+
+// ─── Super-Agent Stage B IPC: Runtime, Ingress, Router, Tickets & Outbox ─────
+ipcMain.handle('superagent:status', () => {
+  try { return superagent.status(); }
+  catch {
+    return {
+      ready: false, paused: false, batchingThreads: 0, activeAssignments: 0,
+      stalledAssignments: 0, pendingOutbox: 0, deadLetterOutbox: 0, attentionCount: 0,
+      memoryCount: 0, lastWatchdogTickAt: null, channels: superagent.channels.statusMap()
+    };
+  }
+});
+ipcMain.handle('superagent:setPaused', (_evt, paused: unknown) => {
+  try { return { ok: true, paused: superagent.setPaused(Boolean(paused)) }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:ingest', async (_evt, input: unknown) => {
+  const p = (input && typeof input === 'object' ? input : {}) as {
+    channel?: unknown; externalRef?: unknown; threadId?: unknown; title?: unknown;
+    sender?: unknown; text?: unknown; dedupeKey?: unknown; immediate?: unknown;
+  };
+  try {
+    const channel = (typeof p.channel === 'string' ? p.channel : 'cli') as SuperAgentChannel;
+    const externalRef = typeof p.externalRef === 'string' && p.externalRef.trim() ? p.externalRef.trim() : 'cli-default';
+    const res = superagent.ingress.ingest({
+      channel,
+      externalRef,
+      threadId: typeof p.threadId === 'string' && p.threadId ? p.threadId : undefined,
+      title: typeof p.title === 'string' && p.title ? p.title : undefined,
+      sender: typeof p.sender === 'string' && p.sender ? p.sender : 'operator',
+      dedupeKey: typeof p.dedupeKey === 'string' && p.dedupeKey ? p.dedupeKey : undefined,
+      text: typeof p.text === 'string' ? p.text : '',
+      immediate: p.immediate === true
+    });
+    if (res.accepted && !res.lifecycleClosed && p.immediate === true) {
+      await superagent.router.flushThread(res.thread.threadId);
+    }
+    return res;
+  } catch (e) {
+    return { accepted: false, reason: 'error', error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:threads', (_evt, opts: unknown) => {
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { channel?: unknown; limit?: unknown };
+  try {
+    return superagent.router.listThreads({
+      channel: typeof o.channel === 'string' && o.channel && o.channel !== 'all' ? (o.channel as SuperAgentChannel) : undefined,
+      limit: typeof o.limit === 'number' ? o.limit : 50
+    });
+  } catch { return []; }
+});
+ipcMain.handle('superagent:tickets', (_evt, opts: unknown) => {
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { status?: unknown; channel?: unknown; limit?: unknown };
+  try {
+    return superagent.router.listTickets({
+      status: Array.isArray(o.status) ? (o.status as TicketStatus[]) : undefined,
+      channel: typeof o.channel === 'string' && o.channel && o.channel !== 'all' ? (o.channel as SuperAgentChannel) : undefined,
+      limit: typeof o.limit === 'number' ? o.limit : 100
+    });
+  } catch { return []; }
+});
+ipcMain.handle('superagent:ticketDetail', (_evt, id: unknown) => {
+  if (typeof id !== 'string' || !id) return null;
+  try { return superagent.router.getTicketDetail(id); } catch { return null; }
+});
+ipcMain.handle('superagent:outboxList', (_evt, opts: unknown) => {
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { status?: unknown; channel?: unknown; threadId?: unknown; ticketId?: unknown; limit?: unknown };
+  try {
+    return superagent.outbox.list({
+      status: Array.isArray(o.status) ? (o.status as OutboxStatus[]) : undefined,
+      channel: typeof o.channel === 'string' && o.channel && o.channel !== 'all' ? (o.channel as SuperAgentChannel) : undefined,
+      threadId: typeof o.threadId === 'string' && o.threadId ? o.threadId : undefined,
+      ticketId: typeof o.ticketId === 'string' && o.ticketId ? o.ticketId : undefined,
+      limit: typeof o.limit === 'number' ? o.limit : 100
+    });
+  } catch { return []; }
+});
+ipcMain.handle('superagent:outboxRetry', async (_evt, id: unknown) => {
+  if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid id' };
+  try {
+    const row = superagent.outbox.retryDeadLetter(id);
+    if (!superagent.isPaused()) await superagent.outbox.drainDue();
+    return { ok: true, row: superagent.outbox.get(id) ?? row };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:outboxDecide', async (_evt, id: unknown, decision: unknown, editedBody?: unknown) => {
+  if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid id' };
+  const dec = decision === 'reject' ? 'reject' : 'approve';
+  try {
+    const row = superagent.outbox.decideApproval(id, dec, typeof editedBody === 'string' ? editedBody : undefined);
+    if (dec === 'approve' && !superagent.isPaused()) await superagent.outbox.drainDue();
+    return { ok: true, row: superagent.outbox.get(id) ?? row };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:approveTicket', async (_evt, ticketId: unknown, preferredTarget?: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  try {
+    const res = await superagent.router.approveObservedTicket(ticketId, typeof preferredTarget === 'string' ? preferredTarget : undefined);
+    return res ? { ok: true, ...res } : { ok: false, error: 'Ticket is not awaiting approval' };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:rejectTicket', (_evt, ticketId: unknown, reason?: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  try {
+    const ticket = superagent.router.rejectObservedTicket(ticketId, typeof reason === 'string' ? reason : undefined);
+    return ticket ? { ok: true, ticket } : { ok: false, error: 'Ticket not found' };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:redispatchTicket', async (_evt, ticketId: unknown, opts?: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { reason?: unknown; preferredTarget?: unknown; engine?: unknown };
+  try {
+    return await superagent.router.redispatchTicket(ticketId, {
+      reason: typeof o.reason === 'string' ? o.reason : 'Manual retry requested by operator',
+      preferredTarget: typeof o.preferredTarget === 'string' ? o.preferredTarget : undefined,
+      engine: typeof o.engine === 'string' ? o.engine : undefined
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:handback', async (_evt, input: unknown) => {
+  const p = (input && typeof input === 'object' ? input : {}) as { eventId?: unknown; workerId?: unknown; reason?: unknown };
+  if (typeof p.eventId !== 'string' || !p.eventId) return { ok: false, error: 'invalid eventId' };
+  try {
+    return await superagent.router.handback({
+      eventId: p.eventId,
+      workerId: typeof p.workerId === 'string' ? p.workerId : 'operator',
+      reason: typeof p.reason === 'string' ? p.reason : 'Handed back to Router'
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:attention', () => {
+  try { return superagent.router.listAttention(); } catch { return []; }
+});
+ipcMain.handle('superagent:watchdogSnapshot', () => {
+  try { return superagent.watchdog.snapshot(); } catch { return []; }
+});
+ipcMain.handle('superagent:watchdogTick', async () => {
+  try { return { ok: true, ...(await superagent.watchdog.tick()) }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:assignmentRemind', async (_evt, assignmentId: unknown) => {
+  if (typeof assignmentId !== 'string' || !assignmentId) return { ok: false, error: 'invalid assignmentId' };
+  try { return await superagent.watchdog.remindNow(assignmentId); }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:assignmentFailRetry', async (_evt, assignmentId: unknown, engine?: unknown) => {
+  if (typeof assignmentId !== 'string' || !assignmentId) return { ok: false, error: 'invalid assignmentId' };
+  try {
+    return await superagent.watchdog.failAndRetryNow(assignmentId, {
+      engine: typeof engine === 'string' && engine ? engine : undefined
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:getConfig', () => {
+  const cfg = readConfig();
+  const sec = persist.getKv<{ appSecret?: string; encryptKey?: string; verificationToken?: string }>('superagent.feishu.secrets') ?? {};
+  const proxy = resolveProxySettings({ configuredProxy: cfg.httpProxy, parentEnv: process.env });
+  return {
+    config: cfg.superagent ?? {},
+    feishuHasSecret: Boolean(sec.appSecret),
+    endpoint: superagent.endpoint,
+    httpProxy: cfg.httpProxy ?? '',
+    proxy
+  };
+});
+ipcMain.handle('superagent:saveConfig', (_evt, payload: unknown) => {
+  const p = (payload && typeof payload === 'object' ? payload : {}) as {
+    config?: SuperAgentConfig;
+    feishuSecrets?: { appSecret?: string; encryptKey?: string; verificationToken?: string };
+  };
+  try {
+    if (p.config && typeof p.config === 'object') {
+      const cur = readConfig();
+      writeConfig({ ...cur, superagent: { ...(cur.superagent ?? {}), ...p.config } });
+    }
+    if (p.feishuSecrets && typeof p.feishuSecrets === 'object') {
+      const prev = persist.getKv<{ appSecret?: string; encryptKey?: string; verificationToken?: string }>('superagent.feishu.secrets') ?? {};
+      persist.setKv('superagent.feishu.secrets', {
+        ...prev,
+        ...(p.feishuSecrets.appSecret !== undefined ? { appSecret: p.feishuSecrets.appSecret } : {}),
+        ...(p.feishuSecrets.encryptKey !== undefined ? { encryptKey: p.feishuSecrets.encryptKey } : {}),
+        ...(p.feishuSecrets.verificationToken !== undefined ? { verificationToken: p.feishuSecrets.verificationToken } : {})
+      });
+    }
+    notifySuperagentUpdated();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:feishuTest', async () => {
+  try { return await superagent.feishuAdapter.checkConnection(); }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:verifyTicket', async (_evt, ticketId: unknown, commands?: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  const cmds = Array.isArray(commands) ? commands.filter((c): c is string => typeof c === 'string') : undefined;
+  try { return await superagent.verifyDelivery.rerunVerification(ticketId, cmds); }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:refreshDelivery', async (_evt, ticketId: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  try { return await superagent.verifyDelivery.refreshDelivery(ticketId); }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:mergeWorktree', async (_evt, ticketId: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  try { return await superagent.verifyDelivery.mergeWorktree(ticketId); }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:createPr', async (_evt, ticketId: unknown, opts?: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { title?: unknown; body?: unknown; baseBranch?: unknown };
+  try {
+    return await superagent.verifyDelivery.createPr(ticketId, {
+      title: typeof o.title === 'string' ? o.title : undefined,
+      body: typeof o.body === 'string' ? o.body : undefined,
+      baseBranch: typeof o.baseBranch === 'string' ? o.baseBranch : undefined
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:rejectTicketRework', async (_evt, ticketId: unknown, opts?: unknown) => {
+  if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { feedback?: unknown; engine?: unknown };
+  try {
+    return await superagent.verifyDelivery.rejectAndRework(ticketId, {
+      feedback: typeof o.feedback === 'string' ? o.feedback : '',
+      engine: typeof o.engine === 'string' && o.engine ? o.engine : undefined
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+
+// ─── Remote Machines (Scheme A SSH + Scheme B Outbound Agent Daemon) ────────
+ipcMain.handle('remote:listMachines', () => {
+  try { return remoteManager.listMachines(); }
+  catch { return []; }
+});
+ipcMain.handle('remote:saveMachine', async (_evt, input: unknown) => {
+  try {
+    const out = await remoteManager.saveMachine(input as RemoteMachineInput);
+    return { ok: true, ...out };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('remote:deleteMachine', (_evt, id: unknown) => {
+  try { return { ok: remoteManager.deleteMachine(String(id ?? '')) }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('remote:probeMachine', async (_evt, id: unknown) => {
+  try { return await remoteManager.probeMachine(String(id ?? '')); }
+  catch (e) { return { probe: { ok: false, error: e instanceof Error ? e.message : String(e) }, machine: null }; }
+});
+ipcMain.handle('remote:getBootstrap', (_evt, id: unknown) => {
+  try { return { ok: true, bootstrap: remoteManager.getBootstrap(String(id ?? '')) }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('remote:rotateToken', (_evt, id: unknown) => {
+  try { return { ok: true, bootstrap: remoteManager.rotateToken(String(id ?? '')) }; }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('remote:gatewayStatus', () => remoteManager.gatewayStatus());
+ipcMain.handle('remote:saveGatewayConfig', async (_evt, cfg: unknown) => {
+  try {
+    const status = await remoteManager.saveGatewayConfig((cfg && typeof cfg === 'object' ? cfg : {}) as Partial<RemoteGatewayConfig>);
+    return { ok: true, status };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
 
 ipcMain.handle('kg:status', () => knowledge.status());
 ipcMain.handle('kg:list', () => knowledge.list());
@@ -5954,8 +6781,34 @@ ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
  *  new model reaches installed copies without a release. Validated in
  *  shared/modelCatalogPayload; a null catalog means "keep the baked one". */
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
+const AGY_MODELS_CACHE = () => join(app.getPath('userData'), 'agy-models-cache.json');
+
+async function loadEffectiveModelCatalog(opts: { force?: boolean } = {}) {
+  await launchEnvReady();
+  const agyBin = ptyManager.commandPath('agy');
+  const [remoteRes, agyModels] = await Promise.all([
+    loadModelCatalog(MODEL_CATALOG_CACHE(), opts),
+    probeLocalAgyModels({
+      bin: agyBin,
+      env: ptyManager.childEnv(),
+      cwd: homedir(),
+      cachePath: AGY_MODELS_CACHE(),
+      force: opts.force
+    })
+  ]);
+  const localModels = agyModels.length > 0 ? { antigravity: agyModels } : undefined;
+  if (localModels) {
+    for (const win of allWindows) {
+      if (!win.isDestroyed()) {
+        try { win.webContents.send('models:catalogUpdated'); } catch { /* window closed */ }
+      }
+    }
+  }
+  return { ...remoteRes, localModels };
+}
+
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
-  loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
+  loadEffectiveModelCatalog({ force: force === true }));
 
 
 /** Reveal a skill on disk. `openExternal` is deliberately https-only, so a
@@ -6081,6 +6934,8 @@ function teardownAndQuit(): void {
   try { reflector.stop(); } catch (e) { console.error('[quit] reflector.stop:', e); }
   try { handoffJob.stop(); } catch (e) { console.error('[quit] handoffJob.stop:', e); }
   try { stopCodexSessionPrune(); } catch (e) { console.error('[quit] stopCodexSessionPrune:', e); }
+  try { void remoteManager.stop(); } catch (e) { console.error('[quit] remoteManager.stop:', e); }
+  try { void superagent.stop(); } catch (e) { console.error('[quit] superagent.stop:', e); }
   try { persist.close(); } catch (e) { console.error('[quit] persist.close:', e); }
   try { hive.stopAllProxyBridges(); } catch (e) { console.error('[quit] stopAllProxyBridges:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[quit] killAll:', e); }
@@ -6128,6 +6983,8 @@ ipcMain.handle('app:resetAll', async () => {
   try { reflector.stop(); } catch (e) { console.error('[reset] reflector.stop:', e); }
   try { handoffJob.stop(); } catch (e) { console.error('[reset] handoffJob.stop:', e); }
   try { stopCodexSessionPrune(); } catch (e) { console.error('[reset] stopCodexSessionPrune:', e); }
+  try { await remoteManager.stop(); } catch (e) { console.error('[reset] remoteManager.stop:', e); }
+  try { await superagent.stop(); } catch (e) { console.error('[reset] superagent.stop:', e); }
   try { persist.close(); } catch (e) { console.error('[reset] persist.close:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[reset] killAll:', e); }
   try { hive.removeExposedCodexData(); } catch (e) { console.error('[reset] removeExposedCodexData:', e); }
@@ -6900,10 +7757,83 @@ let workerWatchTimer: ReturnType<typeof setInterval> | null = null;
 /** Re-entrancy guard so a slow tick (await spawn / git checks) never overlaps. */
 let workerTickRunning = false;
 
-/** HIVE_ROOT/spawn-requests — the queue dir god drops requests into. */
+/** HIVE_ROOT/spawn-requests — the queue dir god drops temp requests into. */
 function spawnRequestsDir(): string | null {
   const root = hive.root();
   return root ? join(root, 'spawn-requests') : null;
+}
+
+/** HIVE_ROOT/hire-requests — the queue dir god drops permanent employee hire requests into. */
+function hireRequestsDir(): string | null {
+  const root = hive.root();
+  return root ? join(root, 'hire-requests') : null;
+}
+
+async function hirePermanentAgentFromRouter(req: PermanentHireRequest): Promise<PermanentHireResult> {
+  await launchEnvReady();
+  const cfg = readConfig();
+  return executePermanentHire(req, {
+    isHiveEnabled: () => hive.enabled(),
+    getHiveRoot: () => hive.root(),
+    getExistingAgents: () => (hive.enabled() ? hive.registry().agents : {}),
+    isOrchestratorHireAllowed: () => cfg.orchestratorMaySpawn !== false,
+    getRegisteredRepos: () => cfg.registeredRepos ?? [],
+    getDefaultCommand: () => cfg.defaultCommand,
+    getAutoMode: () => Boolean(cfg.autoMode),
+    getSubAgentDefaultModel: () => cfg.subAgentDefaultModel,
+    isCommandAvailable: (bin) => ptyManager.isCommandAvailable(bin),
+    findRemoteMachine: (idOrName) => {
+      const q = idOrName.trim().toLowerCase();
+      const all = remoteManager.listMachines();
+      const hit = all.find((m) => m.id === idOrName.trim() || m.name.trim().toLowerCase() === q);
+      return hit ? { id: hit.id, name: hit.name, enabled: hit.enabled, defaultCwd: hit.defaultCwd } : null;
+    },
+    spawnPermanentAgent: (opts) => spawnAgentCore(opts, null),
+    broadcastAgentSpawned: (card) => {
+      try { liveWebContents()?.send('hive:agentSpawned', card); } catch { /* window torn down */ }
+    },
+    sendInitialTask: (agentId, subject, body) => {
+      try {
+        if (!hive.enabled()) return;
+        hive.send({ to: agentId, act: 'request', subject, body }, 'god');
+        wakeDemand(agentId);
+      } catch (e) {
+        console.error('[hire] failed to send initial task:', e);
+      }
+    },
+    appendHiveLog: (entry) => {
+      try { hive.appendLog(entry); } catch { /* log only */ }
+    }
+  });
+}
+
+async function processHireRequest(filePath: string): Promise<void> {
+  let raw: PermanentHireRequest;
+  try {
+    raw = JSON.parse(readFileSync(filePath, 'utf8')) as PermanentHireRequest;
+    if (!raw || typeof raw !== 'object') throw new Error('not a JSON object');
+  } catch (e) {
+    console.error('[hire] unparseable hire-request:', filePath, e);
+    informTempAsker(ORCHESTRATOR_ASKER, '[permanent hire rejected] unparseable request', `Could not parse hire-request ${basename(filePath)} — ${String(e)}`);
+    archiveRequest(filePath, '.failed');
+    return;
+  }
+  const res = await hirePermanentAgentFromRouter(raw);
+  if (res.ok && res.agent) {
+    archiveRequest(filePath, '.done', `${res.agent.id}.json`);
+    informTempAsker(
+      ORCHESTRATOR_ASKER,
+      `[permanent employee hired] ${res.agent.name} (${res.agent.id})`,
+      `Hired permanent agent "${res.agent.name}" (id: ${res.agent.id}, provider: ${res.agent.provider}${res.agent.model ? `, model: ${res.agent.model}` : ''}, cwd: ${res.agent.cwd}${res.agent.remoteMachineId ? `, remote: ${res.agent.remoteMachineId}` : ''}). It is live on the office floor and ready for inbox dispatches.`
+    );
+  } else {
+    archiveRequest(filePath, '.failed');
+    informTempAsker(
+      ORCHESTRATOR_ASKER,
+      `[permanent hire rejected] ${res.error ?? 'failed'}`,
+      `Hire-request ${basename(filePath)} rejected: ${res.error ?? 'unknown error'}.`
+    );
+  }
 }
 
 /** One queue of spawn requests, and who its requests are from (0.5.6). */
@@ -7150,6 +8080,44 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   }
   const slack = raw.slack && typeof raw.slack.channel === 'string' && typeof raw.slack.thread_ts === 'string'
     ? { channel: raw.slack.channel, thread_ts: raw.slack.thread_ts } : undefined;
+  // Friendly fallback: if the orchestrator wrote `"permanent": true` inside spawn-requests/,
+  // route it cleanly to the permanent employee hire pipeline instead of spawning a temp.
+  if (from === ORCHESTRATOR_ASKER && (raw as SpawnRequest & { permanent?: boolean; role?: string; remoteMachineId?: string; capabilities?: string[]; standingGoal?: string }).permanent === true) {
+    const pReq = raw as SpawnRequest & { permanent?: boolean; role?: string; remoteMachineId?: string; capabilities?: string[]; standingGoal?: string };
+    const hireRes = await hirePermanentAgentFromRouter({
+      id: pReq.id,
+      name: pReq.name,
+      role: pReq.role,
+      cwd: pReq.cwd,
+      provider: pReq.provider,
+      command: pReq.command,
+      model: pReq.model,
+      remoteMachineId: pReq.remoteMachineId,
+      character: pReq.character,
+      accent: pReq.accent,
+      capabilities: pReq.capabilities,
+      standingGoal: pReq.standingGoal,
+      initialTask: pReq.objective
+    });
+    if (hireRes.ok && hireRes.agent) {
+      archiveRequest(filePath, '.done', `${hireRes.agent.id}.json`);
+      informTempAsker(
+        ORCHESTRATOR_ASKER,
+        `[permanent employee hired] ${hireRes.agent.name} (${hireRes.agent.id})`,
+        `Hired permanent agent "${hireRes.agent.name}" (id: ${hireRes.agent.id}, provider: ${hireRes.agent.provider}, cwd: ${hireRes.agent.cwd}).`,
+        slack
+      );
+    } else {
+      archiveRequest(filePath, '.failed');
+      informTempAsker(
+        ORCHESTRATOR_ASKER,
+        `[permanent hire rejected] ${hireRes.error ?? 'failed'}`,
+        `Spawn-request (permanent: true) ${basename(filePath)} rejected: ${hireRes.error ?? 'unknown error'}.`,
+        slack
+      );
+    }
+    return;
+  }
   const reqId = spawnRequestId(raw, filePath);
   const workerId = `${TEMP_ID_PREFIX}${reqId}`;
   const fail = (reason: string): void => {
@@ -7506,6 +8474,8 @@ async function ephemeralWorkerTick(): Promise<void> {
         console.log(`[worker] ${workerId} signaled done — releasing`);
         // A Slack temp's card closes with its summary as the result (0.4.11).
         try { onTempFinished(workerId, { ok: true, body: done.body }, { hive }); } catch { /* card only */ }
+        // ADR-004: settle matching Super-Agent assignment atomically via Router → Outbox.
+        try { superagent.router.onWorkerReport({ workerId, state: 'ready', summary: done.body, reply: done.body }); } catch { /* best-effort */ }
         // 0.5.6: a clone's source hears the summary and the branch, in a note.
         // Kept on the record because the branch is only known once teardown has
         // run (finalizeWorkerWorktree sends it); a clone with no folder of its
@@ -7635,6 +8605,16 @@ async function ephemeralWorkerTick(): Promise<void> {
       }
     }
 
+    // (2b) Process permanent employee hire requests written by god into HIVE_ROOT/hire-requests/
+    const hireDir = hireRequestsDir();
+    if (maySpawn && hireDir && existsSync(hireDir)) {
+      let hireFiles: string[] = [];
+      try { hireFiles = readdirSync(hireDir).filter((f) => f.endsWith('.json')).sort(); } catch { /* dir vanished */ }
+      for (const f of hireFiles) {
+        await processHireRequest(join(hireDir, f));
+      }
+    }
+
     // (3) GC preserved worktrees whose work has since integrated. Throttled to
     //     GC_SWEEP_MS and a no-op when nothing is preserved (the common case).
     const now = Date.now();
@@ -7653,6 +8633,8 @@ function startEphemeralWorkerWatcher(): void {
   if (workerWatchTimer || !hive.enabled()) return;
   const dir = spawnRequestsDir();
   if (dir) { try { mkdirSync(dir, { recursive: true }); } catch { /* noop */ } }
+  const hDir = hireRequestsDir();
+  if (hDir) { try { mkdirSync(hDir, { recursive: true }); } catch { /* noop */ } }
   workerWatchTimer = setInterval(() => { void ephemeralWorkerTick(); }, WORKER_TICK_MS);
 }
 
@@ -7935,6 +8917,9 @@ function bootstrapHiveServices(): void {
   // A laptop that has synced names its archives -laptop from the first condense (PR 20b).
   { const home = readConfig().harnessHome; if (home) adoptArchiveSide('laptop', join(home, 'sync.git')); }
   reflector.start(); // bound oversized memory.md files on a timer (no-op until threshold)
+  void superagent.start()
+    .then(() => remoteManager.start())
+    .catch((e) => console.error('[superagent/remote] runtime start failed:', e));
   handoffJob.start(); // trim each handoff.md past its limits on a timer (0.5.6)
 
   armAlwaysOnBeats();
@@ -8003,6 +8988,7 @@ function nudgeWorker(ptyId: string, mail: HiveMessage[] = [], agentId = ptyToAge
  *  same nudge the renderer would have. God is never a candidate (its heartbeat
  *  path already re-engages it). */
 function runWorkerWakeBeat(): void {
+  void superagent.watchdog.tick().catch((e) => console.error('[superagent:watchdog] tick failed:', e));
   if (!hive.enabled()) return;
   demandBeat();
   // 0.5.6: a turn that ended with no Stop hook (a person interrupted it, or a
@@ -8261,7 +9247,7 @@ app.whenReady().then(() => {
   // the same cache over IPC on load; doing the network hop here means the file
   // is already fresh on disk by the time a modal is opened, and a failure is
   // silent by construction (the baked catalog is the floor).
-  void loadModelCatalog(MODEL_CATALOG_CACHE()).catch(() => { /* never fatal */ });
+  void loadEffectiveModelCatalog().catch(() => { /* never fatal */ });
 
   // A cold-start deep link (Windows/Linux) rides in on OUR argv.
   const startupHireLink = process.argv.find((a) => a.startsWith('munderdifflin://'));

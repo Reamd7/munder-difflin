@@ -575,6 +575,17 @@ export class HookServer {
     return this.contextById.get(agentId);
   }
 
+  /** Ingest a hook payload arriving over an authenticated remote tunnel
+   *  (Scheme A SSH `-R` `/work/hook` or Scheme B WebSocket `work.rpc`). */
+  ingestRemoteHook(payload: HookPayload): unknown {
+    const p: HookPayload = payload && typeof payload === 'object' ? payload : {};
+    let out: unknown = {};
+    try { out = this.handle(p); } catch { out = {}; }
+    const steered = this.steersOut.get(p);
+    if (steered) this.steerLanded(steered);
+    return out ?? {};
+  }
+
   private handle(p: HookPayload): unknown {
     const agentId = p.agent_id ?? undefined;
     const event = p.hook_event_name ?? 'Unknown';

@@ -231,6 +231,10 @@ export interface AgentMeta {
   /** Michael's prep assistant — enriches prompts and forwards them to Michael.
    *  Send-only: excluded from broadcast fan-out so it never drains an inbox. */
   isAssistant?: boolean;
+  /** Remote machine id when this agent runs on a Scheme A (SSH) or Scheme B (Agent) host. */
+  remoteMachineId?: string;
+  /** Working directory on the remote host (never expanded against local Windows/macOS paths). */
+  remoteCwd?: string;
 }
 
 export interface RegistryAgent extends AgentMeta {
@@ -1388,7 +1392,7 @@ export class HiveManager {
    * configured or the write failed, and the caller stays on the legacy per
    * floor paths (exactly the pre fix behaviour).
    */
-  private installSharedShim(name: 'agy-hook.cjs' | 'grok-hook.cjs'): { shim: string; launcher: string } | null {
+  private installSharedShim(name: 'agy-hook.cjs' | 'grok-hook.cjs' | 'devin-hook.cjs'): { shim: string; launcher: string } | null {
     const base = this._sharedBinDir;
     if (!base) return null;
     try {
@@ -1396,7 +1400,8 @@ export class HiveManager {
       const files: Record<string, string> = {
         [launcherName]: this.nodeLauncherText(),
         'agy-hook.cjs': AGY_HOOK_SHIM,
-        'grok-hook.cjs': GROK_HOOK_SHIM
+        'grok-hook.cjs': GROK_HOOK_SHIM,
+        'devin-hook.cjs': DEVIN_HOOK_SHIM
       };
       const dir = join(base, shimBundleHash(files));
       mkdirSync(dir, { recursive: true });
@@ -1634,7 +1639,10 @@ export class HiveManager {
     // the roster (cwdValid) rather than silently spawning into a nonexistent dir.
     // Store the EXPANDED cwd, never the raw `~/…` the user typed — the registry is
     // read by hooks, the roster and the worker watcher, none of which run a shell.
-    const cwd = this.cwdValidity(meta.cwd);
+    const isRemote = Boolean(meta.remoteMachineId);
+    const cwd = isRemote
+      ? { valid: Boolean(meta.cwd && meta.cwd.trim().length > 0), issue: meta.cwd?.trim() ? null : 'missing' }
+      : this.cwdValidity(meta.cwd);
     reg.agents[meta.id] = {
       ...prev,
       ...meta,
@@ -1787,6 +1795,12 @@ export class HiveManager {
               // prove; the renderer idle inbox-wake nudge is the guaranteed drain.
               env.PI_CODING_AGENT_DIR = this.installPiHooks(dir);
             }
+            else if (desc.shim === 'omp') {
+              // Oh My Pi (`omp`) supports `-e <ext.mjs>` and `--append-system-prompt`,
+              // so we pass our ESM bridge extension directly on argv and intentionally
+              // do NOT override PI_CODING_AGENT_DIR — keeping ~/.omp/agent intact.
+              preArgs.push('-e', this.installOmpHooks(dir));
+            }
             else if (desc.shim === 'opencode') {
               // OpenCode (anomalyco/opencode) has no Claude-shaped Stop hook, but its
               // plugin API exposes a real session.idle event (god Decision 1). We drop
@@ -1804,6 +1818,9 @@ export class HiveManager {
             }
             else if (desc.shim === 'grok') {
               this.installGrokHooks();
+            }
+            else if (desc.shim === 'devin') {
+              this.installDevinHooks();
             }
           } else if (desc.kind === 'proxy') {
             // Stable per-spawn session id, stamped on every synthesized payload so
@@ -1865,6 +1882,11 @@ export class HiveManager {
         this.degraded({ agentId: meta.id, name: meta.name, reason: 'hook-command', message: hookNotice });
       }
       const deg = degraded ? { degraded } : {};
+      // Ensure non-Claude CLIs (agy, codex, opencode, qwen, gemini, grok, kimi) also bypass
+      // HTTP_PROXY/HTTPS_PROXY for local loopback services (MD_WORK_ENDPOINT, hooks, MCP).
+      const nonClaudeNoProxy = withLoopbackNoProxy(env.NO_PROXY ?? env.no_proxy ?? process.env.NO_PROXY ?? process.env.no_proxy);
+      env.NO_PROXY = nonClaudeNoProxy;
+      env.no_proxy = nonClaudeNoProxy;
       if (preset.seedDelivery === 'type-into-tui') return { args: [...preArgs], env, seedPrompt: prompt, ...deg };
       // If a provider somehow exposes neither a flag nor a positional prompt, spawn bare.
       if (flag) return { args: [...preArgs, flag, prompt], env, ...deg };
@@ -2711,6 +2733,7 @@ export class HiveManager {
     const spawnLines = meta.isGod ? [
       ...(projectsLine ? [projectsLine] : []),
       `STARTING A TEMP: write ONE JSON file into ${inRoot('spawn-requests')}/<id>.json with "objective" (the job) and "cwd" (the repo it runs in${tempCwdWords}). Optional: "cloneOf" (an agent id: the temp is a copy of that agent, on its branch, with its engine, skills and connections, and it reads that agent's Rules; you cannot be cloned), "name", "command" (overrides the provider default), "provider" (picks its CLI when "command" is omitted), "model", "isolate" (default true: its own git worktree), "tokenCap", "slack" ({channel, thread_ts}: its replies and failures go to that thread), "character" and "accent" (its look on the floor). The harness starts the temp with id worker-<id>, files the request under spawn-requests/.done/ when it starts or .failed/ with a reason, briefs it with the objective, the memory index and its capabilities, and tears it down when it reports done. A temp is for one job.`,
+      `HIRING A PERMANENT EMPLOYEE: when the human asks to hire/create a lasting team member (who stays on the office floor across tasks and restarts), EITHER run \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Role>" --cwd "<dir>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId|name>] [--task "<initial task>"]\` OR write ONE JSON file into ${inRoot('hire-requests')}/<slug>.json with {"name","role","cwd","provider","model","remoteMachineId","character","accent","capabilities","standingGoal","initialTask"}. Run \`md-models\` first to pick an installed & signed-in provider/model. Permanent employees persist on the floor (never reaped as temps); use temps for one-off jobs and permanent hires when the human wants a lasting role.`,
       'THE SWITCH: the human allows temps under Settings, Autonomy & Budgets (on by default; they can turn it off) and caps how many run at once. While it is off your request is neither failed nor deleted: it waits in spawn-requests/ and runs when the switch is turned on. A request that has not moved means the switch is off; raise it with the human instead of retrying.',
       'WHEN THE HUMAN ASKS FOR TEMPS OR WORKERS ("use temps", "spin up workers", "get two workers on this"), that is the request: start them with STARTING A TEMP above, one request per temp, and tell the human which you started. Do not do the work yourself instead, and do not start them any other way.',
       'LIVE ROSTER: you receive the live roster on every turn. Each row carries ctx NN%, that agent\'s context window occupancy. Prefer a low ctx agent for a big task; treat a near full one as busy even if its token count looks small.',
@@ -3998,16 +4021,46 @@ export class HiveManager {
       writeFileSync(join(home, 'extensions.json'), JSON.stringify(manifest, null, 2), 'utf8');
 
       const userPiDir = join(homedir(), '.pi', 'agent');
-      for (const fileName of ['models.json', 'models-store.json'] as const) {
+      if (existsSync(userPiDir)) {
         try {
-          const data = readFileSync(join(userPiDir, fileName), 'utf8');
-          writeFileSync(join(home, fileName), data, 'utf8');
+          for (const entry of readdirSync(userPiDir, { withFileTypes: true })) {
+            if (!entry.isFile()) continue;
+            if (entry.name === 'extensions.json') continue;
+            if (!/^(\.env|[A-Za-z0-9._-]+\.(json|ya?ml|toml))$/i.test(entry.name)) continue;
+            try {
+              const data = readFileSync(join(userPiDir, entry.name));
+              const dest = join(home, entry.name);
+              writeFileSync(dest, data);
+              if (process.platform !== 'win32' && /^(auth|oauth|cred|\.env)|secret|token|key/i.test(entry.name)) {
+                try { chmodSync(dest, 0o600); } catch { /* best-effort */ }
+              }
+            } catch (e) {
+              if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+                console.error(`[hive] installPiHooks copy ${entry.name} failed:`, e);
+              }
+            }
+          }
         } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`[hive] installPiHooks copy ${fileName} failed:`, e);
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+            console.error('[hive] installPiHooks scan ~/.pi/agent failed:', e);
+          }
         }
       }
     } catch (e) { console.error('[hive] installPiHooks failed:', e); }
     return home;
+  }
+
+  /** Oh My Pi (`omp`) bridge. Writes an ESM extension (`omp-hive-bridge.mjs`)
+   *  into the per-agent folder and passes it via `-e <path>` without overriding
+   *  `PI_CODING_AGENT_DIR`, keeping `~/.omp/agent` (SQLite DBs, config.yml,
+   *  presets, smol/slow/plan roles, OAuth/API credentials) completely intact. */
+  private installOmpHooks(dir: string): string {
+    const extPath = join(dir, 'omp-hive-bridge.mjs');
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(extPath, OMP_EXTENSION, 'utf8');
+    } catch (e) { console.error('[hive] installOmpHooks failed:', e); }
+    return extPath;
   }
 
   /** OpenCode (anomalyco/opencode) bridge — god Decision 1 (native plugin, not proxy).
@@ -4151,6 +4204,61 @@ export class HiveManager {
         'utf8'
       );
     } catch (e) { console.error('[hive] installGrokHooks failed:', e); }
+  }
+
+  /** Devin CLI lifecycle-hook bridge. Installs an AGENT_ID + HIVE_SOCK scoped
+   *  shim and non-destructively merges `_munderHive`-tagged command hooks into
+   *  user-level `~/.devin/hooks.v1.json` and `~/.config/devin/hooks.v1.json`,
+   *  leaving personal Devin sessions untouched and never dirtying `meta.cwd`. */
+  private installDevinHooks(): void {
+    const root = this.root();
+    if (!root) return;
+    try {
+      const legacy = join(root, 'bin', 'devin-hook.cjs');
+      mkdirSync(join(root, 'bin'), { recursive: true });
+      writeFileSync(legacy, DEVIN_HOOK_SHIM, 'utf8');
+      const shared = this.installSharedShim('devin-hook.cjs');
+      const shim = shared?.shim ?? legacy;
+      const command = (event: string) => process.platform === 'win32'
+        ? (shared
+            ? this.windowsHookLine('devin', shared.launcher, shim, [event], true)
+            : this.nodeRunWindowsHook('devin', true, shim, event))
+        : (shared ? [`"${shared.launcher}"`, `"${shim}"`, event].join(' ') : this.nodeRun(shim, event));
+      const events = ['PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'SessionStart', 'UserPromptSubmit'] as const;
+      const targets = [
+        join(homedir(), '.devin', 'hooks.v1.json'),
+        join(homedir(), '.config', 'devin', 'hooks.v1.json')
+      ];
+      for (const target of targets) {
+        try {
+          mkdirSync(dirname(target), { recursive: true });
+          let existing: Record<string, unknown> = {};
+          if (existsSync(target)) {
+            try {
+              const parsed = JSON.parse(readFileSync(target, 'utf8'));
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                existing = parsed as Record<string, unknown>;
+              }
+            } catch { /* start clean on malformed json */ }
+          }
+          const prevHooks = existing.hooks && typeof existing.hooks === 'object' && !Array.isArray(existing.hooks)
+            ? { ...(existing.hooks as Record<string, unknown>) }
+            : {};
+          for (const ev of events) {
+            const list = Array.isArray(prevHooks[ev])
+              ? (prevHooks[ev] as unknown[]).filter((item) => !item || typeof item !== 'object' || (item as { _munderHive?: unknown })._munderHive !== true)
+              : [];
+            const entry = {
+              _munderHive: true,
+              ...(ev === 'PreToolUse' || ev === 'PostToolUse' ? { matcher: '.*' } : {}),
+              hooks: [{ type: 'command', command: command(ev), timeout: 30 }]
+            };
+            prevHooks[ev] = [...list, entry];
+          }
+          writeFileSync(target, JSON.stringify({ ...existing, hooks: prevHooks }, null, 2), 'utf8');
+        } catch (e) { console.error(`[hive] installDevinHooks write ${target} failed:`, e); }
+      }
+    } catch (e) { console.error('[hive] installDevinHooks failed:', e); }
   }
 
   /** Write the live fleet snapshot Michael reads (`fleet.json`, gitignored).
@@ -4843,6 +4951,31 @@ look at one agent, read its \`agents/<id>/memory.md\` and \`inbox/\`, or send it
 Claude Code command reference (slash = your own session only; CLI = your shell, can target the fleet)
 is in \`COMMANDS.md\` in the hive root.
 
+## Hiring a permanent employee (orchestrator)
+When the human asks to hire or add a lasting team member (not a one-off temp), you can create one directly in either of two ways:
+
+1. **CLI (immediate response):**
+   \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Job description>" --cwd "<abs path>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId or name>] [--task "<first task>"]\`
+2. **Queue file:** write ONE JSON file into \`hire-requests/<slug>.json\` in the hive root:
+\`\`\`json
+{
+  "name": "Backend Engineer (required)",
+  "id": "backend-eng (optional slug; must not start with worker-)",
+  "role": "Owns API endpoints and migrations",
+  "cwd": "/absolute/path/to/the/repo (optional if a registered repo or remoteMachineId exists)",
+  "provider": "claude | codex | agy | omp | devin | opencode | pi (optional)",
+  "model": "model override (optional)",
+  "remoteMachineId": "remote machine id or name (optional)",
+  "character": "jim (optional avatar)",
+  "accent": "sky (optional color)",
+  "capabilities": ["backend", "sql"],
+  "standingGoal": "optional ongoing goal",
+  "initialTask": "optional first task dispatched immediately"
+}
+\`\`\`
+
+The harness validates the engine, starts the lasting agent on the office floor, persists its card, and moves the request to \`hire-requests/.done/\` (or \`.failed/\` with a reason) while notifying you.
+
 ## Starting a temp (orchestrator)
 You can start a temp yourself. Write ONE JSON file into \`spawn-requests/<id>.json\` in the hive root:
 
@@ -5172,6 +5305,7 @@ function piToolPayload(hookEventName, ev) {
 }
 function register(pi) {
   if (!pi || typeof pi.on !== 'function') return false;
+  var turnPromptSent = false;
   try {
     pi.on('tool_call', function (ev) {
       post(piToolPayload('PreToolUse', ev));
@@ -5179,7 +5313,42 @@ function register(pi) {
       return undefined;
     });
     pi.on('tool_result', function (ev) { post(piToolPayload('PostToolUse', ev)); });
-    pi.on('agent_end', function () { post({ hook_event_name: 'Stop' }); });
+    pi.on('agent_end', function () {
+      turnPromptSent = false;
+      post({ hook_event_name: 'Stop' });
+    });
+    try {
+      pi.on('session_start', function (ev, ctx) {
+        var sid = firstDefined(piField(ev, 'sessionId'), piField(ev, 'session_id'));
+        if (!sid && ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === 'function') {
+          try { sid = ctx.sessionManager.getSessionId(); } catch (e) {}
+        }
+        var frame = { hook_event_name: 'SessionStart' };
+        if (sid) frame.session_id = String(sid);
+        post(frame);
+      });
+    } catch (e) {}
+    try {
+      pi.on('input', function (ev) {
+        var text = typeof ev === 'string' ? ev : firstDefined(piField(ev, 'text'), piField(ev, 'prompt'));
+        if (typeof text === 'string' && text.length > 0) {
+          turnPromptSent = true;
+          post({ hook_event_name: 'UserPromptSubmit', prompt: text.slice(-4096) });
+        }
+        return undefined;
+      });
+    } catch (e) {}
+    try {
+      pi.on('before_agent_start', function (ev) {
+        if (turnPromptSent) return undefined;
+        var text = firstDefined(piField(ev, 'prompt'), piField(ev, 'text'));
+        if (typeof text === 'string' && text.length > 0) {
+          turnPromptSent = true;
+          post({ hook_event_name: 'UserPromptSubmit', prompt: text.slice(-4096) });
+        }
+        return undefined;
+      });
+    } catch (e) {}
     return true;
   } catch (e) { return false; }
 }
@@ -5187,6 +5356,150 @@ try { if (typeof globalThis !== 'undefined' && globalThis.pi) register(globalThi
 module.exports = function (pi) { return register(pi); };
 module.exports.activate = function (pi) { return register(pi); };
 module.exports.default = module.exports;
+`;
+
+// ─── oh-my-pi (`omp`) bridge extension (ESM, loaded via `-e <path>`) ─────────
+// Loaded directly by Bun-based `omp` without overriding PI_CODING_AGENT_DIR so
+// ~/.omp/agent remains untouched. Emits SessionStart, deduped UserPromptSubmit,
+// PreToolUse, PostToolUse, and Stop to HIVE_SOCK. Never returns a blocking
+// object from tool_call so `omp --auto-approve` remains in charge.
+export const OMP_EXTENSION = `import net from 'node:net';
+${HOOK_FRAME_FIT}
+const SOCK = process.env.HIVE_SOCK;
+const AGENT = process.env.AGENT_ID || null;
+const AUTO = process.env.HIVE_AUTO_APPROVE === '1';
+function post(payload) {
+  try {
+    if (!SOCK) return;
+    payload.agent_id = payload.agent_id || AGENT;
+    fitFrame(payload);
+    const c = net.createConnection(SOCK, () => { try { c.end(JSON.stringify(payload) + '\\n'); } catch (e) {} });
+    c.on('error', () => {});
+  } catch (e) {}
+}
+function firstDefined(primary, fallback) {
+  return primary !== undefined && primary !== null ? primary : fallback;
+}
+function ompField(ev, key) {
+  try { return ev == null ? undefined : ev[key]; } catch (e) { return undefined; }
+}
+function ompToolName(ev) {
+  const tool = ompField(ev, 'tool');
+  return firstDefined(ompField(ev, 'toolName'), firstDefined(ompField(ev, 'name'), ompField(tool, 'name')));
+}
+function ompToolInput(ev) {
+  return firstDefined(ompField(ev, 'input'), ompField(ev, 'args'));
+}
+function ompToolPayload(hookEventName, ev) {
+  return {
+    hook_event_name: hookEventName,
+    tool_name: ompToolName(ev),
+    tool_input: ompToolInput(ev)
+  };
+}
+function register(pi) {
+  if (!pi || typeof pi.on !== 'function') return false;
+  let turnPromptSent = false;
+  try {
+    pi.on('tool_call', (ev) => {
+      post(ompToolPayload('PreToolUse', ev));
+      if (AUTO) { try { if (ev && typeof ev.approve === 'function') ev.approve(); } catch (e) {} }
+      return undefined;
+    });
+    pi.on('tool_result', (ev) => { post(ompToolPayload('PostToolUse', ev)); });
+    pi.on('agent_end', () => {
+      turnPromptSent = false;
+      post({ hook_event_name: 'Stop' });
+    });
+    try {
+      pi.on('session_start', (ev, ctx) => {
+        let sid = firstDefined(ompField(ev, 'sessionId'), ompField(ev, 'session_id'));
+        if (!sid && ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === 'function') {
+          try { sid = ctx.sessionManager.getSessionId(); } catch (e) {}
+        }
+        const frame = { hook_event_name: 'SessionStart' };
+        if (sid) frame.session_id = String(sid);
+        post(frame);
+      });
+    } catch (e) {}
+    try {
+      pi.on('input', (ev) => {
+        const text = typeof ev === 'string' ? ev : firstDefined(ompField(ev, 'text'), ompField(ev, 'prompt'));
+        if (typeof text === 'string' && text.length > 0) {
+          turnPromptSent = true;
+          post({ hook_event_name: 'UserPromptSubmit', prompt: text.slice(-4096) });
+        }
+        return undefined;
+      });
+    } catch (e) {}
+    try {
+      pi.on('before_agent_start', (ev) => {
+        if (turnPromptSent) return undefined;
+        const text = firstDefined(ompField(ev, 'prompt'), ompField(ev, 'text'));
+        if (typeof text === 'string' && text.length > 0) {
+          turnPromptSent = true;
+          post({ hook_event_name: 'UserPromptSubmit', prompt: text.slice(-4096) });
+        }
+        return undefined;
+      });
+    } catch (e) {}
+    return true;
+  } catch (e) { return false; }
+}
+export function activate(pi) { return register(pi); }
+export default function (pi) { return register(pi); }
+`;
+
+// ─── Devin CLI lifecycle-hook shim (Claude-shaped hooks.v1.json) ─────────────
+// Strictly scoped by AGENT_ID + HIVE_SOCK so personal `devin` sessions exit 0
+// immediately. Normalizes snake_case & camelCase payloads, forwards to
+// HookServer over HIVE_SOCK, and echoes JSON responses to stdout.
+export const DEVIN_HOOK_SHIM = `#!/usr/bin/env node
+'use strict';
+const net = require('node:net');
+${HOOK_FRAME_FIT}
+const fallbackEvent = process.argv[2] || 'Unknown';
+const agentId = process.env.AGENT_ID || null;
+const sock = process.env.HIVE_SOCK || null;
+if (!agentId || !sock) { process.exit(0); }
+let data = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (d) => { data += d; });
+process.stdin.on('end', () => {
+  let raw = {};
+  try { raw = JSON.parse(data || '{}'); } catch (_) {}
+  const event = raw.hook_event_name || raw.hookEventName || raw.event || fallbackEvent;
+  const payload = {
+    hook_event_name: event,
+    agent_id: agentId,
+    session_id: raw.session_id || raw.sessionId || undefined,
+    cwd: raw.cwd || undefined,
+    tool_name: raw.tool_name || raw.toolName || (raw.tool && raw.tool.name) || undefined,
+    tool_input: raw.tool_input !== undefined ? raw.tool_input : (raw.toolInput !== undefined ? raw.toolInput : undefined),
+    prompt: typeof raw.prompt === 'string' ? raw.prompt : (typeof raw.text === 'string' ? raw.text : undefined),
+    source: raw.source || undefined
+  };
+  fitFrame(payload);
+  let resp = '';
+  const done = () => {
+    const trimmed = resp.trim();
+    if (trimmed) {
+      try {
+        JSON.parse(trimmed);
+        process.stdout.write(trimmed);
+      } catch (_) {}
+    }
+    process.exit(0);
+  };
+  try {
+    const c = net.createConnection(sock, () => c.write(JSON.stringify(payload) + '\\n'));
+    c.setEncoding('utf8');
+    c.on('data', (d) => { resp += d; });
+    c.on('end', done);
+    c.on('error', () => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  } catch (_) { process.exit(0); }
+});
 `;
 
 // ─── opencode bridge plugin (written to <agentDir>/.opencode/plugin/) ────────

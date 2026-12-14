@@ -1975,11 +1975,51 @@ export function OfficeFloor() {
     };
   }, [glGeneration, i18n.language]);
 
+  const [watchdogAlerts, setWatchdogAlerts] = useState<Array<{ assignmentId: string; ticketId: string; workerId: string; nudges: number; maxNudges: number }>>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      window.cth.superagentWatchdogSnapshot()
+        .then((rows) => {
+          if (!alive) return;
+          setWatchdogAlerts(
+            (rows ?? [])
+              .filter((r) => r.health === 'stalled' || r.health === 'failed')
+              .map((r) => ({ assignmentId: r.assignmentId, ticketId: r.ticketId, workerId: r.workerId, nudges: r.stallNudges, maxNudges: r.maxNudges }))
+          );
+        })
+        .catch(() => { /* best-effort */ });
+    };
+    load();
+    const off = window.cth.onSuperagentUpdated?.(load);
+    const iv = setInterval(load, 5000);
+    return () => { alive = false; if (typeof off === 'function') off(); clearInterval(iv); };
+  }, []);
+
   return (
     <FloorEdge fill={hex(colors.ink[900])}>
       {(inner) => {
         const r = fitRect(inner.w, inner.h, OFFICE_FLOOR.w, OFFICE_FLOOR.h);
-        return <div ref={hostRef} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden', imageRendering: 'pixelated' }} />;
+        return (
+          <div style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, overflow: 'hidden' }}>
+            <div ref={hostRef} style={{ position: 'absolute', inset: 0, imageRendering: 'pixelated' }} />
+            {watchdogAlerts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => useStore.getState().requestCommandCenterTab('workers')}
+                style={{
+                  position: 'absolute', top: 10, right: 10, zIndex: 20,
+                  border: 'none', cursor: 'pointer', padding: '5px 9px',
+                  background: 'var(--cth-lemon)', color: 'var(--cth-ink-900)',
+                  boxShadow: '0 0 0 2px var(--cth-ink-900)',
+                  fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '13px'
+                }}
+              >
+                ⚠ WATCHDOG: {watchdogAlerts.map((w) => `${w.workerId} (${w.nudges}/${w.maxNudges})`).join(' · ')}
+              </button>
+            )}
+          </div>
+        );
       }}
     </FloorEdge>
   );

@@ -126,6 +126,9 @@ const CONTEXT_COMMANDS: Record<AgentProvider, ProviderContextCommands> = {
   // where optional instructions focus the summary". There is no `/clear`.
   pi: { compact: '/compact', clear: '/new', compactTakesFocus: true },
 
+  // Oh My Pi inherits Pi's `/compact [instructions]` and `/new` slash commands.
+  omp: { compact: '/compact', clear: '/new', compactTakesFocus: true },
+
   // Copilot's interactive mode has `/compact [FOCUS-INSTRUCTIONS]` and
   // `/clear`, and since 0.5.3 the preset runs it interactively (`-i`). They
   // stay null until they are checked against a live 1.0.88 session: a wrong
@@ -137,6 +140,9 @@ const CONTEXT_COMMANDS: Record<AgentProvider, ProviderContextCommands> = {
   // Prefer null over guessing — wrong slashes into a live TUI are worse than no
   // auto-compact. Revisit when a shipped command table is transcribed.
   cursor: NO_CONTEXT_COMMANDS,
+
+  // Devin CLI documents `/compact` in interactive mode; clear stays null until verified.
+  devin: { compact: '/compact', clear: null, compactTakesFocus: false },
 
   // An arbitrary user binary. We cannot know its command surface, and guessing
   // means typing slashes into someone's unknown REPL.

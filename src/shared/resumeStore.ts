@@ -96,6 +96,14 @@ export function providerSessionStore(provider: AgentProvider, ctx: StoreContext)
       if ((ctx.readText(joinPath(agentDir, 'settings.json')) ?? '').includes('sessionDir')) return null;
       return { root: agentDir, segments: ['sessions', '*'], match: (e, sid) => e.includes(sid) };
     }
+    case 'omp': {
+      const agentDir = set(env.OMP_CODING_AGENT_DIR) ? env.OMP_CODING_AGENT_DIR : joinPath(joinPath(home, '.omp'), 'agent');
+      if (
+        (ctx.readText(joinPath(agentDir, 'settings.json')) ?? '').includes('sessionDir') ||
+        (ctx.readText(joinPath(agentDir, 'config.yml')) ?? '').includes('sessionDir')
+      ) return null;
+      return { root: agentDir, segments: ['sessions', '*'], match: (e, sid) => e.includes(sid) };
+    }
     case 'cursor': {
       if (set(env.CURSOR_CONFIG_DIR) || set(env.CURSOR_DATA_DIR) || set(env.XDG_CONFIG_HOME)) return null;
       return { root: joinPath(home, '.cursor'), segments: ['chats', '*'], match: (e, sid) => e === sid };

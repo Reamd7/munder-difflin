@@ -10,7 +10,7 @@ const TABS: { key: SidebarTab; labelKey: string; icon: IconName }[] = [
   // The engine's own record of the conversation, read only.
   { key: 'history',  labelKey: 'sidebar.history',  icon: 'clock' },
   { key: 'git',      labelKey: 'sidebar.git',      icon: 'code' },
-  { key: 'messages', labelKey: 'sidebar.messages', icon: 'bell' },
+  { key: 'messages', labelKey: 'superagent.hiveMail.tabLabel', icon: 'bell' },
   { key: 'traces',   labelKey: 'sidebar.traces',   icon: 'web' }
 ];
 

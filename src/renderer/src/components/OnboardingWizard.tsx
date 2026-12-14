@@ -5,7 +5,8 @@ import { PixelButton } from './PixelButton';
 import { Icon, type IconName } from './Icon';
 import { SpritePortrait } from './SpritePortrait';
 import { ProviderLogo } from './ProviderLogo';
-import { modelsForProvider, onboardingEngineChoices, type AgentProvider, type HarnessConfig } from '@/store/config';
+import { modelsForProvider, onboardingEngineChoices, recommendedModelForProvider, type AgentProvider, type HarnessConfig } from '@/store/config';
+import { useModelCatalog } from '@/hooks/useModelCatalog';
 import { providerPreset } from '@shared/agentProvider';
 import {
   classifyEngineAvailability, engineAvailabilityBadge, engineAvailabilityMessage, engineBlocksOnboarding
@@ -99,6 +100,7 @@ const PROVIDER_BLURB_KEYS: Partial<Record<AgentProvider, string>> = {
 };
 
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
+  const modelCatalogState = useModelCatalog();
   const { t } = useTranslation();
   // Onboarding runs before god exists in the store, so read the persisted name.
   const godName = useResolvedGodName();
@@ -470,9 +472,8 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                           checked={sel}
                           onChange={() => {
                             setGodProvider(p.id);
-                            // Reset the model to the new provider's recommended pick so the
-                            // dropdown below always shows a valid model for the chosen engine.
-                            setGodModel(p.recommendedOrchestratorModel);
+                            // Reset the model to the new provider's recommended pick against the LIVE catalog.
+                            setGodModel(recommendedModelForProvider(p.id));
                           }}
                           style={{ width: 16, height: 16, flexShrink: 0 }}
                         />
@@ -575,15 +576,35 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('onboarding.orchestrator.model')}</div>
-                  <select
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <select
+                      value={godModel ?? ''}
+                      onChange={(e) => setGodModel(e.target.value || undefined)}
+                      style={{ ...inputStyle, flex: 1 }}
+                    >
+                      {godModel && !modelsForProvider(godProvider).some((m) => m.id === godModel) && (
+                        <option value={godModel}>{godModel}</option>
+                      )}
+                      {modelsForProvider(godProvider).map((m) => (
+                        <option key={`${m.id ?? 'default'}:${m.label}`} value={m.id ?? ''}>{m.label}</option>
+                      ))}
+                    </select>
+                    <PixelButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={modelCatalogState.refreshing}
+                      onClick={() => void modelCatalogState.refresh()}
+                    >
+                      {modelCatalogState.refreshing ? '…' : '↻'}
+                    </PixelButton>
+                  </div>
+                  <input
+                    type="text"
                     value={godModel ?? ''}
-                    onChange={(e) => setGodModel(e.target.value || undefined)}
-                    style={inputStyle}
-                  >
-                    {modelsForProvider(godProvider).map((m) => (
-                      <option key={m.label} value={m.id ?? ''}>{m.label}</option>
-                    ))}
-                  </select>
+                    onChange={(e) => setGodModel(e.target.value.trim() || undefined)}
+                    placeholder="Custom model ID (e.g. gemini-4-neon-high)"
+                    style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 11 }}
+                  />
                   <div style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
                     {t('onboarding.orchestrator.modelNote')}
                   </div>

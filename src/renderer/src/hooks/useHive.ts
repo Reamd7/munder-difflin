@@ -1507,6 +1507,9 @@ export function useHive(config: HarnessConfig | null): void {
         model: rec.model,
         provider: rec.provider as Agent['provider'],
         isGod: false,
+        ...(rec.remoteMachineId ? { remoteMachineId: rec.remoteMachineId } : {}),
+        ...(rec.remoteCwd ? { remoteCwd: rec.remoteCwd } : {}),
+        ...(rec.standingGoal ? { standingGoal: rec.standingGoal } : {}),
         recentTextTs: Date.now()
       };
       useStore.getState().addAgent(agent, { keepSelection: true });

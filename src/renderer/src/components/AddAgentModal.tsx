@@ -11,6 +11,7 @@ import { useStore, type Agent } from '@/store/store';
 import { OFFICE_CAST, DEFAULT_CHARACTER, type OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
 import type { HireManifest } from '@shared/hire';
+import type { RemoteMachineView } from '@shared/remoteMachines';
 import { hireQueueProgress } from '@shared/hireQueue';
 import { nameAfterPick } from '@shared/pickName';
 import { MCP_CATALOG } from '@shared/mcpCatalog';
@@ -34,6 +35,7 @@ import {
   isClaudeProvider
 } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
+import { useModelCatalog } from '@/hooks/useModelCatalog';
 import { BooCopied, WebTick, settle, useKitOn } from './season/Kit';
 
 const ACCENTS: AccentColorName[] = ['coral', 'mint', 'sky', 'lemon', 'lilac', 'peach'];
@@ -155,6 +157,9 @@ interface StartAttempt {
   resumeSessionId: string;
   /** The imported hire's per agent token budget, applied once the agent is added. */
   tokenCap?: number;
+  remoteMachineId?: string;
+  remoteMachineName?: string;
+  remoteMachineMode?: 'ssh' | 'agent';
 }
 
 function uniqueId(name: string): string {
@@ -170,6 +175,7 @@ export interface AddAgentModalProps {
 }
 
 export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModalProps) {
+  const modelCatalogState = useModelCatalog();
   const { t: tr } = useTranslation();
   const rtl = useRtl();
   const kit = useKitOn();
@@ -222,6 +228,29 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [character, setCharacter] = useState<OfficeCharacterName>(knownCharacter(pendingHire?.character));
   const [accent, setAccent] = useState<AccentColorName>(knownAccent(pendingHire?.accent));
   const [cwd, setCwd] = useState<string>(config.registeredRepos[0] ?? '');
+  const [remoteMachines, setRemoteMachines] = useState<RemoteMachineView[]>([]);
+  const [execTarget, setExecTarget] = useState<'local' | 'remote'>('local');
+  const [selectedRemoteId, setSelectedRemoteId] = useState<string>('');
+  const requestCommandCenterTab = useStore((s) => s.requestCommandCenterTab);
+  // Load configured remote machines so the user can hire directly onto a remote host.
+  useEffect(() => {
+    let alive = true;
+    window.cth.remoteListMachines?.().then((list) => {
+      if (!alive || !Array.isArray(list)) return;
+      setRemoteMachines(list);
+      if (list.length > 0 && !selectedRemoteId) setSelectedRemoteId(list[0].id);
+    }).catch(() => { /* ignore */ });
+    const off = window.cth.onRemoteUpdated?.(() => {
+      window.cth.remoteListMachines?.().then((list) => {
+        if (alive && Array.isArray(list)) setRemoteMachines(list);
+      }).catch(() => { /* ignore */ });
+    });
+    return () => {
+      alive = false;
+      if (typeof off === 'function') off();
+    };
+  }, []);
+  const selectedRemote = remoteMachines.find((m) => m.id === selectedRemoteId) ?? null;
   // Local mirror of the registered projects so one added from here shows as a
   // quick-pick immediately (the `config` prop is a snapshot taken at open time).
   const [repos, setRepos] = useState<string[]>(config.registeredRepos);
@@ -431,12 +460,14 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     // A required field can live in a section the user hasn't opened, so jump to
     // the offending section as we surface the error — the field is never hidden.
     if (!name.trim()) { setError(tr('addAgent.errName')); setSection('identity'); return; }
-    if (!cwd) { setError(tr('addAgent.errFolder')); setSection('workspace'); return; }
+    if (execTarget === 'remote' && !selectedRemote) { setError(tr('remoteMachines.errSelectMachine')); setSection('workspace'); return; }
+    if (!cwd.trim()) { setError(tr('addAgent.errFolder')); setSection('workspace'); return; }
     if (!command.trim()) { setError(tr('addAgent.errCommand')); setSection('engine'); return; }
 
     setBusy(true);
     const id = uniqueId(name);
     const ptyId = `pty-${id}`;
+    const isRemote = execTarget === 'remote' && !!selectedRemote;
     const attempt: StartAttempt = {
       id,
       ptyId,
@@ -444,15 +475,20 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       character,
       accent,
       description: description.trim() || 'a fresh harness',
-      cwd,
+      cwd: cwd.trim(),
       goal: goal.trim() || undefined,
       command: command.trim(),
       provider,
       model,
-      isolate,
+      isolate: isRemote ? false : isolate,
       resuming,
       resumeSessionId: resumeSessionId.trim(),
-      tokenCap: hireMeta?.tokenCap
+      tokenCap: hireMeta?.tokenCap,
+      ...(isRemote && selectedRemote ? {
+        remoteMachineId: selectedRemote.id,
+        remoteMachineName: selectedRemote.name,
+        remoteMachineMode: selectedRemote.mode
+      } : {})
     };
     // Split the editable command field into argv-style pieces for node-pty.
     // Quote-aware so an agy model label like "Gemini 3.1 Pro (High)" — or any
@@ -460,27 +496,28 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     const [exe, ...args] = tokenizeCommand(command.trim());
     const spawnRes = await window.cth.spawnPty({
       id: ptyId,
-      cwd,
+      cwd: cwd.trim(),
       command: exe,
       provider,
       args,
       cols: 100,
       rows: 30,
       // When set, the main process spawns this agent in its own git worktree.
-      // Forced OFF when resuming a session — `--resume` needs the real cwd's
-      // transcript, not a fresh worktree with a different (empty) project dir.
-      isolate: resuming ? false : isolate,
+      // Forced OFF when resuming a session or running on a remote machine.
+      isolate: isRemote || resuming ? false : isolate,
       // #2 — continue an existing Claude session in this agent's cwd.
       resumeSessionId: resuming ? resumeSessionId.trim() : undefined,
+      ...(isRemote && selectedRemote ? { remoteMachineId: selectedRemote.id, remoteCwd: cwd.trim() } : {}),
       // Provision this agent in the hive (memory + mailbox + identity/protocol).
       hive: {
         id,
         name: name.trim(),
         provider,
-        cwd,
+        cwd: cwd.trim(),
         role: description.trim() || undefined,
         // A hire manifest may carry validated capability tags (routing hints).
-        capabilities: hireMeta?.capabilities
+        capabilities: hireMeta?.capabilities,
+        ...(isRemote && selectedRemote ? { remoteMachineId: selectedRemote.id, remoteCwd: cwd.trim() } : {})
       }
     });
     if (!spawnRes.ok) {
@@ -538,13 +575,17 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
       // Crush (seedDelivery:'type-into-tui') hands its hive protocol back here
       // instead of on argv; useHive types it into the TUI after boot. (ondev-b)
       seedPrompt: spawnRes.seedPrompt,
-      recentTextTs: Date.now()
+      recentTextTs: Date.now(),
+      ...(a.remoteMachineId ? {
+        remoteMachineId: a.remoteMachineId,
+        remoteMachineName: a.remoteMachineName,
+        remoteMachineMode: a.remoteMachineMode
+      } : {})
     };
     addAgent(agent);
-    // Remember the folder for the next hire: promote it to the front of the
-    // registeredRepos quick-picks (the modal's default cwd) so back-to-back
-    // hires land in the same project without re-picking.
-    if (projectCwd && repos[0] !== projectCwd) {
+    // Remember the folder for the next hire (local folders only): promote it to the front of the
+    // registeredRepos quick-picks so back-to-back hires land in the same project without re-picking.
+    if (!a.remoteMachineId && projectCwd && repos[0] !== projectCwd) {
       const nextRepos = [projectCwd, ...repos.filter((r) => r !== projectCwd && r !== a.cwd)];
       try {
         const updated = await window.cth.updateConfig({ registeredRepos: nextRepos });
@@ -782,6 +823,103 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
 
                 {section === 'workspace' && (
                   <>
+                    <Row label={tr('remoteMachines.execTarget')}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {(['local', 'remote'] as const).map((target) => (
+                            <button
+                              key={target}
+                              type="button"
+                              onClick={() => {
+                                setExecTarget(target);
+                                if (target === 'remote') {
+                                  const first = selectedRemote ?? remoteMachines[0];
+                                  if (first) {
+                                    setSelectedRemoteId(first.id);
+                                    setCwd(first.defaultCwd || '~');
+                                  } else {
+                                    setCwd('~');
+                                  }
+                                } else {
+                                  setCwd(repos[0] ?? '');
+                                }
+                              }}
+                              style={{
+                                padding: '4px 10px', border: 'none', cursor: 'pointer',
+                                fontFamily: 'var(--cth-font-ui)', fontSize: 12,
+                                background: execTarget === target ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
+                                boxShadow: execTarget === target
+                                  ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
+                                  : 'inset 0 0 0 1px var(--cth-ink-100)',
+                                color: 'var(--cth-ink-900)'
+                              }}
+                            >
+                              {target === 'local' ? tr('remoteMachines.targetLocal') : tr('remoteMachines.targetRemote')}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestCommandCenterTab('machines');
+                            onClose();
+                          }}
+                          style={{
+                            border: 'none', cursor: 'pointer', padding: '2px 8px',
+                            background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+                            fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-800)'
+                          }}
+                        >
+                          {tr('remoteMachines.manageLink')}
+                        </button>
+                      </div>
+
+                      {execTarget === 'remote' && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                          {remoteMachines.length === 0 ? (
+                            <div style={{ fontSize: 12, color: 'var(--cth-ink-600)' }}>
+                              {tr('remoteMachines.noneConfigured')}
+                            </div>
+                          ) : (
+                            <>
+                              <select
+                                value={selectedRemoteId}
+                                onChange={(e) => {
+                                  const id = e.target.value;
+                                  setSelectedRemoteId(id);
+                                  const found = remoteMachines.find((m) => m.id === id);
+                                  if (found) setCwd(found.defaultCwd || '~');
+                                }}
+                                style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)', fontSize: 13 }}
+                              >
+                                {remoteMachines.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.name} [{m.mode.toUpperCase()} · {tr(`remoteMachines.status_${m.status}`)}]
+                                  </option>
+                                ))}
+                              </select>
+                              {selectedRemote && selectedRemote.detectedClis.length > 0 && (
+                                <div style={{ fontSize: 11, color: 'var(--cth-ink-600)', fontFamily: 'var(--cth-font-mono)' }}>
+                                  {tr('remoteMachines.remoteClisLabel')}: {selectedRemote.detectedClis.join(', ')}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </Row>
+
+                    {execTarget === 'remote' ? (
+                      <Row label={tr('remoteMachines.remoteCwdLabel')}>
+                        <input
+                          value={cwd}
+                          onChange={(e) => setCwd(e.target.value)}
+                          placeholder={selectedRemote?.defaultCwd || '/home/dev/project'}
+                          style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 13 }}
+                        />
+                      </Row>
+                    ) : (
+                      <>
                     <Row label={tr('addAgent.project')}>
                       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
                         <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>
@@ -897,6 +1035,8 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         {tr('addAgent.gitIsolation')}
                       </span>
                     </label>
+                      </>
+                    )}
 
                     <Row label={tr('addAgent.resumeSession')}>
                       <input
@@ -991,6 +1131,27 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                           );
                         })}
                       </div>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>
+                        <input
+                          type="text"
+                          value={model ?? ''}
+                          onChange={(e) => pickModel(e.target.value.trim() || undefined)}
+                          placeholder="Custom model ID (e.g. gemini-4-neon-high)"
+                          style={{
+                            flex: 1, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
+                            boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
+                            fontSize: 11, color: 'var(--cth-ink-900)'
+                          }}
+                        />
+                        <PixelButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={modelCatalogState.refreshing}
+                          onClick={() => void modelCatalogState.refresh()}
+                        >
+                          {modelCatalogState.refreshing ? '…' : '↻'}
+                        </PixelButton>
+                      </div>
                     </Row>}
 
                     {/* OSS-model quick-picks (ondev-c) — local + third-party-provider
@@ -1042,7 +1203,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                       </Row>
                     )}
 
-                    {(provider === 'opencode' || provider === 'crush' || provider === 'pi' || provider === 'qwen') && (
+                    {(provider === 'opencode' || provider === 'crush' || provider === 'pi' || provider === 'omp' || provider === 'qwen') && (
                       <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', lineHeight: '16px', margin: '2px 0 6px' }}>
                         {tr('addAgent.byokNote')}
                         {' '}

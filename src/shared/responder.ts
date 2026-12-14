@@ -1,3 +1,5 @@
+import { normalizeRoutingPolicy, type RoutingPolicy } from './superagent';
+
 /**
  * The agent that takes an inbound message: `configured` when it is a
  * non-empty id among `activeIds`, else `godId`. A temp value (0.5.6, below) is
@@ -73,4 +75,18 @@ export function cloneableIdsOf(agents: readonly { id: string; archived?: boolean
   return agents
     .filter((a) => !a.archived && !a.isGod && !a.isAssistant && a.role !== 'temp' && !a.id.startsWith('worker-'))
     .map((a) => a.id);
+}
+
+/**
+ * ADR-002: Resolve per-channel Super-Agent RoutingPolicy with full backward
+ * compatibility for legacy `responder` / `webhookResponder` string settings.
+ */
+export function resolveRoutingPolicy(
+  configured?: RoutingPolicy | string | null,
+  legacyResponder?: string | null
+): RoutingPolicy {
+  if (configured !== undefined && configured !== null && configured !== '') {
+    return normalizeRoutingPolicy(configured);
+  }
+  return normalizeRoutingPolicy(legacyResponder);
 }

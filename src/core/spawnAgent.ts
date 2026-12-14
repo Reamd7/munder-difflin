@@ -84,7 +84,12 @@ export type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boo
   /** 0.5.6: this spawn may not run in the folder it was given (a clone, in its
    *  source agent's folder). When no worktree can be made for it, it is refused
    *  and nothing is started. */
-  ownWorktreeOnly?: boolean };
+  ownWorktreeOnly?: boolean;
+  /** Remote machine id (Scheme A SSH or Scheme B Agent Daemon). */
+  remoteMachineId?: string;
+  /** Remote working directory path (kept verbatim for the remote OS). */
+  remoteCwd?: string;
+};
 
 export type SpawnResult = { ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; signedIn?: boolean; codexFolders?: string[] };
 
@@ -145,6 +150,15 @@ export interface SpawnDeps<O extends PtyOwner> {
   /** 0.5.6: the skill folders an agent was started with turned off, told at its start (the app keeps them
    *  for the capabilities sheet). */
   startedWithSkillsOff?: (agentId: string, folders: string[]) => void;
+  /** Remote execution manager (Scheme A SSH + Scheme B Outbound Agent Daemon). */
+  remoteManager?: {
+    spawnRemoteAgent: (
+      opts: AgentSpawnOptions,
+      provider: AgentProvider,
+      machineId: string,
+      owner: O | null
+    ) => Promise<SpawnResult>;
+  };
 }
 
 /** The spawn path bound to its host. Returns the 0.5.5 `spawnAgentCore`. */
@@ -170,6 +184,47 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // An agent never starts with a short PATH: a start that beats the login
     // shell's answer waits for it here (0.5.5, Plan G).
     await launchEnvReady();
+
+    // ── Remote Machine execution path (Scheme A SSH / Scheme B Agent Daemon) ───
+    // Checked BEFORE local `expandTilde(opts.cwd)` and local binary/worktree checks so
+    // remote paths like `~/repo` or `/home/dev/app` are never rewritten to local Windows paths.
+    const resolvedRemoteId = opts.remoteMachineId
+      ?? opts.hive?.remoteMachineId
+      ?? (opts.hive?.id && hive.enabled() ? hive.registry().agents[opts.hive.id]?.remoteMachineId : undefined);
+    if (resolvedRemoteId && d.remoteManager) {
+      const provider = inferAgentProvider(opts.command, opts.provider ?? opts.hive?.provider);
+      opts.provider = provider;
+      if (opts.hive) {
+        opts.hive = {
+          ...opts.hive,
+          provider,
+          remoteMachineId: resolvedRemoteId,
+          remoteCwd: opts.remoteCwd ?? opts.hive.remoteCwd ?? opts.cwd
+        };
+      }
+      if (opts.hive) {
+        opts.args = argsWithAutoModeFlag(opts.args ?? [], readConfig().autoMode === true, provider);
+      }
+      const res = await d.remoteManager.spawnRemoteAgent(opts, provider, resolvedRemoteId, owner);
+      if (res.ok) {
+        if (opts.hive?.id) {
+          ptyToAgent.set(opts.id, opts.hive.id);
+          d.noteSpawn?.(opts.hive.id);
+          workerWake.noteSpawn(opts.id);
+        }
+        ptyOwners.set(opts.id, owner);
+        agentRuns.set(opts.id, {
+          opts: { ...opts, remoteMachineId: resolvedRemoteId, remoteCwd: res.cwd ?? opts.remoteCwd ?? opts.cwd },
+          owner,
+          provider,
+          printMode: isPrintModeRun(provider, opts.args ?? []),
+          startedAt: Date.now()
+        });
+        syncKeepAwake();
+      }
+      return res;
+    }
+
     // ── cwd INGESTION — expand `~` exactly once, here ───────────────────────────
     // This is the single door every agent spawn comes through (`pty:spawn` IPC and
     // the god-triggered ephemeral-worker watcher), so it is where a user-typed
@@ -713,7 +768,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // the local-LLM path, a per-provider base URL. Keys are write-only in the broker
     // (read MAIN-ONLY here, never logged); base URLs ride HarnessConfig. Claude/codex
     // use their own login, so they skip this. Pam guardrails #3/#4/#5.
-    if (opts.hive && (provider === 'opencode' || provider === 'crush' || provider === 'pi' || provider === 'qwen')) {
+    if (opts.hive && (provider === 'opencode' || provider === 'crush' || provider === 'pi' || provider === 'omp' || provider === 'qwen')) {
       const cfg = readConfig();
       const extra: Record<string, string> = {};
       // 1) BYOK keys — LEAST-PRIVILEGE (Pam/Jim NIT-2): inject ONLY the key for the

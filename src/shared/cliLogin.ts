@@ -85,8 +85,10 @@ export const LOGIN_HOSTS: Record<AgentProvider, readonly string[]> = {
   opencode: ['claude.ai', 'console.anthropic.com', 'github.com', 'opencode.ai'],
   crush: ['github.com', 'charm.land'],
   pi: ['claude.ai', 'auth.openai.com', 'github.com', 'accounts.google.com'],
+  omp: ['claude.ai', 'console.anthropic.com', 'auth.openai.com', 'chatgpt.com', 'github.com', 'accounts.google.com'],
   copilot: ['github.com'],
   cursor: ['cursor.com', 'authenticator.cursor.sh'],
+  devin: ['app.devin.ai', 'devin.ai', 'api.devin.ai'],
   custom: []
 };
 /** Hosts matched as THEMSELVES ONLY, never a subdomain, and only under ONE

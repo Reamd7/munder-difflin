@@ -1,0 +1,1136 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * md-remote-worker.cjs — Zero-dependency outbound Remote Worker Daemon (Scheme B).
+ *
+ * Connects outbound over WebSocket (RFC-6455, pure Node.js built-ins) to Munder Difflin's
+ * RemoteWorkerGateway so machines WITHOUT an SSH server (or behind NAT/firewalls —
+ * Windows PCs, laptops, Mac Minis, Linux boxes) can host first-class Agent CLIs.
+ *
+ * Usage:
+ *   node md-remote-worker.cjs --url ws://<control-host>:17891/remote/ws --token <token> [--cwd <dir>] [--once]
+ *   (or env MD_REMOTE_URL / MD_REMOTE_TOKEN / MD_REMOTE_CWD)
+ */
+const http = require('node:http');
+const https = require('node:https');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+
+const KNOWN_CLIS = [
+  'claude', 'codex', 'agy', 'omp', 'devin', 'opencode',
+  'pi', 'gemini', 'grok', 'kimi', 'qwen', 'copilot', 'cursor-agent'
+];
+
+function parseCliArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (!a.startsWith('--')) continue;
+    const eq = a.indexOf('=');
+    if (eq > 0) {
+      out[a.slice(2, eq)] = a.slice(eq + 1);
+    } else {
+      const k = a.slice(2);
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith('--')) {
+        out[k] = next;
+        i += 1;
+      } else {
+        out[k] = 'true';
+      }
+    }
+  }
+  return out;
+}
+
+function expandTilde(p) {
+  if (!p || typeof p !== 'string') return os.homedir();
+  if (p === '~') return os.homedir();
+  if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+
+function isSafeBinName(cmd) {
+  return /^[A-Za-z0-9._+-]+$/.test(cmd);
+}
+
+function extraBinDirs() {
+  const home = os.homedir();
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || '';
+    const localAppData = process.env.LOCALAPPDATA || '';
+    return [
+      path.join(appData, 'npm'),
+      path.join(localAppData, 'Tern', 'omp', 'bin'),
+      path.join(localAppData, 'agy', 'bin'),
+      path.join(localAppData, 'Programs', 'claude'),
+      path.join(localAppData, 'Programs', 'devin'),
+      path.join(home, '.bun', 'bin'),
+      path.join(home, '.local', 'bin'),
+      path.join(home, '.claude', 'local')
+    ].filter(Boolean);
+  }
+  return [
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.bun', 'bin'),
+    path.join(home, '.volta', 'bin'),
+    path.join(home, '.claude', 'local'),
+    path.join(home, '.kimi-code', 'bin'),
+    path.join(home, '.grok', 'bin')
+  ];
+}
+
+function resolveBin(cmd) {
+  if (!cmd) return null;
+  if (cmd.includes('/') || cmd.includes('\\')) {
+    return fs.existsSync(cmd) ? cmd : null;
+  }
+  if (!isSafeBinName(cmd)) return null;
+  const pathDirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const dirs = [...pathDirs, ...extraBinDirs()];
+  const exts = process.platform === 'win32'
+    ? (cmd.toLowerCase().endsWith('.exe') || cmd.toLowerCase().endsWith('.cmd') ? [''] : ['.exe', '.cmd', '.bat', '.com', ''])
+    : [''];
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, cmd + ext);
+      try {
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch { /* not found */ }
+    }
+  }
+  return null;
+}
+
+function detectInstalledClis() {
+  const found = [];
+  for (const name of KNOWN_CLIS) {
+    if (resolveBin(name)) found.push(name);
+  }
+  return found;
+}
+
+// ─── Minimal RFC-6455 WebSocket Client (Zero Dependencies) ──────────────────
+function encodeWsFrame(opcode, payloadBuf) {
+  const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(String(payloadBuf), 'utf8');
+  const len = payload.length;
+  const mask = crypto.randomBytes(4);
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(6);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | len;
+    mask.copy(header, 2);
+  } else if (len < 65536) {
+    header = Buffer.alloc(8);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(len, 2);
+    mask.copy(header, 4);
+  } else {
+    header = Buffer.alloc(14);
+    header[0] = 0x80 | opcode;
+    header[1] = 0x80 | 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+    mask.copy(header, 10);
+  }
+  const masked = Buffer.alloc(len);
+  for (let i = 0; i < len; i += 1) {
+    masked[i] = payload[i] ^ mask[i & 3];
+  }
+  return Buffer.concat([header, masked]);
+}
+
+function connectWebSocket(wsUrl, token, handlers) {
+  const parsed = new URL(wsUrl);
+  const isTls = parsed.protocol === 'wss:';
+  const transport = isTls ? https : http;
+  const key = crypto.randomBytes(16).toString('base64');
+  const expectedAccept = crypto
+    .createHash('sha1')
+    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+
+  const req = transport.request({
+    hostname: parsed.hostname,
+    port: parsed.port || (isTls ? 443 : 80),
+    path: parsed.pathname + parsed.search,
+    method: 'GET',
+    headers: {
+      'Connection': 'Upgrade',
+      'Upgrade': 'websocket',
+      'Sec-WebSocket-Version': '13',
+      'Sec-WebSocket-Key': key,
+      'Authorization': `Bearer ${token}`
+    }
+  });
+
+  let closed = false;
+  let socketRef = null;
+  let pingTimer = null;
+
+  const finishClose = (reason) => {
+    if (closed) return;
+    closed = true;
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    handlers.onClose?.(reason);
+  };
+
+  req.on('upgrade', (res, socket, head) => {
+    const accept = res.headers['sec-websocket-accept'];
+    if (accept !== expectedAccept) {
+      socket.destroy();
+      finishClose('Invalid WebSocket accept header');
+      return;
+    }
+    socketRef = socket;
+    socket.setNoDelay(true);
+
+    let buffer = head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
+    let fragOpcode = 0;
+    let fragChunks = [];
+
+    const sendRaw = (opcode, data) => {
+      if (closed || !socketRef || socketRef.destroyed) return false;
+      try {
+        socketRef.write(encodeWsFrame(opcode, data));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const client = {
+      sendJson(obj) {
+        return sendRaw(0x1, Buffer.from(JSON.stringify(obj), 'utf8'));
+      },
+      close() {
+        sendRaw(0x8, Buffer.alloc(0));
+        try { socketRef?.end(); } catch { /* ignore */ }
+      }
+    };
+
+    const processFrames = () => {
+      while (buffer.length >= 2) {
+        const b0 = buffer[0];
+        const b1 = buffer[1];
+        const fin = (b0 & 0x80) !== 0;
+        const opcode = b0 & 0x0f;
+        const masked = (b1 & 0x80) !== 0;
+        let len = b1 & 0x7f;
+        let offset = 2;
+        if (len === 126) {
+          if (buffer.length < 4) return;
+          len = buffer.readUInt16BE(2);
+          offset = 4;
+        } else if (len === 127) {
+          if (buffer.length < 10) return;
+          len = Number(buffer.readBigUInt64BE(2));
+          offset = 10;
+        }
+        const maskLen = masked ? 4 : 0;
+        if (buffer.length < offset + maskLen + len) return;
+        const payload = Buffer.from(buffer.subarray(offset + maskLen, offset + maskLen + len));
+        if (masked) {
+          const m = buffer.subarray(offset, offset + 4);
+          for (let i = 0; i < payload.length; i += 1) payload[i] ^= m[i & 3];
+        }
+        buffer = buffer.subarray(offset + maskLen + len);
+
+        if (opcode === 0x8) {
+          client.close();
+          finishClose('Server closed WebSocket');
+          return;
+        }
+        if (opcode === 0x9) {
+          sendRaw(0xA, payload);
+          continue;
+        }
+        if (opcode === 0xA) {
+          continue;
+        }
+        if (opcode === 0x1 || opcode === 0x2) {
+          if (fin) {
+            if (opcode === 0x1) {
+              try { handlers.onMessage?.(JSON.parse(payload.toString('utf8')), client); } catch { /* ignore malformed */ }
+            }
+          } else {
+            fragOpcode = opcode;
+            fragChunks = [payload];
+          }
+        } else if (opcode === 0x0 && fragChunks.length > 0) {
+          fragChunks.push(payload);
+          if (fin) {
+            const full = Buffer.concat(fragChunks);
+            fragChunks = [];
+            if (fragOpcode === 0x1) {
+              try { handlers.onMessage?.(JSON.parse(full.toString('utf8')), client); } catch { /* ignore malformed */ }
+            }
+          }
+        }
+      }
+    };
+
+    socket.on('data', (chunk) => {
+      buffer = buffer.length ? Buffer.concat([buffer, chunk]) : Buffer.from(chunk);
+      processFrames();
+    });
+    socket.on('close', () => finishClose('Socket closed'));
+    socket.on('error', (err) => finishClose(err.message));
+
+    pingTimer = setInterval(() => {
+      sendRaw(0x9, Buffer.from('ping'));
+    }, 15_000);
+    if (typeof pingTimer.unref === 'function') pingTimer.unref();
+
+    handlers.onOpen?.(client);
+    if (buffer.length > 0) processFrames();
+  });
+
+  req.on('response', (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      const msg = Buffer.concat(chunks).toString('utf8').slice(0, 200);
+      finishClose(`HTTP ${res.statusCode}: ${msg}`);
+    });
+  });
+  req.on('error', (err) => finishClose(err.message));
+  req.end();
+}
+
+// ─── Remote PTY / Process Tree Manager ──────────────────────────────────────
+let optionalNodePty = null;
+try { optionalNodePty = require('node-pty'); } catch { optionalNodePty = null; }
+
+const PYTHON_PTY_HELPER = `
+import os, sys, pty, select, signal, struct, fcntl, termios, subprocess, json
+cfg = json.loads(sys.argv[1])
+master, slave = pty.openpty()
+cols, rows = int(cfg.get("cols", 100)), int(cfg.get("rows", 30))
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+proc = subprocess.Popen(
+    [cfg["command"]] + cfg.get("args", []),
+    cwd=cfg["cwd"],
+    stdin=slave, stdout=slave, stderr=slave,
+    start_new_session=True,
+    close_fds=True
+)
+os.close(slave)
+ctl_fd = 3
+try:
+    os.set_blocking(master, False)
+    os.set_blocking(0, False)
+    os.set_blocking(ctl_fd, False)
+except Exception:
+    pass
+ctl_buf = b""
+while True:
+    rlist = [master, 0, ctl_fd]
+    try:
+        r, _, _ = select.select(rlist, [], [], 0.2)
+    except Exception:
+        break
+    if master in r:
+        try:
+            data = os.read(master, 8192)
+            if not data:
+                break
+            os.write(1, data)
+        except OSError:
+            break
+    if 0 in r:
+        try:
+            inp = os.read(0, 8192)
+            if inp:
+                os.write(master, inp)
+        except OSError:
+            pass
+    if ctl_fd in r:
+        try:
+            c = os.read(ctl_fd, 4096)
+            if c:
+                ctl_buf += c
+                while b"\\n" in ctl_buf:
+                    line, ctl_buf = ctl_buf.split(b"\\n", 1)
+                    try:
+                        msg = json.loads(line.decode("utf-8"))
+                        if msg.get("type") == "resize":
+                            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", int(msg["rows"]), int(msg["cols"]), 0, 0))
+                            os.killpg(proc.pid, signal.SIGWINCH)
+                    except Exception:
+                        pass
+        except OSError:
+            pass
+    if proc.poll() is not None:
+        try:
+            while True:
+                data = os.read(master, 8192)
+                if not data:
+                    break
+                os.write(1, data)
+        except OSError:
+            pass
+        break
+rc = proc.wait()
+sys.exit(rc if rc is not None else 0)
+`;
+
+function killProcessTree(pid) {
+  if (!pid || pid <= 0) return;
+  if (process.platform === 'win32') {
+    try {
+      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
+    } catch { /* already gone */ }
+  } else {
+    try { process.kill(-pid, 'SIGTERM'); } catch {
+      try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+    }
+    setTimeout(() => {
+      try { process.kill(-pid, 'SIGKILL'); } catch {
+        try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+      }
+    }, 1500).unref?.();
+  }
+}
+
+function decodeWindowsCmdShim(resolvedPath) {
+  if (process.platform !== 'win32') return null;
+  const lower = resolvedPath.toLowerCase();
+  if (!lower.endsWith('.cmd') && !lower.endsWith('.bat')) return null;
+  try {
+    const txt = fs.readFileSync(resolvedPath, 'utf8');
+    if (txt.length > 8192 || txt.includes('\0')) return null;
+    const dir = path.dirname(resolvedPath);
+    const m = /"%_prog%"\s+"([^"]+\.(?:c|m)?js)"\s+%\*/i.exec(txt)
+      || /node(?:\.exe)?"?\s+"([^"]+\.(?:c|m)?js)"\s+%\*/i.exec(txt);
+    if (!m) return null;
+    const rawScript = m[1].replace(/%~dp0/gi, dir + path.sep).replace(/%dp0%/gi, dir + path.sep);
+    const script = path.normalize(rawScript);
+    if (!fs.existsSync(script)) return null;
+    return { file: process.execPath, prependArgs: [script] };
+  } catch {
+    return null;
+  }
+}
+
+function spawnRemoteProcess(opts, onData, onExit) {
+  const { command, args, cwd, env, cols, rows } = opts;
+  const resolved = resolveBin(command) || command;
+
+  // Tier 1: real node-pty if installed on the remote machine
+  if (optionalNodePty && typeof optionalNodePty.spawn === 'function') {
+    const shim = decodeWindowsCmdShim(resolved);
+    const file = shim ? shim.file : resolved;
+    const spawnArgs = shim ? [...shim.prependArgs, ...args] : args;
+    const proc = optionalNodePty.spawn(file, spawnArgs, {
+      name: 'xterm-256color',
+      cols: cols || 100,
+      rows: rows || 30,
+      cwd,
+      env
+    });
+    proc.onData(onData);
+    proc.onExit(({ exitCode, signal }) => onExit(exitCode ?? 0, signal));
+    return {
+      pid: proc.pid,
+      write: (d) => proc.write(d),
+      resize: (c, r) => proc.resize(c, r),
+      kill: () => {
+        try { proc.kill(); } catch { /* ignore */ }
+        killProcessTree(proc.pid);
+      }
+    };
+  }
+
+  // Tier 2: POSIX python3 kernel PTY wrapper (full TTY + resize!)
+  if (process.platform !== 'win32') {
+    const py3 = resolveBin('python3');
+    if (py3) {
+      const cfg = JSON.stringify({ command: resolved, args, cwd, cols: cols || 100, rows: rows || 30 });
+      const child = spawn(py3, ['-u', '-c', PYTHON_PTY_HELPER, cfg], {
+        cwd,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe']
+      });
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.on('exit', (code, sig) => onExit(code ?? 0, sig ? 1 : undefined));
+      child.on('error', (err) => {
+        onData(`\r\n[remote-worker] spawn error: ${err.message}\r\n`);
+        onExit(1);
+      });
+      return {
+        pid: child.pid || 0,
+        write: (d) => { try { child.stdin.write(d); } catch { /* closed */ } },
+        resize: (c, r) => {
+          try {
+            const ctl = child.stdio[3];
+            if (ctl && typeof ctl.write === 'function') {
+              ctl.write(JSON.stringify({ type: 'resize', cols: c, rows: r }) + '\n');
+            }
+          } catch { /* closed */ }
+        },
+        kill: () => killProcessTree(child.pid)
+      };
+    }
+  }
+
+  // Tier 3: Zero-dependency child_process fallback (Windows / bare Node)
+  let file = resolved;
+  let spawnArgs = args;
+  let useShell = false;
+  if (process.platform === 'win32') {
+    const shim = decodeWindowsCmdShim(resolved);
+    if (shim) {
+      file = shim.file;
+      spawnArgs = [...shim.prependArgs, ...args];
+    } else if (/\.(cmd|bat)$/i.test(resolved)) {
+      useShell = true;
+    }
+  }
+  const child = spawn(file, spawnArgs, {
+    cwd,
+    env: { ...env, FORCE_COLOR: '1', TERM: 'xterm-256color' },
+    windowsHide: true,
+    shell: useShell,
+    detached: process.platform !== 'win32',
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', onData);
+  child.stderr.on('data', onData);
+  child.on('exit', (code, sig) => onExit(code ?? 0, sig ? 1 : undefined));
+  child.on('error', (err) => {
+    onData(`\r\n[remote-worker] spawn error: ${err.message}\r\n`);
+    onExit(1);
+  });
+  return {
+    pid: child.pid || 0,
+    write: (d) => {
+      try {
+        const normalized = d === '\r' ? '\n' : d.replace(/\r(?!\n)/g, '\n');
+        child.stdin.write(normalized);
+      } catch { /* closed */ }
+    },
+    resize: () => { /* pipe fallback has no TIOCSWINSZ */ },
+    kill: () => killProcessTree(child.pid)
+  };
+}
+
+// ─── Remote Repo Verify & Diff Helpers ──────────────────────────────────────
+const VERIFY_MASK_PATTERNS = [
+  /\|\|\s*true\b/i,
+  /\|\|\s*:(?:\s|$|[;&)])/i,
+  /;\s*true\b/i,
+  /;\s*:(?:\s|$|[;&)])/i,
+  /\|\|\s*exit\s+0\b/i,
+  /;\s*exit\s+0\b/i,
+  /&\s*exit\s+0\b/i,
+  /(?<!\|)\|\s*(?:head|tail|cat|tee|grep|sed|awk|more|less)\b/i
+];
+
+function detectRemoteVerifyCommands(cwd) {
+  if (!cwd || !fs.existsSync(cwd)) return [];
+  const cmds = [];
+  const pkgPath = path.join(cwd, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const scripts = (pkg && pkg.scripts) || {};
+      const pm = fs.existsSync(path.join(cwd, 'pnpm-lock.yaml'))
+        ? 'pnpm'
+        : fs.existsSync(path.join(cwd, 'yarn.lock'))
+          ? 'yarn'
+          : 'npm';
+      const tcName = scripts.typecheck ? 'typecheck' : (scripts['type-check'] ? 'type-check' : null);
+      if (tcName && typeof scripts[tcName] === 'string' && !/\bwatch\b/i.test(scripts[tcName])) {
+        cmds.push(`${pm} run ${tcName}`);
+      }
+      if (
+        typeof scripts.test === 'string'
+        && scripts.test.trim()
+        && !/no test specified/i.test(scripts.test)
+        && !/\bwatch\b/i.test(scripts.test)
+        && !/^\s*vitest\s*$/i.test(scripts.test)
+      ) {
+        cmds.push(`${pm} test`);
+      }
+      if (cmds.length > 0) return cmds;
+    } catch { /* ignore */ }
+  }
+  if (fs.existsSync(path.join(cwd, 'Cargo.toml'))) return ['cargo check'];
+  if (fs.existsSync(path.join(cwd, 'go.mod'))) return ['go test ./...'];
+  if (fs.existsSync(path.join(cwd, 'pyproject.toml')) || fs.existsSync(path.join(cwd, 'pytest.ini'))) return ['pytest'];
+  return [];
+}
+
+function runOneRemoteVerify(cwd, command, timeoutMs) {
+  for (const re of VERIFY_MASK_PATTERNS) {
+    if (re.test(command)) {
+      return Promise.resolve({
+        command,
+        exitCode: 126,
+        ok: false,
+        durationMs: 0,
+        outputTail: 'Verify-on-Stop rejected command: shell exit-code masking detected',
+        maskedRejected: true
+      });
+    }
+  }
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const isWin = process.platform === 'win32';
+    const bin = isWin ? (process.env.ComSpec || 'cmd.exe') : '/bin/sh';
+    const args = isWin ? ['/d', '/s', '/c', `"${command}"`] : ['-c', command];
+    let tail = '';
+    let timedOut = false;
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
+    const append = (s) => {
+      tail += s;
+      if (tail.length > 12_000) tail = tail.slice(tail.length - 12_000);
+    };
+    let child;
+    try {
+      child = spawn(bin, args, {
+        cwd,
+        env: { ...process.env, CI: '1' },
+        windowsHide: true,
+        ...(isWin ? { windowsVerbatimArguments: true } : {}),
+        detached: !isWin,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    } catch (e) {
+      finish({ command, exitCode: 127, ok: false, durationMs: Date.now() - started, outputTail: e.message || String(e) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killProcessTree(child.pid);
+    }, Math.max(1000, timeoutMs));
+    if (typeof timer.unref === 'function') timer.unref();
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', append);
+    child.stderr?.on('data', append);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      finish({ command, exitCode: 127, ok: false, durationMs: Date.now() - started, outputTail: `${tail}\n${err.message}`.trim() });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      finish({
+        command,
+        exitCode: timedOut ? null : (typeof code === 'number' ? code : 1),
+        ok: !timedOut && code === 0,
+        durationMs: Date.now() - started,
+        outputTail: timedOut ? `${tail}\n[Verify-on-Stop] Timed out after ${timeoutMs}ms`.trim() : tail.trim(),
+        ...(timedOut ? { timedOut: true } : {})
+      });
+    });
+  });
+}
+
+async function runRemoteRepoVerify(cwd, rawCommands, timeoutMs) {
+  if (!cwd || !fs.existsSync(cwd)) {
+    throw new Error(`Remote workspace does not exist: ${cwd}`);
+  }
+  const commands = rawCommands.length === 1 && rawCommands[0] === '__AUTO__'
+    ? detectRemoteVerifyCommands(cwd)
+    : rawCommands;
+  const results = [];
+  for (const cmd of commands) {
+    results.push(await runOneRemoteVerify(cwd, cmd, timeoutMs));
+  }
+  return results;
+}
+
+function runRemoteGit(cwd, args, timeoutMs = 15_000) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
+    let child;
+    try {
+      child = spawn('git', args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      finish({ ok: false, stdout: '', stderr: e.message || String(e) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      killProcessTree(child.pid);
+      finish({ ok: false, stdout, stderr: 'git timed out' });
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', (c) => { if (stdout.length < 1024 * 1024) stdout += c; });
+    child.stderr?.on('data', (c) => { if (stderr.length < 256 * 1024) stderr += c; });
+    child.on('error', (err) => { clearTimeout(timer); finish({ ok: false, stdout, stderr: err.message }); });
+    child.on('close', (code) => { clearTimeout(timer); finish({ ok: code === 0, stdout, stderr }); });
+  });
+}
+
+async function collectRemoteRepoDiff(cwd) {
+  const baseSnap = {
+    workspaceCwd: cwd,
+    remoteMachineId: null,
+    branch: null,
+    baseBranch: null,
+    headSha: null,
+    isWorktree: false,
+    mainRepoRoot: null,
+    dirty: false,
+    aheadCount: 0,
+    files: [],
+    totalAdditions: 0,
+    totalDeletions: 0,
+    truncated: false
+  };
+  if (!cwd || !fs.existsSync(cwd)) return baseSnap;
+  const inside = await runRemoteGit(cwd, ['rev-parse', '--is-inside-work-tree'], 8000);
+  if (!inside.ok || inside.stdout.trim() !== 'true') return baseSnap;
+
+  const [br, sha, top, common, st] = await Promise.all([
+    runRemoteGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], 8000),
+    runRemoteGit(cwd, ['rev-parse', 'HEAD'], 8000),
+    runRemoteGit(cwd, ['rev-parse', '--show-toplevel'], 8000),
+    runRemoteGit(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'], 8000),
+    runRemoteGit(cwd, ['status', '--porcelain=v1'], 8000)
+  ]);
+
+  const branchRaw = br.ok ? br.stdout.trim() : null;
+  const branch = branchRaw && branchRaw !== 'HEAD' ? branchRaw : null;
+  const headSha = sha.ok ? sha.stdout.trim() : null;
+  const topLevel = top.ok ? top.stdout.trim() : cwd;
+  const commonDir = common.ok ? common.stdout.trim() : '';
+  const mainRepoRoot = commonDir ? (commonDir.replace(/[\\/]\.git[\\/]?$/, '') || commonDir) : topLevel;
+  const isWorktree = path.resolve(topLevel).toLowerCase() !== path.resolve(mainRepoRoot).toLowerCase();
+  const dirty = st.ok && st.stdout.trim().length > 0;
+
+  const diffTarget = headSha ? 'HEAD' : '--cached';
+  const [numstat, nameStatus, diffRes, untracked] = await Promise.all([
+    runRemoteGit(cwd, ['diff', '--numstat', diffTarget]),
+    runRemoteGit(cwd, ['diff', '--name-status', diffTarget]),
+    runRemoteGit(cwd, ['diff', '--no-color', diffTarget]),
+    runRemoteGit(cwd, ['ls-files', '--others', '--exclude-standard'])
+  ]);
+
+  const statusMap = new Map();
+  if (nameStatus.ok) {
+    for (const line of nameStatus.stdout.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const cols = line.split('\t');
+      const code = (cols[0] || 'M')[0].toUpperCase();
+      const status = code === 'A' ? 'added' : code === 'D' ? 'deleted' : (code === 'R' || code === 'C') ? 'renamed' : 'modified';
+      if ((code === 'R' || code === 'C') && cols.length >= 3) {
+        statusMap.set(cols[2], { status, oldPath: cols[1] });
+      } else if (cols.length >= 2) {
+        statusMap.set(cols[1], { status });
+      }
+    }
+  }
+
+  const diffByFile = new Map();
+  if (diffRes.ok && diffRes.stdout.trim()) {
+    for (const part of diffRes.stdout.split(/^diff --git /m)) {
+      if (!part.trim()) continue;
+      const full = `diff --git ${part}`;
+      const firstLine = full.split(/\r?\n/, 1)[0] || '';
+      const m = /^diff --git (?:"a\/(.+?)"|a\/(.+?)) (?:"b\/(.+?)"|b\/(.+?))$/.exec(firstLine);
+      const key = m ? (m[3] || m[4] || m[1] || m[2]) : null;
+      if (key) diffByFile.set(key, full);
+    }
+  }
+
+  const files = [];
+  let totalAdditions = 0;
+  let totalDeletions = 0;
+  let totalChars = 0;
+  let truncated = false;
+
+  if (numstat.ok) {
+    for (const line of numstat.stdout.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const parts = line.split('\t');
+      if (parts.length < 3) continue;
+      const binary = parts[0] === '-' || parts[1] === '-';
+      const additions = binary ? 0 : (parseInt(parts[0], 10) || 0);
+      const deletions = binary ? 0 : (parseInt(parts[1], 10) || 0);
+      const filePath = parts.slice(2).join('\t').replace(/^.*=>\s*/, '').replace(/[{}]/g, '');
+      const stInfo = statusMap.get(filePath);
+      let d = diffByFile.get(filePath) || '';
+      let fTrunc = false;
+      if (d.length > 32_000) { d = d.slice(0, 32_000) + '\n... (diff truncated)'; fTrunc = true; }
+      if (totalChars + d.length > 180_000) { d = '(snapshot truncated)'; fTrunc = true; truncated = true; }
+      totalChars += d.length;
+      totalAdditions += additions;
+      totalDeletions += deletions;
+      files.push({
+        path: filePath,
+        ...(stInfo?.oldPath ? { oldPath: stInfo.oldPath } : {}),
+        status: stInfo?.status || 'modified',
+        additions,
+        deletions,
+        diff: d,
+        ...(binary ? { binary: true } : {}),
+        ...(fTrunc ? { truncated: true } : {})
+      });
+    }
+  }
+
+  if (untracked.ok) {
+    const seen = new Set(files.map((f) => f.path));
+    for (const rel of untracked.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+      if (seen.has(rel)) continue;
+      try {
+        const abs = path.join(cwd, rel);
+        const buf = fs.readFileSync(abs);
+        const binary = buf.subarray(0, Math.min(buf.length, 4096)).includes(0);
+        if (binary) {
+          files.push({ path: rel, status: 'added', additions: 0, deletions: 0, diff: `Binary file (${buf.length} bytes)`, binary: true });
+          continue;
+        }
+        const fTrunc = buf.length > 24_000;
+        const lines = (fTrunc ? buf.subarray(0, 24_000) : buf).toString('utf8').split(/\r?\n/);
+        let d = `diff --git a/${rel} b/${rel}\nnew file\n--- /dev/null\n+++ b/${rel}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => '+' + l).join('\n')}`;
+        if (totalChars + d.length > 180_000) { d = '(snapshot truncated)'; truncated = true; }
+        totalChars += d.length;
+        totalAdditions += lines.length;
+        files.push({ path: rel, status: 'added', additions: lines.length, deletions: 0, diff: d, ...(fTrunc ? { truncated: true } : {}) });
+      } catch { /* skip unreadable */ }
+    }
+  }
+
+  return {
+    workspaceCwd: cwd,
+    remoteMachineId: null,
+    branch,
+    baseBranch: null,
+    headSha,
+    isWorktree,
+    mainRepoRoot,
+    dirty,
+    aheadCount: 0,
+    files,
+    totalAdditions,
+    totalDeletions,
+    truncated
+  };
+}
+
+// ─── Main Daemon Runtime ────────────────────────────────────────────────────
+async function main() {
+  const cli = parseCliArgs(process.argv.slice(2));
+  const wsUrl = cli.url || process.env.MD_REMOTE_URL || '';
+  const token = cli.token || process.env.MD_REMOTE_TOKEN || '';
+  const defaultCwd = expandTilde(cli.cwd || process.env.MD_REMOTE_CWD || process.cwd());
+  const once = cli.once === 'true';
+
+  if (!wsUrl || !token) {
+    console.error('Usage: node md-remote-worker.cjs --url ws://<host>:17891/remote/ws --token <token> [--cwd <dir>]');
+    process.exit(2);
+  }
+
+  const localToken = crypto.randomBytes(20).toString('hex');
+  const pendingRpc = new Map();
+  const sessions = new Map(); // ptyId -> { handle, seq, ring: [] }
+  let activeWs = null;
+  let stopping = false;
+  let backoffIdx = 0;
+  const BACKOFF_MS = [1000, 2000, 5000, 10000];
+
+  // Local loopback HTTP proxy so remote child CLIs' `md-work.cjs` & hooks tunnel over WebSocket
+  const localProxy = http.createServer((req, res) => {
+    const auth = req.headers.authorization || '';
+    if (auth !== `Bearer ${localToken}`) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
+      return;
+    }
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      if (!activeWs) {
+        res.writeHead(503, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Control plane WebSocket disconnected' }));
+        return;
+      }
+      const raw = Buffer.concat(chunks).toString('utf8');
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch { body = {}; }
+      const reqPath = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+      const rpcTimeout = reqPath === '/work/report' ? 120_000 : 15_000;
+      const reqId = `rpc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const timer = setTimeout(() => {
+        pendingRpc.delete(reqId);
+        res.writeHead(504, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Control plane RPC timeout' }));
+      }, rpcTimeout);
+      pendingRpc.set(reqId, { res, timer });
+      activeWs.sendJson({
+        type: 'work.rpc',
+        reqId,
+        method: req.method || 'POST',
+        path: reqPath,
+        body
+      });
+    });
+  });
+
+  await new Promise((resolve, reject) => {
+    localProxy.once('error', reject);
+    localProxy.listen(0, '127.0.0.1', resolve);
+  });
+  const localPort = localProxy.address().port;
+  const localEndpoint = `http://127.0.0.1:${localPort}`;
+
+  function handleControlMessage(msg, ws) {
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'work.rpc.res' && msg.reqId) {
+      const entry = pendingRpc.get(msg.reqId);
+      if (entry) {
+        clearTimeout(entry.timer);
+        pendingRpc.delete(msg.reqId);
+        const buf = Buffer.from(JSON.stringify(msg.body ?? {}), 'utf8');
+        entry.res.writeHead(msg.status || 200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': String(buf.length)
+        });
+        entry.res.end(buf);
+      }
+      return;
+    }
+
+    if (msg.type === 'node.probe') {
+      ws.sendJson({
+        type: 'rpc.res',
+        reqId: msg.reqId,
+        ok: true,
+        data: {
+          platform: process.platform,
+          arch: process.arch,
+          hostname: os.hostname(),
+          defaultCwd,
+          detectedClis: detectInstalledClis(),
+          activePtyIds: [...sessions.keys()]
+        }
+      });
+      return;
+    }
+
+    if (msg.type === 'pty.spawn') {
+      const p = msg.payload || {};
+      const ptyId = String(p.ptyId || '');
+      const agentId = String(p.agentId || ptyId || 'remote-agent');
+      if (!ptyId) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: 'ptyId required' });
+        return;
+      }
+      if (sessions.has(ptyId)) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: `pty already exists: ${ptyId}` });
+        return;
+      }
+      try {
+        const targetCwd = expandTilde(p.remoteCwd || defaultCwd);
+        if (!fs.existsSync(targetCwd)) {
+          ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: `remote cwd does not exist: ${targetCwd}` });
+          return;
+        }
+        const safeAgent = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
+        const agentWorkDir = path.join(os.homedir(), '.munder-worker', 'agents', safeAgent);
+        fs.mkdirSync(agentWorkDir, { recursive: true });
+        const mdWorkPath = path.join(agentWorkDir, 'md-work.cjs');
+        if (typeof p.mdWorkSource === 'string' && p.mdWorkSource.length > 0) {
+          fs.writeFileSync(mdWorkPath, p.mdWorkSource, 'utf8');
+        }
+        const extraArgs = [];
+        if (Array.isArray(p.hookFiles)) {
+          for (const hf of p.hookFiles) {
+            if (!hf || typeof hf.relPath !== 'string' || typeof hf.content !== 'string') continue;
+            const dest = path.join(agentWorkDir, path.basename(hf.relPath));
+            const rendered = hf.content
+              .replace(/\{\{MD_WORK_CLI\}\}/g, mdWorkPath.replace(/\\/g, '/'))
+              .replace(/\{\{NODE_BIN\}\}/g, process.execPath.replace(/\\/g, '/'));
+            fs.writeFileSync(dest, rendered, 'utf8');
+            if (hf.argFlag) extraArgs.push(hf.argFlag, dest);
+          }
+        }
+        const baseArgs = Array.isArray(p.args) ? p.args : [];
+        const finalArgs = [...extraArgs, ...baseArgs];
+        const noProxy = [process.env.NO_PROXY || process.env.no_proxy || '', '127.0.0.1', 'localhost', '::1']
+          .filter(Boolean).join(',');
+        const childEnv = {
+          ...process.env,
+          ...(p.env && typeof p.env === 'object' ? p.env : {}),
+          MD_WORK_ENDPOINT: localEndpoint,
+          MD_WORK_TOKEN: localToken,
+          MD_WORK_CLI: mdWorkPath,
+          MD_WORKER_ID: agentId,
+          AGENT_ID: agentId,
+          NO_PROXY: noProxy,
+          no_proxy: noProxy
+        };
+
+        const sess = { handle: null, seq: 0, ring: [] };
+        sessions.set(ptyId, sess);
+
+        const handle = spawnRemoteProcess(
+          {
+            command: p.command,
+            args: finalArgs,
+            cwd: targetCwd,
+            env: childEnv,
+            cols: p.cols || 100,
+            rows: p.rows || 30
+          },
+          (chunk) => {
+            sess.seq += 1;
+            const item = { seq: sess.seq, data: chunk };
+            sess.ring.push(item);
+            if (sess.ring.length > 64) sess.ring.shift();
+            activeWs?.sendJson({ type: 'pty.data', ptyId, seq: sess.seq, data: chunk });
+          },
+          (exitCode, signal) => {
+            sessions.delete(ptyId);
+            activeWs?.sendJson({ type: 'pty.exit', ptyId, exitCode, signal });
+          }
+        );
+        sess.handle = handle;
+        ws.sendJson({
+          type: 'rpc.res',
+          reqId: msg.reqId,
+          ok: true,
+          data: { pid: handle.pid, resolvedCwd: targetCwd, mdWorkPath }
+        });
+      } catch (err) {
+        sessions.delete(ptyId);
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (msg.type === 'pty.input') {
+      const s = sessions.get(msg.ptyId);
+      if (s && s.handle && typeof msg.data === 'string') {
+        s.handle.write(msg.data);
+      }
+      return;
+    }
+
+    if (msg.type === 'pty.resize') {
+      const s = sessions.get(msg.ptyId);
+      if (s && s.handle) {
+        s.handle.resize(Number(msg.cols) || 100, Number(msg.rows) || 30);
+      }
+      return;
+    }
+
+    if (msg.type === 'pty.kill') {
+      const s = sessions.get(msg.ptyId);
+      if (s && s.handle) {
+        sessions.delete(msg.ptyId);
+        s.handle.kill();
+      }
+      if (msg.reqId) ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true });
+      return;
+    }
+
+    if (msg.type === 'repo.verify') {
+      const p = msg.payload || {};
+      const targetCwd = expandTilde(p.cwd || defaultCwd);
+      const rawCmds = Array.isArray(p.commands) ? p.commands.filter((x) => typeof x === 'string') : [];
+      const timeoutMs = typeof p.timeoutMs === 'number' && p.timeoutMs > 0 ? p.timeoutMs : 90_000;
+      runRemoteRepoVerify(targetCwd, rawCmds, timeoutMs)
+        .then((results) => {
+          ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data: { results } });
+        })
+        .catch((err) => {
+          ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+        });
+      return;
+    }
+
+    if (msg.type === 'repo.diff') {
+      const p = msg.payload || {};
+      const targetCwd = expandTilde(p.cwd || defaultCwd);
+      collectRemoteRepoDiff(targetCwd)
+        .then((snapshot) => {
+          ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data: { snapshot } });
+        })
+        .catch((err) => {
+          ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+        });
+      return;
+    }
+  }
+
+  function dial() {
+    if (stopping) return;
+    connectWebSocket(wsUrl, token, {
+      onOpen(ws) {
+        activeWs = ws;
+        backoffIdx = 0;
+        const clis = detectInstalledClis();
+        console.log(`[munder-remote-worker] connected to ${wsUrl} (${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
+        ws.sendJson({
+          type: 'hello',
+          platform: process.platform,
+          arch: process.arch,
+          hostname: os.hostname(),
+          defaultCwd,
+          detectedClis: clis,
+          activePtyIds: [...sessions.keys()]
+        });
+      },
+      onMessage(msg, ws) {
+        handleControlMessage(msg, ws);
+      },
+      onClose(reason) {
+        activeWs = null;
+        if (stopping) return;
+        console.error(`[munder-remote-worker] disconnected: ${reason}`);
+        if (once) {
+          shutdown(1);
+          return;
+        }
+        const delay = BACKOFF_MS[Math.min(backoffIdx, BACKOFF_MS.length - 1)];
+        backoffIdx += 1;
+        setTimeout(dial, delay);
+      }
+    });
+  }
+
+  function shutdown(code = 0) {
+    if (stopping) return;
+    stopping = true;
+    for (const s of sessions.values()) {
+      try { s.handle?.kill(); } catch { /* ignore */ }
+    }
+    sessions.clear();
+    try { activeWs?.close(); } catch { /* ignore */ }
+    try { localProxy.close(); } catch { /* ignore */ }
+    process.exit(code);
+  }
+
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
+
+  dial();
+}
+
+main().catch((err) => {
+  console.error('[munder-remote-worker] fatal:', err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});

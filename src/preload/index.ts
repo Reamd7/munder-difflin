@@ -1,5 +1,33 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import type {
+  AssignmentRow,
+  AttentionItem,
+  MemoryEntryRow,
+  MemoryScope,
+  MemoryStats,
+  OutboxRow,
+  OutboxStatus,
+  RecallHit,
+  RecallQuery,
+  SuperAgentChannel,
+  SuperAgentConfig,
+  SuperAgentStatusSnapshot,
+  ThreadSummaryView,
+  TicketDetailView,
+  TicketRow,
+  TicketStatus,
+  VerifyDeliveryActionResult,
+  WatchdogAssignmentView
+} from '../shared/superagent';
+import type {
+  RemoteBootstrapInfo,
+  RemoteGatewayConfig,
+  RemoteGatewayStatus,
+  RemoteMachineInput,
+  RemoteMachineView,
+  RemoteProbeResult
+} from '../shared/remoteMachines';
 import type { AttachWant } from '../shared/attachDialog';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { SubmitResult } from '../shared/providerAutomation';
@@ -19,7 +47,7 @@ import type { WorktreeDeleteRefusal, WorktreeRow, WorktreeWork } from '../shared
 export type { ToolStatus } from '../shared/toolCatalog';
 import type { HeroPayload } from '../shared/heroPayload';
 export type { HeroPayload } from '../shared/heroPayload';
-import type { ModelCatalog } from '../shared/modelCatalogPayload';
+import type { CatalogModel, ModelCatalog } from '../shared/modelCatalogPayload';
 export type { ModelCatalog, CatalogModel } from '../shared/modelCatalogPayload';
 import type { HookEvent } from '../shared/hookEvents';
 export type { HookEvent } from '../shared/hookEvents';
@@ -72,6 +100,8 @@ export interface HiveAgentMeta {
   isGod?: boolean;
   /** Michael's prep assistant — send-only; enriches prompts and forwards them. */
   isAssistant?: boolean;
+  remoteMachineId?: string;
+  remoteCwd?: string;
 }
 
 export interface HiveMessage {
@@ -253,6 +283,10 @@ export interface SpawnPtyOptions {
    *  main process seeds that session's `.jsonl` into the target cwd's project dir
    *  (copying it from wherever it lives) and launches `claude --resume <id>`. */
   resumeSessionId?: string;
+  /** Remote machine id (Scheme A SSH or Scheme B Outbound Agent Daemon). */
+  remoteMachineId?: string;
+  /** Working directory on the remote machine. */
+  remoteCwd?: string;
 }
 
 export interface PtyExit { exitCode: number; signal?: number | undefined }
@@ -385,6 +419,7 @@ export interface HarnessConfig {
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
   knowledgeGraph?: KnowledgeGraphConfig;
+  httpProxy?: string;
   /** Terminal theme, mirrored into each agent's per-session Claude settings. */
   terminalTheme?: 'light' | 'dark';
   /** The season the office is dressed for (0.5.5); unset means 'halloween'. */
@@ -1178,8 +1213,16 @@ const api = {
    *  and cached, so a new model needs a JSON edit rather than a release. A null
    *  catalog means the renderer keeps the list compiled into the build. */
   modelCatalog: (force?: boolean): Promise<{
-    catalog: ModelCatalog | null; fetchedAt: number; stale: boolean;
+    catalog: ModelCatalog | null;
+    fetchedAt: number;
+    stale: boolean;
+    localModels?: Record<string, CatalogModel[]>;
   }> => ipcRenderer.invoke('models:catalog', force),
+  onModelCatalogUpdated: (cb: () => void): (() => void) => {
+    const fn = (): void => cb();
+    ipcRenderer.on('models:catalogUpdated', fn);
+    return () => ipcRenderer.removeListener('models:catalogUpdated', fn);
+  },
   /** Skills already installed for the coding agents on this machine. */
   skillsLocal: (cwd?: string): Promise<LocalSkill[]> => ipcRenderer.invoke('skills:local', cwd),
   /** The browsable skills catalog (cached; `force` re-fetches). */
@@ -1337,7 +1380,7 @@ const api = {
     cb: (rec: {
       id: string; ptyId?: string; name: string; provider?: string; cwd: string;
       command?: string; model?: string; role?: string; worktreePath?: string;
-      character?: string; accent?: string;
+      character?: string; accent?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string;
     }) => void
   ): (() => void) => {
     const listener = (_e: IpcRendererEvent, payload: Parameters<typeof cb>[0]) => cb(payload);
@@ -1917,6 +1960,124 @@ const api = {
     /** Preview the centered release page using the default drop template. */
     drop?: boolean;
   }): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('update:simulate', opts),
+
+  // ─── Super-Agent unified built-in memory (SQLite FTS5 + Markdown sync) ─────
+  superagentMemoryStats: (): Promise<MemoryStats> =>
+    ipcRenderer.invoke('superagent:memoryStats'),
+  superagentMemorySync: (): Promise<{ ok: boolean; filesScanned?: number; insertedOrUpdated?: number; unchanged?: number; deleted?: number; error?: string }> =>
+    ipcRenderer.invoke('superagent:memorySync'),
+  superagentMemorySearch: (query: RecallQuery): Promise<{ ok: boolean; hits: RecallHit[]; error?: string }> =>
+    ipcRenderer.invoke('superagent:memorySearch', query),
+  superagentMemoryList: (opts?: { scopes?: MemoryScope[]; agentId?: string; threadId?: string; limit?: number; includeSuperseded?: boolean }): Promise<MemoryEntryRow[]> =>
+    ipcRenderer.invoke('superagent:memoryList', opts),
+  superagentMemoryAdd: (input: { scope: MemoryScope; title?: string; content: string; tags?: string | string[]; agentId?: string; pinned?: boolean }): Promise<{ ok: boolean; entry?: MemoryEntryRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:memoryAdd', input),
+  superagentMemoryPin: (id: string, pinned: boolean, promoteToRule?: boolean): Promise<{ ok: boolean; entry?: MemoryEntryRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:memoryPin', id, pinned, promoteToRule),
+  superagentMemorySupersede: (oldId: string, input: { title?: string; content: string; tags?: string | string[] }): Promise<{ ok: boolean; previous?: MemoryEntryRow; current?: MemoryEntryRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:memorySupersede', oldId, input),
+  superagentMemoryHistory: (id: string): Promise<MemoryEntryRow[]> =>
+    ipcRenderer.invoke('superagent:memoryHistory', id),
+
+  // ─── Super-Agent Stage B: Runtime, Ingress, Router, Tickets & Outbox ───────
+  superagentStatus: (): Promise<SuperAgentStatusSnapshot> =>
+    ipcRenderer.invoke('superagent:status'),
+  superagentSetPaused: (paused: boolean): Promise<{ ok: boolean; paused?: boolean; error?: string }> =>
+    ipcRenderer.invoke('superagent:setPaused', paused),
+  superagentIngest: (input: {
+    channel: SuperAgentChannel;
+    externalRef?: string;
+    threadId?: string;
+    title?: string;
+    sender?: string;
+    text: string;
+    dedupeKey?: string;
+    immediate?: boolean;
+  }): Promise<{ accepted: boolean; reason?: string; error?: string }> =>
+    ipcRenderer.invoke('superagent:ingest', input),
+  superagentThreads: (opts?: { channel?: SuperAgentChannel | 'all'; limit?: number }): Promise<ThreadSummaryView[]> =>
+    ipcRenderer.invoke('superagent:threads', opts),
+  superagentTickets: (opts?: { status?: TicketStatus[]; channel?: SuperAgentChannel | 'all'; limit?: number }): Promise<TicketRow[]> =>
+    ipcRenderer.invoke('superagent:tickets', opts),
+  superagentTicketDetail: (id: string): Promise<TicketDetailView | null> =>
+    ipcRenderer.invoke('superagent:ticketDetail', id),
+  superagentOutboxList: (opts?: { status?: OutboxStatus[]; channel?: SuperAgentChannel | 'all'; threadId?: string; ticketId?: string; limit?: number }): Promise<OutboxRow[]> =>
+    ipcRenderer.invoke('superagent:outboxList', opts),
+  superagentOutboxRetry: (id: string): Promise<{ ok: boolean; row?: OutboxRow | null; error?: string }> =>
+    ipcRenderer.invoke('superagent:outboxRetry', id),
+  superagentOutboxDecide: (id: string, decision: 'approve' | 'reject', editedBody?: string): Promise<{ ok: boolean; row?: OutboxRow | null; error?: string }> =>
+    ipcRenderer.invoke('superagent:outboxDecide', id, decision, editedBody),
+  superagentApproveTicket: (ticketId: string, preferredTarget?: string): Promise<{ ok: boolean; ticket?: TicketRow; assignment?: AssignmentRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:approveTicket', ticketId, preferredTarget),
+  superagentRejectTicket: (ticketId: string, reason?: string): Promise<{ ok: boolean; ticket?: TicketRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:rejectTicket', ticketId, reason),
+  superagentRedispatchTicket: (ticketId: string, opts?: { reason?: string; preferredTarget?: string; engine?: string }): Promise<{ ok: boolean; ticket?: TicketRow; assignment?: AssignmentRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:redispatchTicket', ticketId, opts),
+  superagentHandback: (input: { eventId: string; workerId?: string; reason: string }): Promise<{ ok: boolean; newEventId?: string; ticketId?: string; error?: string }> =>
+    ipcRenderer.invoke('superagent:handback', input),
+  superagentAttention: (): Promise<AttentionItem[]> =>
+    ipcRenderer.invoke('superagent:attention'),
+  superagentWatchdogSnapshot: (): Promise<WatchdogAssignmentView[]> =>
+    ipcRenderer.invoke('superagent:watchdogSnapshot'),
+  superagentWatchdogTick: (): Promise<{ ok: boolean; checked?: number; reminded?: number; retried?: number; failed?: number; error?: string }> =>
+    ipcRenderer.invoke('superagent:watchdogTick'),
+  superagentAssignmentRemind: (assignmentId: string): Promise<{ ok: boolean; assignment?: AssignmentRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:assignmentRemind', assignmentId),
+  superagentAssignmentFailRetry: (assignmentId: string, engine?: string): Promise<{ ok: boolean; outcome?: 'retried' | 'failed'; nextAssignment?: AssignmentRow; error?: string }> =>
+    ipcRenderer.invoke('superagent:assignmentFailRetry', assignmentId, engine),
+  superagentGetConfig: (): Promise<{
+    config: SuperAgentConfig;
+    feishuHasSecret: boolean;
+    endpoint: string | null;
+    httpProxy?: string;
+    proxy?: { source: string; proxyUrl: string | null; noProxy: string };
+  }> =>
+    ipcRenderer.invoke('superagent:getConfig'),
+  superagentSaveConfig: (payload: {
+    config?: SuperAgentConfig;
+    feishuSecrets?: { appSecret?: string; encryptKey?: string; verificationToken?: string };
+  }): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('superagent:saveConfig', payload),
+  superagentFeishuTest: (): Promise<{ ok: boolean; botName?: string; openId?: string; error?: string }> =>
+    ipcRenderer.invoke('superagent:feishuTest'),
+  superagentVerifyTicket: (ticketId: string, commands?: string[]): Promise<VerifyDeliveryActionResult> =>
+    ipcRenderer.invoke('superagent:verifyTicket', ticketId, commands),
+  superagentRefreshDelivery: (ticketId: string): Promise<VerifyDeliveryActionResult> =>
+    ipcRenderer.invoke('superagent:refreshDelivery', ticketId),
+  superagentMergeWorktree: (ticketId: string): Promise<VerifyDeliveryActionResult> =>
+    ipcRenderer.invoke('superagent:mergeWorktree', ticketId),
+  superagentCreatePr: (ticketId: string, opts?: { title?: string; body?: string; baseBranch?: string }): Promise<VerifyDeliveryActionResult> =>
+    ipcRenderer.invoke('superagent:createPr', ticketId, opts),
+  superagentRejectTicketRework: (ticketId: string, opts: { feedback: string; engine?: string }): Promise<{ ok: boolean; ticket?: TicketRow; assignment?: AssignmentRow; deliveredDirect?: boolean; error?: string }> =>
+    ipcRenderer.invoke('superagent:rejectTicketRework', ticketId, opts),
+  onSuperagentUpdated: (cb: () => void): (() => void) => {
+    const fn = (): void => cb();
+    ipcRenderer.on('superagent:updated', fn);
+    return () => ipcRenderer.removeListener('superagent:updated', fn);
+  },
+
+  // ─── Remote Machines (Scheme A SSH + Scheme B Outbound Agent Daemon) ───────
+  remoteListMachines: (): Promise<RemoteMachineView[]> =>
+    ipcRenderer.invoke('remote:listMachines'),
+  remoteSaveMachine: (input: RemoteMachineInput): Promise<{ ok: boolean; machine?: RemoteMachineView; bootstrap?: RemoteBootstrapInfo; error?: string }> =>
+    ipcRenderer.invoke('remote:saveMachine', input),
+  remoteDeleteMachine: (id: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('remote:deleteMachine', id),
+  remoteProbeMachine: (id: string): Promise<{ probe: RemoteProbeResult; machine: RemoteMachineView | null }> =>
+    ipcRenderer.invoke('remote:probeMachine', id),
+  remoteGetBootstrap: (id: string): Promise<{ ok: boolean; bootstrap?: RemoteBootstrapInfo; error?: string }> =>
+    ipcRenderer.invoke('remote:getBootstrap', id),
+  remoteRotateToken: (id: string): Promise<{ ok: boolean; bootstrap?: RemoteBootstrapInfo; error?: string }> =>
+    ipcRenderer.invoke('remote:rotateToken', id),
+  remoteGatewayStatus: (): Promise<RemoteGatewayStatus> =>
+    ipcRenderer.invoke('remote:gatewayStatus'),
+  remoteSaveGatewayConfig: (cfg: Partial<RemoteGatewayConfig>): Promise<{ ok: boolean; status?: RemoteGatewayStatus; error?: string }> =>
+    ipcRenderer.invoke('remote:saveGatewayConfig', cfg),
+  onRemoteUpdated: (cb: () => void): (() => void) => {
+    const fn = (): void => cb();
+    ipcRenderer.on('remote:updated', fn);
+    return () => ipcRenderer.removeListener('remote:updated', fn);
+  },
 
 };
 

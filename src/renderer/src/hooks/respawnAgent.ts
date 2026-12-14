@@ -37,6 +37,8 @@ export interface RespawnableAgent {
   isGod?: boolean;
   /** Michael's prep assistant — carries its own durable role. */
   isAssistant?: boolean;
+  /** Remote machine id when running on a Scheme A SSH or Scheme B Agent host. */
+  remoteMachineId?: string;
 }
 
 /** The spawn recipe, resolved by the caller (which owns the config): the
@@ -59,7 +61,9 @@ export interface RespawnSpawnOptions {
   rows: number;
   isolate: boolean;
   resume: boolean;
-  hive: { id: string; name: string; provider: AgentProvider; cwd: string; role?: string };
+  remoteMachineId?: string;
+  remoteCwd?: string;
+  hive: { id: string; name: string; provider: AgentProvider; cwd: string; role?: string; remoteMachineId?: string; remoteCwd?: string };
 }
 
 /** The two main-process calls this needs, injected so tests can fake them. */
@@ -115,7 +119,7 @@ export async function respawnAgent(
     const ptyId = agent.ptyId ?? `pty-${agent.id}`;
     let cwd = agent.cwd;
     let worktreeGone = false;
-    if (agent.worktreePath) {
+    if (agent.worktreePath && !agent.remoteMachineId) {
       if (await deps.gitIsRepo(agent.worktreePath)) cwd = agent.worktreePath;
       else worktreeGone = true;
     }
@@ -133,7 +137,15 @@ export async function respawnAgent(
       // picks the provider's resume flag. A no-op when there is none. Only an explicit
       // `false` starts a new conversation.
       resume: opts.resume !== false,
-      hive: { id: agent.id, name: agent.name, provider: recipe.provider, cwd, role: roleForHiveSpawn(agent) }
+      ...(agent.remoteMachineId ? { remoteMachineId: agent.remoteMachineId, remoteCwd: cwd } : {}),
+      hive: {
+        id: agent.id,
+        name: agent.name,
+        provider: recipe.provider,
+        cwd,
+        role: roleForHiveSpawn(agent),
+        ...(agent.remoteMachineId ? { remoteMachineId: agent.remoteMachineId, remoteCwd: cwd } : {})
+      }
     });
     if (res.ok) return { outcome: 'respawned', ptyId, cwd, worktreeGone, seedPrompt: res.seedPrompt, resumeNotFound: res.resumeNotFound === true };
     if ((res.error ?? '').includes('already exists')) return { outcome: 'already-live' };

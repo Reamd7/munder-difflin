@@ -9,6 +9,7 @@ import { saveAnswer, saveDismissal, sendAnswerNotice, withDismissal } from './as
 import { picksKey, recordAnswer } from './humanQuestion';
 import { AskClosed, AskNotSentRow, AskOptions, AskTags, AskText, askAnswerState, askButtonLabel, draftFor, failedOn, nextPicks, openAsksKey, settleNotSents, takeClosedUnsents, takeStrandedAnswers, waitingById, withClosedAsks, type AskNotSent } from './AskChoices';
 import { isComposingKey } from '@shared/imeGuard';
+import type { AttentionItem } from '@shared/superagent';
 import { useRtl } from '@/i18n/useDirection';
 
 /**
@@ -52,6 +53,8 @@ export function AskMeTab() {
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
+  const [attention, setAttention] = useState<AttentionItem[]>([]);
+  const [attBusy, setAttBusy] = useState<Record<string, boolean>>({});
   // Drafts live in the STORE (keyed by task id) — switching tabs unmounts this
   // view, and a half-typed answer must survive the round trip.
   const drafts = useStore((s) => s.answerDrafts);
@@ -65,13 +68,39 @@ export function AskMeTab() {
 
   const refresh = useCallback(async () => {
     try { setTasks(parse(await window.cth.hiveTasks())); } catch { /* keep last good */ }
+    try { setAttention(await window.cth.superagentAttention()); } catch { /* best-effort */ }
   }, []);
 
   useEffect(() => {
     refresh();
+    const off = window.cth.onSuperagentUpdated?.(() => { void refresh(); });
     timer.current = setInterval(refresh, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
+    return () => {
+      if (typeof off === 'function') off();
+      if (timer.current) clearInterval(timer.current);
+    };
   }, [refresh]);
+
+  const actOnAttention = async (item: AttentionItem, action: 'approve' | 'reject' | 'retry') => {
+    setAttBusy((b) => ({ ...b, [item.id]: true }));
+    try {
+      if (item.kind === 'observe_outbox' && item.outboxId) {
+        await window.cth.superagentOutboxDecide(item.outboxId, action === 'reject' ? 'reject' : 'approve');
+      } else if (item.kind === 'observe_ticket' && item.ticketId) {
+        if (action === 'reject') await window.cth.superagentRejectTicket(item.ticketId);
+        else await window.cth.superagentApproveTicket(item.ticketId);
+      } else if (item.kind === 'watchdog_failed' && item.ticketId) {
+        await window.cth.superagentRedispatchTicket(item.ticketId, { reason: 'Retry from Attention' });
+      } else if (item.kind === 'verify_failed' && item.ticketId) {
+        await window.cth.superagentVerifyTicket(item.ticketId);
+      } else if (item.kind === 'outbox_dead_letter' && item.outboxId) {
+        await window.cth.superagentOutboxRetry(item.outboxId);
+      }
+      await refresh();
+    } finally {
+      setAttBusy((b) => { const n = { ...b }; delete n[item.id]; return n; });
+    }
+  };
 
   const nameFor = (id?: string): string | undefined =>
     id ? (agents.find((a) => a.id === id)?.name ?? restorable.find((a) => a.id === id)?.name ?? id) : undefined;
@@ -183,7 +212,83 @@ export function AskMeTab() {
     // memory viewer uses. Pixelify Sans (font-ui) is too chunky for prose like
     // questions and answers. Display/badge bits keep their explicit faces.
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', background: 'var(--cth-paper-200)', padding: 10, display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-mono)' }}>
-      {cards.length === 0 && (
+      {/* Super-Agent Attention Queue: Observe approvals, Watchdog failures, Outbox dead letters */}
+      {attention.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-700)' }}>
+            {translate('superagent.attention.title')} ({attention.length})
+          </div>
+          {attention.map((item) => (
+            <div key={item.id} style={{
+              background: 'var(--cth-paper-100)',
+              boxShadow: item.kind === 'watchdog_failed' || item.kind === 'verify_failed' || item.kind === 'outbox_dead_letter'
+                ? 'inset 0 0 0 2px var(--cth-coral)'
+                : 'inset 0 0 0 2px var(--cth-lemon)',
+              padding: 9, display: 'flex', flexDirection: 'column', gap: 6
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{
+                  fontFamily: 'var(--cth-font-display)', fontSize: 8, padding: '2px 5px',
+                  background: item.kind === 'watchdog_failed' || item.kind === 'verify_failed' || item.kind === 'outbox_dead_letter' ? 'var(--cth-coral-light)' : 'var(--cth-lemon-light)',
+                  color: 'var(--cth-ink-900)'
+                }}>
+                  {translate(`superagent.attention.${item.kind}`, item.kind)}
+                </span>
+                {item.channel && (
+                  <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+                    {item.channel.toUpperCase()}
+                  </span>
+                )}
+                <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 700, color: 'var(--cth-ink-900)' }}>
+                  {item.title}
+                </span>
+              </div>
+              <div dir={rtl ? 'auto' : undefined} style={{ fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-700)', whiteSpace: 'pre-wrap' }}>
+                {item.body}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(item.kind === 'observe_outbox' || item.kind === 'observe_ticket') && (
+                  <>
+                    <PixelButton size="sm" variant="primary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'approve')}>
+                      {translate('superagent.outbox.approveSend')}
+                    </PixelButton>
+                    <PixelButton size="sm" variant="secondary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'reject')}>
+                      {translate('superagent.outbox.rejectSend')}
+                    </PixelButton>
+                  </>
+                )}
+                {item.kind === 'watchdog_failed' && (
+                  <PixelButton size="sm" variant="primary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'retry')}>
+                    {translate('superagent.ticketDetail.retryDispatch')}
+                  </PixelButton>
+                )}
+                {item.kind === 'verify_failed' && item.ticketId && (
+                  <>
+                    <PixelButton size="sm" variant="primary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'retry')}>
+                      {translate('superagent.delivery.rerunVerify')}
+                    </PixelButton>
+                    <PixelButton size="sm" variant="secondary" onClick={() => openTaskDetail(item.ticketId!)}>
+                      {translate('superagent.delivery.inspectDiff')}
+                    </PixelButton>
+                  </>
+                )}
+                {item.kind === 'outbox_dead_letter' && (
+                  <PixelButton size="sm" variant="primary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'retry')}>
+                    {translate('superagent.outbox.retrySend')}
+                  </PixelButton>
+                )}
+                {item.ticketId && (
+                  <PixelButton size="sm" variant="ghost" onClick={() => openTaskDetail(item.ticketId!)}>
+                    {item.ticketId}
+                  </PixelButton>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {cards.length === 0 && attention.length === 0 && (
         <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 12 }}>
           {translate('askMe.emptyTitle')}<br />
           <span style={{ fontSize: 11, color: 'var(--cth-ink-300)' }}>

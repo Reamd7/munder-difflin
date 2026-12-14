@@ -17,10 +17,10 @@
  * cross-lane cost_ledger are reserved as future additive migrations (see below);
  * they are deliberately NOT built in v1.
  */
-import Database from 'better-sqlite3';
 import { officePaths } from '../core/paths';
 import { join } from 'node:path';
 import { COMMAND_HISTORY_LIMIT } from '../shared/retention';
+import { openBetterSqliteDriver, type SqliteDatabase, type SqliteDriverFactory } from './superagent/sqliteAdapter';
 
 /** A captured user prompt, as returned to the renderer (camelCase columns). */
 export interface CommandHistoryRow {
@@ -35,21 +35,8 @@ export interface CommandHistoryRow {
  * Ordered, append-only migrations. Index N takes the DB from user_version N to
  * N+1. To evolve the schema, APPEND a new function — never edit an existing one
  * (shipped DBs have already run it).
- *
- * FUTURE (do NOT build in v1 — reserved so the array isn't painted into a corner):
- *   - Phase B: `agents` + `message_queue` mirror of the renderer roster/queues
- *     (dual-write), enabling the eventual authority flip off localStorage.
- *   - Cross-lane (Lane A #6): migrate Jim's cost ledger onto this DB so his
- *     circuit-breaker can move off transcript-polling. Column names match his
- *     <harnessHome>/hive/cost-ledger.jsonl keys 1:1 for a straight INSERT…SELECT
- *     (coordinated w/ jim-mq290qkn 2026-06-06):
- *       cost_ledger(id, agent_id, session_id TEXT, ts, input, output,
- *                   cache_read, cache_creation, model TEXT, usd REAL)
- *     Rows are CUMULATIVE snapshots (one per agent whenever its totals move) — diff
- *     consecutive rows for velocity; index (agent_id, session_id, ts). Additive;
- *     lands as a later migration.
  */
-const MIGRATIONS: Array<(db: Database.Database) => void> = [
+const MIGRATIONS: Array<(db: SqliteDatabase) => void> = [
   // → user_version 1 (Phase A): scalar kv + net-new command history.
   (db) => {
     db.exec(`
@@ -67,14 +54,230 @@ const MIGRATIONS: Array<(db: Database.Database) => void> = [
       );
       CREATE INDEX IF NOT EXISTS idx_ch_agent_ts ON command_history(agent_id, ts DESC);
     `);
+  },
+  // → user_version 2 (Super-Agent alignment): threads, ingress_events, tickets,
+  //   assignments, outbox, unified memory_entries + FTS5 external-content index.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS threads (
+        thread_id            TEXT PRIMARY KEY,
+        channel              TEXT NOT NULL,
+        external_ref         TEXT NOT NULL,
+        title                TEXT,
+        subscribed_worker_id TEXT,
+        active_assignment_id TEXT,
+        subscribed_at        INTEGER,
+        status               TEXT NOT NULL DEFAULT 'open',
+        last_event_at        INTEGER NOT NULL,
+        created_at           INTEGER NOT NULL,
+        updated_at           INTEGER NOT NULL,
+        UNIQUE(channel, external_ref)
+      );
+      CREATE INDEX IF NOT EXISTS idx_threads_sub_worker ON threads(subscribed_worker_id);
+
+      CREATE TABLE IF NOT EXISTS ingress_events (
+        id           TEXT PRIMARY KEY,
+        channel      TEXT NOT NULL,
+        thread_id    TEXT NOT NULL REFERENCES threads(thread_id),
+        sender       TEXT,
+        dedupe_key   TEXT UNIQUE,
+        kind         TEXT NOT NULL,
+        text         TEXT NOT NULL,
+        payload_json TEXT,
+        status       TEXT NOT NULL DEFAULT 'pending',
+        batch_id     TEXT,
+        created_at   INTEGER NOT NULL,
+        processed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_ingress_thread_status ON ingress_events(thread_id, status, created_at);
+
+      CREATE TABLE IF NOT EXISTS tickets (
+        id                    TEXT PRIMARY KEY,
+        thread_id             TEXT REFERENCES threads(thread_id),
+        channel               TEXT,
+        title                 TEXT NOT NULL,
+        body                  TEXT NOT NULL,
+        status                TEXT NOT NULL DEFAULT 'open',
+        priority              INTEGER NOT NULL DEFAULT 0,
+        current_assignment_id TEXT,
+        hive_task_id          TEXT,
+        max_retries           INTEGER NOT NULL DEFAULT 1,
+        recalled_memory_json  TEXT,
+        result_summary        TEXT,
+        last_error            TEXT,
+        created_at            INTEGER NOT NULL,
+        updated_at            INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tickets_thread_status ON tickets(thread_id, status, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS assignments (
+        id                TEXT PRIMARY KEY,
+        ticket_id         TEXT NOT NULL REFERENCES tickets(id),
+        thread_id         TEXT REFERENCES threads(thread_id),
+        worker_id         TEXT NOT NULL,
+        engine            TEXT,
+        attempt           INTEGER NOT NULL DEFAULT 1,
+        status            TEXT NOT NULL DEFAULT 'dispatched',
+        objective         TEXT NOT NULL,
+        worktree_path     TEXT,
+        started_at        INTEGER NOT NULL,
+        last_heartbeat_at INTEGER NOT NULL,
+        stall_nudges      INTEGER NOT NULL DEFAULT 0,
+        max_nudges        INTEGER NOT NULL DEFAULT 3,
+        timeout_ms        INTEGER NOT NULL DEFAULT 900000,
+        ended_at          INTEGER,
+        result_summary    TEXT,
+        fail_reason       TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_assignments_active ON assignments(status, last_heartbeat_at);
+      CREATE INDEX IF NOT EXISTS idx_assignments_worker ON assignments(worker_id, status);
+      CREATE INDEX IF NOT EXISTS idx_assignments_ticket ON assignments(ticket_id, attempt);
+
+      CREATE TABLE IF NOT EXISTS outbox (
+        id              TEXT PRIMARY KEY,
+        channel         TEXT NOT NULL,
+        thread_id       TEXT REFERENCES threads(thread_id),
+        external_ref    TEXT NOT NULL,
+        ticket_id       TEXT,
+        assignment_id   TEXT,
+        dedupe_key      TEXT UNIQUE,
+        body            TEXT NOT NULL,
+        payload_json    TEXT,
+        status          TEXT NOT NULL DEFAULT 'pending',
+        attempts        INTEGER NOT NULL DEFAULT 0,
+        max_attempts    INTEGER NOT NULL DEFAULT 5,
+        next_attempt_at INTEGER NOT NULL,
+        last_error      TEXT,
+        created_at      INTEGER NOT NULL,
+        sent_at         INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_outbox_due ON outbox(status, next_attempt_at);
+
+      CREATE TABLE IF NOT EXISTS memory_entries (
+        id            TEXT PRIMARY KEY,
+        scope         TEXT NOT NULL,
+        agent_id      TEXT,
+        thread_id     TEXT,
+        ticket_id     TEXT,
+        kind          TEXT NOT NULL,
+        title         TEXT NOT NULL DEFAULT '',
+        content       TEXT NOT NULL,
+        tags          TEXT NOT NULL DEFAULT '',
+        source_path   TEXT,
+        source_hash   TEXT,
+        pinned        INTEGER NOT NULL DEFAULT 0,
+        tainted       INTEGER NOT NULL DEFAULT 0,
+        superseded_by TEXT,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_memory_scope_updated ON memory_entries(scope, superseded_by, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_memory_source ON memory_entries(source_path);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+        title, content, tags,
+        content='memory_entries',
+        content_rowid='rowid'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS memory_entries_ai AFTER INSERT ON memory_entries BEGIN
+        INSERT INTO memory_fts(rowid, title, content, tags)
+        VALUES (new.rowid, new.title, new.content, new.tags);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS memory_entries_ad AFTER DELETE ON memory_entries BEGIN
+        INSERT INTO memory_fts(memory_fts, rowid, title, content, tags)
+        VALUES ('delete', old.rowid, old.title, old.content, old.tags);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS memory_entries_au AFTER UPDATE ON memory_entries BEGIN
+        INSERT INTO memory_fts(memory_fts, rowid, title, content, tags)
+        VALUES ('delete', old.rowid, old.title, old.content, old.tags);
+        INSERT INTO memory_fts(rowid, title, content, tags)
+        VALUES (new.rowid, new.title, new.content, new.tags);
+      END;
+    `);
+  },
+  // → user_version 3 (Remote Machines: Scheme A SSH Direct + Scheme B Outbound Agent Daemon).
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS remote_machines (
+        id                 TEXT PRIMARY KEY,
+        name               TEXT NOT NULL,
+        mode               TEXT NOT NULL,
+        enabled            INTEGER NOT NULL DEFAULT 1,
+        ssh_host           TEXT,
+        ssh_port           INTEGER NOT NULL DEFAULT 22,
+        ssh_identity_file  TEXT,
+        ssh_extra_args     TEXT,
+        keepalive_mode     TEXT NOT NULL DEFAULT 'none',
+        token_hash         TEXT,
+        default_cwd        TEXT NOT NULL DEFAULT '~',
+        tags_json          TEXT NOT NULL DEFAULT '[]',
+        platform           TEXT,
+        arch               TEXT,
+        hostname           TEXT,
+        detected_clis_json TEXT NOT NULL DEFAULT '[]',
+        last_seen_at       INTEGER,
+        last_error         TEXT,
+        created_at         INTEGER NOT NULL,
+        updated_at         INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_remote_machines_mode ON remote_machines(mode, enabled);
+    `);
+  },
+  // → user_version 4 (Delivery Credibility: Verify-on-Stop runs + Ticket delivery diff/PR/merge snapshots).
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ticket_verifications (
+        id                TEXT PRIMARY KEY,
+        ticket_id         TEXT NOT NULL REFERENCES tickets(id),
+        assignment_id     TEXT,
+        worker_id         TEXT,
+        workspace_cwd     TEXT,
+        remote_machine_id TEXT,
+        passed            INTEGER NOT NULL DEFAULT 0,
+        summary           TEXT NOT NULL DEFAULT '',
+        results_json      TEXT NOT NULL DEFAULT '[]',
+        bounce_count      INTEGER NOT NULL DEFAULT 0,
+        created_at        INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ticket_verifications_ticket ON ticket_verifications(ticket_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS ticket_deliveries (
+        ticket_id         TEXT PRIMARY KEY REFERENCES tickets(id),
+        assignment_id     TEXT,
+        workspace_cwd     TEXT,
+        remote_machine_id TEXT,
+        branch            TEXT,
+        base_branch       TEXT,
+        head_sha          TEXT,
+        is_worktree       INTEGER NOT NULL DEFAULT 0,
+        main_repo_root    TEXT,
+        dirty             INTEGER NOT NULL DEFAULT 0,
+        ahead_count       INTEGER NOT NULL DEFAULT 0,
+        files_json        TEXT NOT NULL DEFAULT '[]',
+        total_additions   INTEGER NOT NULL DEFAULT 0,
+        total_deletions   INTEGER NOT NULL DEFAULT 0,
+        truncated         INTEGER NOT NULL DEFAULT 0,
+        pr_url            TEXT,
+        merged_at         INTEGER,
+        merge_commit      TEXT,
+        updated_at        INTEGER NOT NULL
+      );
+    `);
   }
 ];
 
 export class PersistStore {
-  private db: Database.Database | null = null;
+  private db: SqliteDatabase | null = null;
 
-  /** @param dbPath  Override the DB location (tests). Defaults to userData/harness.db. */
-  constructor(private dbPath?: string) {}
+  /** @param dbPath  Override the DB location (tests). Defaults to userData/harness.db.
+   *  @param driverFactory  Optional SQLite driver factory (tests pass openNodeSqliteDriver). */
+  constructor(
+    private dbPath?: string,
+    private driverFactory: SqliteDriverFactory = openBetterSqliteDriver
+  ) {}
 
   /** Open (creating if needed) and migrate the DB. Idempotent — a second call is
    *  a no-op. Throws if the native module fails to load or the file is unusable;
@@ -82,7 +285,7 @@ export class PersistStore {
   open(): void {
     if (this.db) return;
     const path = this.dbPath ?? join(officePaths().userData(), 'harness.db');
-    const db = new Database(path);
+    const db = this.driverFactory(path);
     db.pragma('journal_mode = WAL');
     db.pragma('synchronous = NORMAL');
     db.pragma('busy_timeout = 5000');
@@ -93,6 +296,17 @@ export class PersistStore {
     // and addHistory only ever removes one row per insert, so the one place a
     // backlog can actually be cleared is here.
     this.trimHistory();
+  }
+
+  /** Expose the underlying driver for Super-Agent repositories sharing this DB. */
+  get driver(): SqliteDatabase | null {
+    return this.db;
+  }
+
+  /** Run a synchronous transaction on the open DB. */
+  transaction<T>(fn: () => T): T {
+    if (!this.db) throw new Error('PersistStore is not open');
+    return this.db.transaction(fn)();
   }
 
   /**
@@ -114,8 +328,8 @@ export class PersistStore {
     } catch { /* a cap that cannot run must never fail the prompt it caps */ }
   }
 
-  private migrate(db: Database.Database): void {
-    const version = db.pragma('user_version', { simple: true }) as number;
+  private migrate(db: SqliteDatabase): void {
+    const version = Number(db.pragma('user_version', { simple: true }) ?? 0);
     for (let i = version; i < MIGRATIONS.length; i++) {
       // Each migration + its version bump run in one transaction so a crash
       // mid-migration never leaves a half-applied schema at the wrong version.

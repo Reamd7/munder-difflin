@@ -32,6 +32,9 @@ export interface SpawnedCardInput {
   worktreePath?: string;
   character?: string;
   accent?: string;
+  remoteMachineId?: string;
+  remoteCwd?: string;
+  standingGoal?: string;
 }
 
 export interface SpawnedCard {
@@ -46,6 +49,9 @@ export interface SpawnedCard {
   worktreePath?: string;
   character?: string;
   accent?: string;
+  remoteMachineId?: string;
+  remoteCwd?: string;
+  standingGoal?: string;
 }
 
 /** The value of `--model`, in either `--model x` or `--model=x` form. Every
@@ -77,7 +83,10 @@ export function spawnedCard(input: SpawnedCardInput): SpawnedCard {
     role: input.role,
     worktreePath: input.worktreePath,
     character: input.character,
-    accent: input.accent
+    accent: input.accent,
+    ...(input.remoteMachineId ? { remoteMachineId: input.remoteMachineId } : {}),
+    ...(input.remoteCwd ? { remoteCwd: input.remoteCwd } : {}),
+    ...(input.standingGoal ? { standingGoal: input.standingGoal } : {})
   };
 }
 

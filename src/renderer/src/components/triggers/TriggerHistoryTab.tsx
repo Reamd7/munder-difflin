@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import { PixelButton } from '../PixelButton';
 import { useStore } from '@/store/store';
 import type { TriggerHistoryEntry } from '@shared/triggers';
+import type { SuperAgentChannel, ThreadSummaryView } from '@shared/superagent';
 import { cloneableIdsOf, resolveWebhookReceiver, type Receiver } from '@shared/responder';
 import { receiverWords } from './receiverOptions';
 import { useRtl } from '@/i18n/useDirection';
@@ -386,30 +387,87 @@ const SECTIONS: { key: Source; labelKey: string; blurbKey: string }[] = [
 
 /* ──────────────────────────────── the tab ────────────────────────────────── */
 
+const SA_CHANNELS: Array<SuperAgentChannel | 'all'> = ['all', 'cli', 'feishu', 'slack', 'github', 'webhook', 'a2a', 'routine'];
+
 export function TriggerHistoryTab() {
   const { t } = useTranslation();
+  const rtl = useRtl();
   const godName = useStore((s) => s.agents.find((a) => a.isGod)?.name) ?? 'the orchestrator';
+  const openTaskDetail = useStore((s) => s.openTaskDetail);
   const [entries, setEntries] = useState<TriggerHistoryEntry[]>([]);
+  const [threads, setThreads] = useState<ThreadSummaryView[]>([]);
+  const [channelFilter, setChannelFilter] = useState<SuperAgentChannel | 'all'>('all');
+  const [cliThreadRef, setCliThreadRef] = useState('cli-default');
+  const [cliText, setCliText] = useState('');
+  const [cliSending, setCliSending] = useState(false);
+  const [saBusy, setSaBusy] = useState<Record<string, boolean>>({});
   const source: Source = 'webhook';
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const loadThreads = useCallback(() => {
+    window.cth.superagentThreads({ channel: channelFilter, limit: 60 })
+      .then((rows) => setThreads(Array.isArray(rows) ? rows : []))
+      .catch(() => { /* keep last good */ });
+  }, [channelFilter]);
+
   const load = useCallback(() => {
     const list = api().listTriggerHistory;
-    if (!list) return;
-    list()
-      .then((rows) => setEntries(Array.isArray(rows) ? rows : []))
-      .catch(() => { /* main not ready; the update event will bring us back */ });
-  }, []);
+    if (list) {
+      list()
+        .then((rows) => setEntries(Array.isArray(rows) ? rows : []))
+        .catch(() => { /* main not ready; the update event will bring us back */ });
+    }
+    loadThreads();
+  }, [loadThreads]);
 
   useEffect(() => {
     load();
-    // Same shape as onMissionsUpdated: subscribe, get an unsubscribe back.
-    const off = api().onTriggerHistoryUpdated?.(load);
-    return () => { if (typeof off === 'function') off(); };
-  }, [load]);
+    const offLegacy = api().onTriggerHistoryUpdated?.(load);
+    const offSa = window.cth.onSuperagentUpdated?.(loadThreads);
+    const timer = setInterval(loadThreads, 4000);
+    return () => {
+      if (typeof offLegacy === 'function') offLegacy();
+      if (typeof offSa === 'function') offSa();
+      clearInterval(timer);
+    };
+  }, [load, loadThreads]);
+
+  const sendCliMessage = useCallback(async () => {
+    const text = cliText.trim();
+    if (!text) return;
+    setCliSending(true);
+    setError(null);
+    try {
+      const res = await window.cth.superagentIngest({
+        channel: 'cli',
+        externalRef: cliThreadRef.trim() || 'cli-default',
+        sender: 'operator',
+        text,
+        immediate: true
+      });
+      if (!res.accepted) setError(res.error || res.reason || 'Failed to ingest CLI message');
+      else setCliText('');
+      loadThreads();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCliSending(false);
+    }
+  }, [cliText, cliThreadRef, loadThreads]);
+
+  const handleOutboxAction = useCallback(async (id: string, kind: 'retry' | 'approve' | 'reject') => {
+    setSaBusy((b) => ({ ...b, [id]: true }));
+    try {
+      if (kind === 'retry') await window.cth.superagentOutboxRetry(id);
+      else await window.cth.superagentOutboxDecide(id, kind);
+      loadThreads();
+    } finally {
+      setSaBusy((b) => { const n = { ...b }; delete n[id]; return n; });
+    }
+  }, [loadThreads]);
 
   const toggle = useCallback((id: string) => {
     setExpanded((e) => ({ ...e, [id]: !e[id] }));
@@ -472,7 +530,175 @@ export function TriggerHistoryTab() {
         flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
         padding: 8, display: 'flex', flexDirection: 'column', gap: 8
       }}>
-        <div style={{ ...muted, fontSize: 11, lineHeight: '16px' }}>{t(section.blurbKey, { godName })}</div>
+        <div style={{ ...cardStyle, background: 'var(--cth-cream-100)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ ...tinyCaps, color: 'var(--cth-ink-900)' }}>{t('superagent.threads.title')}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginLeft: 'auto' }}>
+              {SA_CHANNELS.map((ch) => {
+                const active = channelFilter === ch;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setChannelFilter(ch)}
+                    style={{
+                      border: 'none',
+                      cursor: 'pointer',
+                      padding: '2px 6px',
+                      fontFamily: 'var(--cth-font-display)',
+                      fontSize: 8,
+                      background: active ? 'var(--cth-ink-900)' : 'var(--cth-cream-200)',
+                      color: active ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
+                      boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                    }}
+                  >
+                    {ch === 'all' ? t('superagent.threads.allChannels') : t(`superagent.channels.${ch}`, ch.toUpperCase())}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Local CLI quick-send composer */}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="text"
+              value={cliThreadRef}
+              onChange={(e) => setCliThreadRef(e.target.value)}
+              placeholder="cli-default"
+              style={{
+                width: 110, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-mono)',
+                fontSize: 11, color: 'var(--cth-ink-900)'
+              }}
+            />
+            <input
+              type="text"
+              dir={rtl ? 'auto' : undefined}
+              value={cliText}
+              onChange={(e) => setCliText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendCliMessage(); } }}
+              placeholder={t('superagent.threads.cliPlaceholder')}
+              style={{
+                flex: 1, minWidth: 160, padding: '4px 6px', background: 'var(--cth-paper-100)', border: 'none',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontFamily: 'var(--cth-font-ui)',
+                fontSize: 12, color: 'var(--cth-ink-900)'
+              }}
+            />
+            <PixelButton size="sm" variant="primary" disabled={cliSending || !cliText.trim()} onClick={() => void sendCliMessage()}>
+              {t('superagent.threads.cliSend')}
+            </PixelButton>
+          </div>
+        </div>
+
+        {threads.length === 0 ? (
+          <EmptyState
+            title={t('superagent.threads.title')}
+            body={t('superagent.threads.empty')}
+          />
+        ) : (
+          threads.map((item) => (
+            <div key={item.thread.threadId} style={cardStyle}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Badge fill="var(--cth-sky-light)" line="var(--cth-sky)">
+                  {t(`superagent.channels.${item.thread.channel}`, item.thread.channel.toUpperCase())}
+                </Badge>
+                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', ...ellipsis }}>
+                  {item.thread.externalRef}
+                </span>
+                {item.pendingCount > 0 && (
+                  <Badge fill="var(--cth-lemon-light)" line="var(--cth-lemon)">
+                    {t('superagent.threads.batching', { count: item.pendingCount })}
+                  </Badge>
+                )}
+                {item.thread.subscribedWorkerId && (
+                  <Badge fill="var(--cth-mint-light)" line="var(--cth-mint)">
+                    {t('superagent.threads.subscribedTo', { worker: item.thread.subscribedWorkerId })}
+                  </Badge>
+                )}
+                <span style={{ ...tinyCaps, marginLeft: 'auto' }}>
+                  {relTime(Date.now() - item.thread.lastEventAt, t)}
+                </span>
+              </div>
+
+              {item.recentEvents.slice(-3).map((ev) => (
+                <div key={ev.id} style={bodyBox} dir={rtl ? 'auto' : undefined}>
+                  <span style={{ ...tinyCaps, marginRight: 6 }}>{ev.sender || ev.kind}:</span>
+                  {ev.text}
+                </div>
+              ))}
+
+              {item.tickets.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {item.tickets.slice(0, 3).map((tk) => (
+                    <button
+                      key={tk.id}
+                      type="button"
+                      onClick={() => openTaskDetail(tk.hiveTaskId || tk.id)}
+                      style={{
+                        border: 'none', cursor: 'pointer', padding: '2px 6px',
+                        fontFamily: 'var(--cth-font-mono)', fontSize: 10,
+                        background: tk.status === 'failed' ? 'var(--cth-coral-light)' : 'var(--cth-cream-200)',
+                        color: 'var(--cth-ink-900)',
+                        boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                      }}
+                    >
+                      {tk.id} · {tk.status}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {item.outbox.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {item.outbox.slice(0, 3).map((ob) => (
+                    <div
+                      key={ob.id}
+                      style={{
+                        padding: '5px 7px',
+                        background: ob.status === 'dead_letter' ? 'var(--cth-coral-light)' : ob.status === 'awaiting_approval' ? 'var(--cth-lemon-light)' : 'var(--cth-cream-100)',
+                        boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+                        display: 'flex', flexDirection: 'column', gap: 4
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Badge
+                          fill={ob.status === 'sent' ? 'var(--cth-mint-light)' : ob.status === 'dead_letter' ? 'var(--cth-coral-light)' : 'var(--cth-lemon-light)'}
+                          line={ob.status === 'sent' ? 'var(--cth-mint)' : ob.status === 'dead_letter' ? 'var(--cth-coral)' : 'var(--cth-lemon)'}
+                        >
+                          {t(`superagent.outbox.${ob.status}`, ob.status)}
+                        </Badge>
+                        {ob.lastError && (
+                          <span style={{ fontSize: 11, color: 'var(--cth-coral)', ...ellipsis }}>{ob.lastError}</span>
+                        )}
+                      </div>
+                      <div style={{ ...uiText, fontSize: 11 }} dir={rtl ? 'auto' : undefined}>{ob.body}</div>
+                      {ob.status === 'awaiting_approval' && (
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <PixelButton size="sm" variant="primary" disabled={!!saBusy[ob.id]} onClick={() => void handleOutboxAction(ob.id, 'approve')}>
+                            {t('superagent.outbox.approveSend')}
+                          </PixelButton>
+                          <PixelButton size="sm" variant="secondary" disabled={!!saBusy[ob.id]} onClick={() => void handleOutboxAction(ob.id, 'reject')}>
+                            {t('superagent.outbox.rejectSend')}
+                          </PixelButton>
+                        </div>
+                      )}
+                      {ob.status === 'dead_letter' && (
+                        <div>
+                          <PixelButton size="sm" variant="secondary" disabled={!!saBusy[ob.id]} onClick={() => void handleOutboxAction(ob.id, 'retry')}>
+                            {t('superagent.outbox.retrySend')}
+                          </PixelButton>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+
+        <div style={{ ...muted, fontSize: 11, lineHeight: '16px', marginTop: 4 }}>{t(section.blurbKey, { godName })}</div>
 
         {pendingCount > 0 && (
           <div style={{

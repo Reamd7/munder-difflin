@@ -15,6 +15,7 @@ import type {
   WebhookTrigger
 } from '@shared/triggers';
 import type { TaskHygieneConfig } from '@shared/taskHygiene';
+import type { SuperAgentConfig } from '@shared/superagent';
 import type { SlackMode, SlackTriage } from '@shared/slackMode';
 import { modelLabel } from '@shared/engine';
 import modelCatalog from '@shared/modelCatalog.json';
@@ -162,6 +163,10 @@ export interface HarnessConfig {
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
   knowledgeGraph?: KnowledgeGraphConfig;
+  /** Super-Agent control plane, channels & per-channel routing policies. */
+  superagent?: SuperAgentConfig;
+  /** Optional HTTP/HTTPS proxy URL for spawned CLIs (`agy`, `claude`, `codex`, etc.). */
+  httpProxy?: string;
   /** Custom avatars from the sprite editor (mirrors src/main/config.ts). */
   avatars?: CustomAvatar[];
   /** Per-CLI-provider local/self-hosted base URL (Ollama/LM Studio/vLLM, …) for the
@@ -289,24 +294,47 @@ export type { CatalogModel, ModelCatalog } from '@shared/modelCatalogPayload';
 const BAKED: ModelCatalog = modelCatalog;
 
 /** The catalog the pickers actually read. Starts as the baked copy and is
- *  replaced, per provider, when the remote copy arrives from main. `let`, not
- *  `const`, is the whole mechanism: everything below reads it through a
- *  function call, so a refresh reaches the next render with no plumbing. */
+ *  replaced, per provider, when the remote copy or local CLI probe (`agy models`)
+ *  arrives from main. `let`, not `const`, is the whole mechanism: everything
+ *  below reads it through a function call, so a refresh reaches the next render. */
+let REMOTE_CATALOG: ModelCatalog | null = null;
+let LOCAL_PROBED_MODELS: Record<string, CatalogModel[]> = {};
 let CATALOG: ModelCatalog = BAKED;
 
 export { mergeCatalogModels };
 
-export function applyRemoteModelCatalog(remote: ModelCatalog | null): boolean {
-  const providers: Record<string, CatalogModel[]> = { ...BAKED.providers };
-  if (remote) {
-    for (const [name, list] of Object.entries(remote.providers)) {
-      providers[name] = mergeCatalogModels(BAKED.providers[name] ?? [], list);
+function rebuildCatalog(): boolean {
+  const hasRemote = REMOTE_CATALOG !== null;
+  const hasLocal = Object.keys(LOCAL_PROBED_MODELS).length > 0;
+  let next: ModelCatalog = BAKED;
+  if (hasRemote || hasLocal) {
+    const providers: Record<string, CatalogModel[]> = { ...BAKED.providers };
+    if (REMOTE_CATALOG) {
+      for (const [name, list] of Object.entries(REMOTE_CATALOG.providers)) {
+        providers[name] = mergeCatalogModels(BAKED.providers[name] ?? [], list);
+      }
     }
+    for (const [name, list] of Object.entries(LOCAL_PROBED_MODELS)) {
+      if (Array.isArray(list) && list.length > 0) {
+        providers[name] = list;
+      }
+    }
+    next = { version: BAKED.version, providers };
   }
-  const next: ModelCatalog = remote ? { version: BAKED.version, providers } : BAKED;
   if (JSON.stringify(next) === JSON.stringify(CATALOG)) return false;
   CATALOG = next;
   return true;
+}
+
+export function applyRemoteModelCatalog(remote: ModelCatalog | null): boolean {
+  REMOTE_CATALOG = remote;
+  return rebuildCatalog();
+}
+
+/** Apply live locally-probed CLI models (e.g. from `agy models` on this machine). */
+export function applyLocalProbedModels(local: Record<string, CatalogModel[]> | null | undefined): boolean {
+  LOCAL_PROBED_MODELS = local && typeof local === 'object' ? { ...local } : {};
+  return rebuildCatalog();
 }
 
 /** Fired on `window` after the catalog changes, so a surface holding a rendered
@@ -314,33 +342,46 @@ export function applyRemoteModelCatalog(remote: ModelCatalog | null): boolean {
  *  pick the change up on their next render either way. */
 export const MODEL_CATALOG_EVENT = 'cth:model-catalog';
 
-/** Ask main for the remote catalog and apply it. Safe to call repeatedly; the
- *  network hop is main's problem and it is cached there behind a TTL.
- *
- *  Called once when this module loads inside the app (below). Kept exported so a
- *  Settings action can force a refresh, and so the tests can drive it. */
+/** Ask main for the remote catalog + local CLI probed models and apply them. */
 export async function refreshModelCatalog(force = false): Promise<boolean> {
   try {
-    const bridge = (globalThis as { cth?: { modelCatalog?: (force?: boolean) => Promise<{ catalog: ModelCatalog | null }> } }).cth;
+    const bridge = (globalThis as {
+      cth?: {
+        modelCatalog?: (force?: boolean) => Promise<{
+          catalog: ModelCatalog | null;
+          localModels?: Record<string, CatalogModel[]>;
+        }>;
+      };
+    }).cth;
     if (!bridge?.modelCatalog) return false;
-    const { catalog } = await bridge.modelCatalog(force);
-    const changed = applyRemoteModelCatalog(catalog);
+    const { catalog, localModels } = await bridge.modelCatalog(force);
+    const localChanged = localModels ? applyLocalProbedModels(localModels) : false;
+    const remoteChanged = applyRemoteModelCatalog(catalog);
+    const changed = localChanged || remoteChanged;
     if (changed && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(MODEL_CATALOG_EVENT));
     }
     return changed;
   } catch {
-    // The baked catalog is already rendering. A failed refresh is not an error
-    // the user has any action for, so it is not one they get told about.
     return false;
   }
 }
 
-// Fire once on load. The pickers all call modelsForProvider() during render, so
-// the usual case — main pre-warmed the cache at startup, this resolves in a few
-// ms, no modal is open yet — needs no subscription at all. A catalog that lands
-// while a picker is already open reaches it on that picker's next render.
-if (typeof window !== 'undefined') void refreshModelCatalog();
+// Fire once on load, and subscribe to live push notifications when `agy models` lands.
+if (typeof window !== 'undefined') {
+  void refreshModelCatalog();
+  const bridge = (globalThis as { cth?: { onModelCatalogUpdated?: (cb: () => void) => () => void } }).cth;
+  bridge?.onModelCatalogUpdated?.(() => { void refreshModelCatalog(false); });
+}
+
+/** Pick the best recommended orchestrator model against the LIVE catalog (so `agy`
+ *  defaults to a real account model like `gemini-4-neon-high` instead of a retired static label). */
+export function recommendedModelForProvider(provider: AgentProvider): string | undefined {
+  const presetRec = providerPreset(provider).recommendedOrchestratorModel;
+  const list = modelsForProvider(provider);
+  if (presetRec && list.some((m) => m.id === presetRec)) return presetRec;
+  return list.find((m) => Boolean(m.id))?.id;
+}
 
 declare const __APP_VERSION__: string | undefined;
 

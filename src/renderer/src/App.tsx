@@ -11,6 +11,7 @@ import { useDirectionSync } from '@/i18n/useDirection';
 import { useArabicTerminalSync } from '@/terminal/useArabicTerminalSync';
 import { MemoryPanel } from '@/components/MemoryPanel';
 import { AgentDetailPanel } from '@/components/AgentDetailPanel';
+import type { SuperAgentStatusSnapshot } from '@shared/superagent';
 import { CommandCenterPanel } from '@/components/CommandCenterPanel';
 import { AgentStrip } from '@/components/AgentStrip';
 import { AddAgentModal } from '@/components/AddAgentModal';
@@ -144,8 +145,27 @@ export function App() {
   useDirectionSync();
   // Let terminals that are ALREADY open follow a language switch too.
   useArabicTerminalSync();
+  const { t } = useTranslation();
   const agent = useStore(selectedAgent);
   const agents = useStore(s => s.agents);
+  const godAgent = agents.find((a) => a.isGod) ?? null;
+  const rightDockMode = useStore(s => s.rightDockMode);
+  const setRightDockMode = useStore(s => s.setRightDockMode);
+  const [saStatus, setSaStatus] = useState<SuperAgentStatusSnapshot | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      window.cth.superagentStatus().then((st) => { if (alive) setSaStatus(st); }).catch(() => { /* best-effort */ });
+    };
+    load();
+    const off = window.cth.onSuperagentUpdated?.(load);
+    const iv = setInterval(load, 5000);
+    return () => { alive = false; if (typeof off === 'function') off(); clearInterval(iv); };
+  }, []);
+  const toggleSaPause = () => {
+    if (!saStatus) return;
+    void window.cth.superagentSetPaused(!saStatus.paused).then(() => window.cth.superagentStatus().then(setSaStatus));
+  };
   const agentCount = agents.length;
   const bootingGodName = useResolvedGodName();
   const addAgentOpen = useStore(s => s.addAgentOpen);
@@ -457,6 +477,40 @@ export function App() {
         }}>
           {config.autoMode ? 'auto mode on' : 'auto mode off'}
         </span>
+        {saStatus && (
+          <div className="cth-titlebar-nodrag" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => setRightDockMode('control')}
+              style={{
+                border: 'none', cursor: 'pointer', padding: '3px 7px',
+                background: saStatus.paused ? 'var(--cth-lemon-light)' : 'var(--cth-mint-light)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                color: 'var(--cth-ink-900)', display: 'inline-flex', alignItems: 'center', gap: 6
+              }}
+            >
+              <span>{saStatus.paused ? t('superagent.dock.routerPaused') : t('superagent.dock.routerRunning')}</span>
+              <span>· {t('superagent.dock.activeAssignments', { count: saStatus.activeAssignments })}</span>
+              {saStatus.attentionCount > 0 && (
+                <span style={{ color: 'var(--cth-coral)' }}>· {t('superagent.dock.attentionCount', { count: saStatus.attentionCount })}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleSaPause}
+              style={{
+                border: 'none', cursor: 'pointer', padding: '3px 6px',
+                background: 'var(--cth-cream-100)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                color: 'var(--cth-ink-900)'
+              }}
+            >
+              {saStatus.paused ? t('superagent.dock.resume') : t('superagent.dock.pause')}
+            </button>
+          </div>
+        )}
         {/* Usage limits: 28 px to match the buttons beside it. It takes the
             right hand push. */}
         <LimitsChip />
@@ -547,10 +601,48 @@ export function App() {
 
         <div style={{
           width: sidebarWidth, flexShrink: 0,
-          minHeight: 0, display: 'flex', flexDirection: 'column'
+          minHeight: 0, display: 'flex', flexDirection: 'column', gap: 4
         }}>
-          {agent ? (
-            // Michael gets the full Command Center instead of the plain panel.
+          {/* ADR-001: Permanent right-dock mode switcher decouples Router Console from selecting Michael. */}
+          {godAgent && agent && !agent.isGod && (
+            <div style={{
+              display: 'flex', gap: 4, flexShrink: 0,
+              padding: '4px 6px', background: 'var(--cth-cream-200)',
+              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+            }}>
+              <button
+                type="button"
+                onClick={() => setRightDockMode('control')}
+                style={{
+                  flex: 1, border: 'none', cursor: 'pointer', padding: '4px 6px',
+                  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                  background: rightDockMode === 'control' ? 'var(--cth-ink-900)' : 'var(--cth-cream-50)',
+                  color: rightDockMode === 'control' ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
+                  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+                }}
+              >
+                ★ {t('superagent.dock.control')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightDockMode('agent')}
+                style={{
+                  flex: 1, border: 'none', cursor: 'pointer', padding: '4px 6px',
+                  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                  background: rightDockMode === 'agent' ? 'var(--cth-ink-900)' : 'var(--cth-cream-50)',
+                  color: rightDockMode === 'agent' ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
+                  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+                }}
+              >
+                {t('superagent.dock.worker', { name: agent.name })}
+              </button>
+            </div>
+          )}
+          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {godAgent && (rightDockMode === 'control' || !agent || agent.isGod) ? (
+            <CommandCenterPanel agent={godAgent} />
+          ) : agent ? (
             agent.isGod ? <CommandCenterPanel agent={agent} /> : <AgentDetailPanel agent={agent} />
           ) : godStatus === 'booting' ? (
             <PixelPanel variant="default" noPadding style={{
@@ -588,6 +680,7 @@ export function App() {
               </PixelButton>
             </PixelPanel>
           )}
+          </div>
         </div>
       </div>
 

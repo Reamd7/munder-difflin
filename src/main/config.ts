@@ -34,6 +34,7 @@ import {
   type WebhookTrigger
 } from '../shared/triggers';
 import { sanitizeSwitchClear } from '../shared/switchClear';
+import type { SuperAgentConfig } from '../shared/superagent';
 
 /** A recurring auto-dispatched mission fired on an interval by the scheduler. */
 export interface ScheduledMission {
@@ -325,6 +326,11 @@ export interface HarnessConfig {
   circuitBreaker?: CircuitBreakerConfig;
   /** Enterprise Knowledge Graph (multimodal context for agents). Default OFF. */
   knowledgeGraph?: KnowledgeGraphConfig;
+  /** Super-Agent control plane, channels (Feishu/A2A/CLI) & per-channel routing policies. */
+  superagent?: SuperAgentConfig;
+  /** Optional HTTP/HTTPS proxy URL for all spawned CLIs (`agy`, `claude`, `codex`, etc.).
+   *  Unset/empty = inherit process env or auto-detect Windows system proxy; `'direct'` disables proxy. */
+  httpProxy?: string;
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
   notifications?: boolean;
   /** Opt-in "strong keep-alive": while ≥1 agent PTY is live, escalate the power

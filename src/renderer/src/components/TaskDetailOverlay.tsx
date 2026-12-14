@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '@/store/store';
+import type { TicketDetailView } from '@shared/superagent';
 import { TaskDetail, parseTasks, type HiveTask } from './TasksKanban';
 
 /**
@@ -17,6 +18,7 @@ export function TaskDetailOverlay() {
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
+  const [saDetail, setSaDetail] = useState<TicketDetailView | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -24,7 +26,10 @@ export function TaskDetailOverlay() {
     // dependsOn/priority/etc.) — a raw card without dependsOn crashed the
     // detail once. Never feed TaskDetail unparsed ledger entries.
     try { setTasks(parseTasks(await window.cth.hiveTasks())); } catch { /* keep last good */ }
-  }, []);
+    if (taskDetailId) {
+      try { setSaDetail(await window.cth.superagentTicketDetail(taskDetailId)); } catch { setSaDetail(null); }
+    }
+  }, [taskDetailId]);
 
   useEffect(() => {
     if (!taskDetailId) return;
@@ -34,7 +39,20 @@ export function TaskDetailOverlay() {
   }, [taskDetailId, refresh]);
 
   if (!taskDetailId) return null;
-  const task = tasks.find((t) => t.id === taskDetailId);
+  const hiveTask = tasks.find((t) => t.id === taskDetailId);
+  const task: HiveTask | undefined = hiveTask ?? (saDetail ? {
+    id: saDetail.ticket.id,
+    title: saDetail.ticket.title,
+    description: saDetail.ticket.body,
+    status: saDetail.ticket.status === 'assigned' ? 'doing'
+      : saDetail.ticket.status === 'done' || saDetail.ticket.status === 'cancelled' ? 'done'
+      : saDetail.ticket.status === 'blocked' || saDetail.ticket.status === 'failed' ? 'blocked'
+      : 'todo',
+    dependsOn: [],
+    priority: saDetail.ticket.priority,
+    createdAt: new Date(saDetail.ticket.createdAt).toISOString(),
+    result: saDetail.ticket.resultSummary ?? undefined
+  } : undefined);
   if (!task) return null;
 
   const nameFor = (id?: string): string | undefined =>
@@ -67,11 +85,20 @@ export function TaskDetailOverlay() {
     closeTaskDetail();
   };
 
+  const redispatch = async () => {
+    if (!saDetail) return;
+    await window.cth.superagentRedispatchTicket(saDetail.ticket.id, { reason: 'Manual retry from Ticket detail' });
+    void refresh();
+  };
+
   return (
     <TaskDetail
       task={task}
       all={tasks}
       assigneeName={nameFor(task.assignee)}
+      superagentDetail={saDetail}
+      onRedispatch={saDetail ? () => void redispatch() : undefined}
+      onRefreshSuperagent={saDetail ? () => void refresh() : undefined}
       onMove={(s) => void move(s)}
       onAssign={assign}
       onClose={closeTaskDetail}
