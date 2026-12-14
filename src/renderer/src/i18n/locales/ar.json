@@ -2538,7 +2538,10 @@
       "reject": "رفض",
       "retrySend": "إعادة الإرسال",
       "retryTicket": "إعادة محاولة التذكرة",
-      "verify_failed": "فشل التحقق عند الإيقاف"
+      "verify_failed": "فشل التحقق عند الإيقاف",
+      "skill_proposal": "اقتراح مهارة مُدارة",
+      "approveSkill": "موافقة وحفظ المهارة",
+      "rejectSkill": "رفض الاقتراح"
     },
     "delivery": {
       "title": "التسليم والاعتماد",

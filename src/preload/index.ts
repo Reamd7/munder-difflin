@@ -3,6 +3,10 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import type {
   AssignmentRow,
   AttentionItem,
+  ManagedSkillEntry,
+  ManagedSkillProposalRow,
+  ManagedSkillProposalStatus,
+  MemoryConsolidationResult,
   MemoryEntryRow,
   MemoryScope,
   MemoryStats,
@@ -2017,6 +2021,12 @@ const api = {
     ipcRenderer.invoke('superagent:handback', input),
   superagentAttention: (): Promise<AttentionItem[]> =>
     ipcRenderer.invoke('superagent:attention'),
+  superagentSkillProposals: (status?: ManagedSkillProposalStatus[]): Promise<ManagedSkillProposalRow[]> =>
+    ipcRenderer.invoke('superagent:skillProposals', status),
+  superagentSkillProposalDecide: (id: string, decision: 'approve' | 'reject', note?: string): Promise<{ ok: boolean; proposal?: ManagedSkillProposalRow; writtenPath?: string; error?: string }> =>
+    ipcRenderer.invoke('superagent:skillProposalDecide', id, decision, note),
+  superagentManagedSkills: (): Promise<ManagedSkillEntry[]> =>
+    ipcRenderer.invoke('superagent:managedSkills'),
   superagentWatchdogSnapshot: (): Promise<WatchdogAssignmentView[]> =>
     ipcRenderer.invoke('superagent:watchdogSnapshot'),
   superagentWatchdogTick: (): Promise<{ ok: boolean; checked?: number; reminded?: number; retried?: number; failed?: number; error?: string }> =>

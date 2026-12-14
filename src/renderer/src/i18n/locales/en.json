@@ -2538,7 +2538,10 @@
       "reject": "Reject",
       "retrySend": "Retry send",
       "retryTicket": "Retry ticket",
-      "verify_failed": "Verify-on-Stop failed"
+      "verify_failed": "Verify-on-Stop failed",
+      "skill_proposal": "Managed skill proposal",
+      "approveSkill": "Approve & save skill",
+      "rejectSkill": "Reject proposal"
     },
     "delivery": {
       "title": "DELIVERY & ACCEPTANCE",

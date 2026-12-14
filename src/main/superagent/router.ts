@@ -1099,6 +1099,42 @@ export class ThreadBatchRouter {
       });
     }
 
+    // 5) Pending managed skill proposals awaiting HITL/god approval
+    try {
+      const proposals = db.prepare(`
+        SELECT id, name, description, body, proposer_id, ticket_id, thread_id, created_at
+        FROM managed_skill_proposals
+        WHERE status = 'pending'
+        ORDER BY created_at DESC
+        LIMIT 50
+      `).all() as Array<{
+        id: string;
+        name: string;
+        description: string;
+        body: string;
+        proposer_id: string;
+        ticket_id: string | null;
+        thread_id: string | null;
+        created_at: number;
+      }>;
+      for (const p of proposals) {
+        const preview = p.body.length > 360 ? `${p.body.slice(0, 360)}…` : p.body;
+        items.push({
+          id: `att-skill-prop-${p.id}`,
+          kind: 'skill_proposal',
+          title: `Skill proposal: ${p.name}`,
+          body: `${p.description}\n\nProposed by: ${p.proposer_id}\n\n${preview}`,
+          channel: null,
+          threadId: p.thread_id ?? null,
+          ticketId: p.ticket_id ?? null,
+          assignmentId: null,
+          outboxId: null,
+          createdAt: Number(p.created_at),
+          meta: { proposalId: p.id, skillName: p.name, proposerId: p.proposer_id }
+        });
+      }
+    } catch { /* pre-v5 test DB fallback */ }
+
     items.sort((a, b) => b.createdAt - a.createdAt);
     return items;
   }

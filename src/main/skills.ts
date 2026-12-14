@@ -25,6 +25,7 @@ import { randomBytes } from 'node:crypto';
 import { join, basename, dirname, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { getBytes, getText } from './fetchText';
+import { listManagedSkillsFromDir } from './superagent/managedSkills';
 
 export interface LocalSkill {
   id: string;
@@ -32,8 +33,8 @@ export interface LocalSkill {
   description: string;
   /** Which CLI reads this directory. */
   provider: 'claude' | 'opencode' | 'codex';
-  /** 'user' = global for the whole machine, 'project' = one repo, 'bundled' = ships with the app. */
-  scope: 'user' | 'project' | 'bundled';
+  /** 'user' = global for the whole machine, 'project' = one repo, 'bundled' = ships with the app, 'managed' = approved hive managed skill. */
+  scope: 'user' | 'project' | 'bundled' | 'managed';
   path: string;
 }
 
@@ -129,10 +130,23 @@ function scanPluginDir(dir: string, provider: LocalSkill['provider'], scope: Loc
  * winning — a project skill shadows the user's, which shadows the bundled copy,
  * which is the same precedence the CLIs themselves apply.
  */
-export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | null }): LocalSkill[] {
+export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | null; managedDir?: string | null }): LocalSkill[] {
   // The home the ENGINES run with: this process's own.
   const home = homedir();
+  const managedEntries: LocalSkill[] = opts.managedDir
+    ? listManagedSkillsFromDir(opts.managedDir, { cwds: opts.cwds, bundledDir: opts.bundledDir })
+      .filter((m) => !m.shadowedByAuthored)
+      .map((m) => ({
+        id: `managed:${m.name}`,
+        name: m.name,
+        description: m.description,
+        provider: 'claude' as const,
+        scope: 'managed' as const,
+        path: m.path
+      }))
+    : [];
   const found: LocalSkill[] = [
+    ...managedEntries,
     ...(opts.bundledDir ? scanSkillDir(opts.bundledDir, 'claude', 'bundled') : []),
     ...scanSkillDir(join(home, '.claude', 'skills'), 'claude', 'user'),
     ...scanPluginDir(join(home, '.config', 'opencode', 'plugin'), 'opencode', 'user'),
@@ -143,7 +157,8 @@ export function listLocalSkills(opts: { cwds: string[]; bundledDir: string | nul
     found.push(...scanSkillDir(join(cwd, '.claude', 'skills'), 'claude', 'project'));
     found.push(...scanPluginDir(join(cwd, '.opencode', 'plugin'), 'opencode', 'project'));
   }
-  const rank = { project: 3, user: 2, bundled: 1 } as const;
+  // Authored (project/user) and bundled skills ALWAYS outrank managed skills.
+  const rank = { project: 3, user: 2, bundled: 1, managed: 0 } as const;
   const best = new Map<string, LocalSkill>();
   for (const s of found) {
     const key = `${s.provider}:${s.name.toLowerCase()}`;
@@ -612,7 +627,7 @@ export async function installSkill(
  */
 export function uninstallSkill(
   skillPath: string,
-  opts: { cwds: string[]; home?: string }
+  opts: { cwds: string[]; home?: string; managedDir?: string | null }
 ): { ok: true } | { ok: false; error: string } {
   const home = opts.home ?? homedir();
   if (typeof skillPath !== 'string' || !skillPath.trim()) return { ok: false, error: 'no path given' };
@@ -623,6 +638,7 @@ export function uninstallSkill(
     join(home, '.claude', 'skills'),
     join(home, '.config', 'opencode', 'plugin'),
     join(home, '.codex', 'plugins'),
+    ...(opts.managedDir ? [opts.managedDir] : []),
     ...opts.cwds.filter(Boolean).flatMap((c) => [
       join(c, '.claude', 'skills'),
       join(c, '.opencode', 'plugin')

@@ -95,6 +95,11 @@ export function AskMeTab() {
         await window.cth.superagentVerifyTicket(item.ticketId);
       } else if (item.kind === 'outbox_dead_letter' && item.outboxId) {
         await window.cth.superagentOutboxRetry(item.outboxId);
+      } else if (item.kind === 'skill_proposal') {
+        const proposalId = typeof item.meta?.proposalId === 'string' ? item.meta.proposalId : '';
+        if (proposalId) {
+          await window.cth.superagentSkillProposalDecide(proposalId, action === 'reject' ? 'reject' : 'approve');
+        }
       }
       await refresh();
     } finally {
@@ -276,6 +281,16 @@ export function AskMeTab() {
                   <PixelButton size="sm" variant="primary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'retry')}>
                     {translate('superagent.outbox.retrySend')}
                   </PixelButton>
+                )}
+                {item.kind === 'skill_proposal' && (
+                  <>
+                    <PixelButton size="sm" variant="primary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'approve')}>
+                      {translate('superagent.attention.approveSkill')}
+                    </PixelButton>
+                    <PixelButton size="sm" variant="secondary" disabled={!!attBusy[item.id]} onClick={() => void actOnAttention(item, 'reject')}>
+                      {translate('superagent.attention.rejectSkill')}
+                    </PixelButton>
+                  </>
                 )}
                 {item.ticketId && (
                   <PixelButton size="sm" variant="ghost" onClick={() => openTaskDetail(item.ticketId!)}>

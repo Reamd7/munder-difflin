@@ -1295,6 +1295,10 @@ function mirrorSuperagentTicketToHive(ticket: TicketRow, opts?: { question?: str
 const superagent = new SuperAgentRuntime({
   getDb: () => persist.driver,
   getHiveRoot: () => hive.root(),
+  getAuthoredSkillLookup: () => ({
+    cwds: readConfig().registeredRepos ?? [],
+    bundledDir: skillsResourceDir()
+  }),
   getKv: <T = unknown>(key: string) => persist.getKv<T>(key),
   setKv: (key: string, value: unknown) => persist.setKv(key, value),
   getRoutingPolicy: (channel) => {
@@ -6137,7 +6141,8 @@ ipcMain.handle('tools:status', () => readToolsStatus(memory));
 ipcMain.handle('skills:local', (_evt, cwd: unknown): LocalSkill[] => {
   const cfg = readConfig();
   const cwds = [...(typeof cwd === 'string' && cwd ? [cwd] : []), ...(cfg.registeredRepos ?? [])];
-  try { return listLocalSkills({ cwds, bundledDir: skillsResourceDir() }); } catch (e) { console.error('[skills] local scan failed:', e); return []; }
+  const managedDir = hive.enabled() && hive.root() ? join(hive.root()!, 'managed-skills') : null;
+  try { return listLocalSkills({ cwds, bundledDir: skillsResourceDir(), managedDir }); } catch (e) { console.error('[skills] local scan failed:', e); return []; }
 });
 ipcMain.handle('skills:catalog', (_evt, force: unknown) =>
   loadCatalog(join(app.getPath('userData'), 'skill-catalog.json'), { force: force === true }));
@@ -6147,7 +6152,8 @@ ipcMain.handle('skills:install', (_evt, url: unknown, name: unknown) => {
 });
 ipcMain.handle('skills:uninstall', (_evt, path: unknown) => {
   if (typeof path !== 'string') return { ok: false as const, error: 'bad request' };
-  return uninstallSkill(path, { cwds: readConfig().registeredRepos ?? [] });
+  const managedDir = hive.enabled() && hive.root() ? join(hive.root()!, 'managed-skills') : null;
+  return uninstallSkill(path, { cwds: readConfig().registeredRepos ?? [], managedDir });
 });
 
 ipcMain.handle('hive:memoryStatus', () => memory.refresh());
@@ -6396,6 +6402,27 @@ ipcMain.handle('superagent:handback', async (_evt, input: unknown) => {
 });
 ipcMain.handle('superagent:attention', () => {
   try { return superagent.router.listAttention(); } catch { return []; }
+});
+ipcMain.handle('superagent:skillProposals', (_evt, status?: unknown) => {
+  try {
+    const filter = Array.isArray(status) ? (status as ('pending' | 'approved' | 'rejected')[]) : undefined;
+    return superagent.managedSkills.listProposals({ status: filter, limit: 100 });
+  } catch { return []; }
+});
+ipcMain.handle('superagent:skillProposalDecide', (_evt, id: unknown, decision: unknown, note?: unknown) => {
+  if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid proposal id' };
+  const dec = decision === 'reject' ? 'reject' : 'approve';
+  try {
+    return superagent.managedSkills.decideProposal(id, dec, {
+      reviewedBy: 'human',
+      note: typeof note === 'string' ? note : undefined
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:managedSkills', () => {
+  try { return superagent.managedSkills.listManagedSkills(); } catch { return []; }
 });
 ipcMain.handle('superagent:watchdogSnapshot', () => {
   try { return superagent.watchdog.snapshot(); } catch { return []; }

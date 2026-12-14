@@ -41,6 +41,10 @@ import {
   type RemoteVerifyProvider,
   type VerifyDeliveryDeps
 } from './verifyDelivery';
+import {
+  ManagedSkillsService,
+  type AuthoredSkillLookupOptions
+} from './managedSkills';
 import type { PermanentHireRequest, PermanentHireResult } from './permanentHire';
 import type { SqliteDatabase } from './sqliteAdapter';
 
@@ -95,6 +99,10 @@ export interface SuperAgentRuntimeOptions {
   getRemoteProvider?: () => RemoteVerifyProvider | null;
   onBounceToWorker?: VerifyDeliveryDeps['onBounceToWorker'];
   onRejectReworkToWorker?: VerifyDeliveryDeps['onRejectReworkToWorker'];
+  /** Authored/bundled skill roots for managed-skills precedence checks. */
+  getAuthoredSkillLookup?: () => AuthoredSkillLookupOptions;
+  /** Minimum interval between idle sleep memory consolidation passes (ms, default 30m). */
+  consolidationIntervalMs?: number;
 }
 
 const PAUSED_KV_KEY = 'superagent.paused';
@@ -143,6 +151,7 @@ export class SuperAgentRuntime {
   readonly ingress: SuperAgentIngress;
   readonly watchdog: AssignmentWatchdog;
   readonly verifyDelivery: VerifyDeliveryService;
+  readonly managedSkills: ManagedSkillsService;
   readonly token: string;
 
   private remoteProvider: RemoteVerifyProvider | null = null;
@@ -272,6 +281,14 @@ export class SuperAgentRuntime {
       onChanged: () => this.opts.onUpdated?.(),
       now: opts.now
     });
+
+    this.managedSkills = new ManagedSkillsService(
+      opts.getDb,
+      opts.getHiveRoot,
+      opts.getAuthoredSkillLookup,
+      opts.now,
+      () => this.opts.onUpdated?.()
+    );
   }
 
   setRemoteProvider(provider: RemoteVerifyProvider | null): void {
@@ -601,6 +618,49 @@ export class SuperAgentRuntime {
         capabilities: Array.isArray(payload.capabilities) ? payload.capabilities.filter((c): c is string => typeof c === 'string') : undefined,
         standingGoal: typeof payload.standingGoal === 'string' ? payload.standingGoal : undefined,
         initialTask: typeof payload.initialTask === 'string' ? payload.initialTask : undefined
+      });
+      return { status: out.ok ? 200 : 400, body: out };
+    }
+    if (m === 'POST' && pathname === '/work/skill/propose') {
+      const proposerId = typeof payload.workerId === 'string' && payload.workerId.trim()
+        ? payload.workerId.trim()
+        : (typeof payload.proposerId === 'string' && payload.proposerId.trim() ? payload.proposerId.trim() : 'worker');
+      const out = this.managedSkills.propose({
+        name: typeof payload.name === 'string' ? payload.name : '',
+        description: typeof payload.description === 'string' ? payload.description : '',
+        body: typeof payload.body === 'string' ? payload.body : '',
+        proposerId,
+        ticketId: typeof payload.ticketId === 'string' ? payload.ticketId : null,
+        threadId: typeof payload.threadId === 'string' ? payload.threadId : null
+      });
+      return { status: out.ok ? 200 : 400, body: out };
+    }
+    if ((m === 'GET' || m === 'POST') && pathname === '/work/skill/list') {
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          skills: this.managedSkills.listManagedSkills(),
+          proposals: this.managedSkills.listProposals({ limit: 50 })
+        }
+      };
+    }
+    if (m === 'POST' && pathname === '/work/skill/write') {
+      const caller = typeof payload.from === 'string' && payload.from.trim()
+        ? payload.from.trim().toLowerCase()
+        : (typeof payload.workerId === 'string' ? payload.workerId.trim().toLowerCase() : '');
+      if (caller !== 'god' && caller !== 'router' && caller !== 'operator') {
+        return {
+          status: 403,
+          body: { ok: false, error: `Only god/router may write managed skills directly (caller="${caller || 'unknown'}"); workers should use "md-work skill propose"` }
+        };
+      }
+      const out = this.managedSkills.writeDirect({
+        name: typeof payload.name === 'string' ? payload.name : '',
+        description: typeof payload.description === 'string' ? payload.description : '',
+        body: typeof payload.body === 'string' ? payload.body : '',
+        authorId: caller,
+        proposedBy: typeof payload.proposedBy === 'string' ? payload.proposedBy : caller
       });
       return { status: out.ok ? 200 : 400, body: out };
     }

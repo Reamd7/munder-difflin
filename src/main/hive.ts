@@ -73,6 +73,7 @@ import { codexAgentConfig } from '../shared/codexAgentConfig';
 import { codexNetworkToml, codexWritableRootsToml } from '../shared/codexRemote';
 import { codexWindowsSandboxToml } from '../shared/codexWindowsSandbox';
 import { resolveGodName } from '../shared/godIdentity';
+import { injectManagedSkillsFromDir } from './superagent/managedSkills';
 import {
   AGENT_IGNORE_LINES, HIVE_IGNORE_LINES, REPO_SIZE_WARN_BYTES, boundGcMemory, ignoreOversized,
   mergeIgnoreLines, packedBytes, setUntrackedCache, untrackIgnored, type GitRun, type RepoFs
@@ -1617,6 +1618,13 @@ export class HiveManager {
     // agent always rides with the shipped safe skill set. Tolerant: a missing or
     // partial source dir is a no-op (Kevin populates the resource dir in lp-manifest).
     if (opts.skillsDir) this.copyBundledSkills(opts.skillsDir, join(dir, '.claude', 'skills'));
+    // Managed skills live isolated under `<hiveRoot>/managed-skills/`; copy only
+    // non-shadowed entries on spawn, re-sanitizing descriptions on read and never
+    // overwriting bundled or authored skills.
+    injectManagedSkillsFromDir(join(root, 'managed-skills'), join(dir, '.claude', 'skills'), {
+      bundledDir: opts.skillsDir ?? null,
+      cwds: meta.cwd ? [meta.cwd] : []
+    });
 
     const memory = join(dir, 'memory.md');
     if (!existsSync(memory)) {

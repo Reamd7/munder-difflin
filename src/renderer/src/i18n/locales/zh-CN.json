@@ -2538,7 +2538,10 @@
       "reject": "拒绝",
       "retrySend": "重试发送",
       "retryTicket": "重派工单",
-      "verify_failed": "交付验收未通过"
+      "verify_failed": "交付验收未通过",
+      "skill_proposal": "托管技能提案",
+      "approveSkill": "批准并写入技能",
+      "rejectSkill": "拒绝提案"
     },
     "delivery": {
       "title": "交付验收与产物审查",

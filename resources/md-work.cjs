@@ -220,6 +220,45 @@ async function main() {
     return;
   }
 
+  if (cmd === 'skill') {
+    const sub = args[1];
+    const { flags } = parseFlags(args.slice(2));
+    if (sub === 'list') {
+      if (!endpoint || !token) throw new Error('MD_WORK_ENDPOINT is not configured');
+      const res = await postJson(endpoint, '/work/skill/list', token, {});
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    if (sub === 'propose' || sub === 'write') {
+      const name = flags.name || '';
+      const description = flags.description || flags.desc || '';
+      let body = flags.body || '';
+      if (!body && flags['body-file']) {
+        body = fs.readFileSync(flags['body-file'], 'utf8');
+      }
+      if (!name || !description || !body) {
+        console.error(`Usage: md-work skill ${sub} --name <slug> --description "..." (--body "..." | --body-file <path>)`);
+        process.exit(2);
+      }
+      if (!endpoint || !token) throw new Error('MD_WORK_ENDPOINT is not configured');
+      const caller = flags.from || flags.worker || process.env.MD_WORKER_ID || process.env.AGENT_ID || 'worker';
+      const route = sub === 'write' ? '/work/skill/write' : '/work/skill/propose';
+      const res = await postJson(endpoint, route, token, {
+        name,
+        description,
+        body,
+        from: caller,
+        workerId: caller,
+        ticketId: flags.ticket || process.env.MD_TICKET_ID || undefined,
+        threadId: flags.thread || process.env.MD_THREAD_ID || undefined
+      });
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    console.error('Usage: md-work skill propose|list|write ...');
+    process.exit(2);
+  }
+
   if (cmd === 'mail' && args[1] === 'send') {
     const { flags } = parseFlags(args.slice(2));
     const to = flags.to || 'god';
