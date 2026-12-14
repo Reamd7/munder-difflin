@@ -39,7 +39,7 @@ export const classicCodeBox: CSSProperties = {
 
 /** The Classic small caps: a heading or a field label. */
 export const classicLabel: CSSProperties = {
-  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
   color: 'var(--cth-ink-700)', textTransform: 'uppercase'
 };
 

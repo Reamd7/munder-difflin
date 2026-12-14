@@ -53,14 +53,19 @@
   --cth-space-7: 48px;
   --cth-space-8: 64px;
 
-  /* Type — v0.3.4: Press Start 2P stays as the BRAND face for small caps
-     labels; everything the user actually reads is Inter (UI) and JetBrains
-     Mono (code/terminal). Pixelify/VT323 were the main readability drag. */
-  /* Press Start 2P is latin-only by design. CJK and Arabic text in a display
-     slot falls through to a system face rather than to generic monospace. */
-  --cth-font-display: "Press Start 2P", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", monospace;
+  /* Type — v0.3.4 + typography unification:
+     Press Start 2P stays as the Latin-only brand/display face (enforced via
+     unicode-range in fonts.css). Inter sits right behind it so mixed Latin/CJK
+     labels never drop straight to mismatched generic monospace. Under CJK
+     locales (:lang(zh/ja/ko) below), --cth-font-label and --cth-font-display
+     remap to --cth-font-label-cjk so bilingual headings/chips share uniform
+     weight and x-height. */
+  --cth-font-display: "Press Start 2P", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", sans-serif;
+  --cth-font-label-cjk: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", sans-serif;
+  --cth-font-label: var(--cth-font-display);
+  --cth-font-brand: "Press Start 2P", "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", sans-serif;
   --cth-font-ui:      "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", sans-serif;
-  --cth-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, "PingFang SC", "Microsoft YaHei", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", monospace;
+  --cth-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, "Noto Sans Mono CJK SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Geeza Pro", "Noto Naskh Arabic", "Segoe UI Historic", monospace;
 
   /* FIGURES (v0.4.9 phase 7, founder 3 Sep 2026: "the terminal's font is used
      for the app's figures, so the sidebar and the terminal agree").
@@ -79,25 +84,40 @@
      together. A second literal list here would be a promise that drifts. */
   --cth-font-figures: var(--cth-font-mono);
 
-  /* Type scale — v0.3.4: one step tighter (Inter reads larger than Pixelify
-     at equal px, and the controls were oversized) */
-  --cth-text-display-lg: 16px;
-  --cth-text-display-md: 12px;
-  --cth-text-display-sm: 8px;
-  --cth-text-body-lg:    16px;
-  --cth-text-body-md:    14px;
-  --cth-text-body-sm:    13px;
-  --cth-text-mono-md:    14px;
-  --cth-text-mono-sm:    13px;
+  /* Converged semantic type scale — 6 integer steps, CJK floor >= 10px, no half-px */
+  --cth-text-xs:    10px;   /* badges, chips, section labels, counts, timestamps (global floor) */
+  --cth-text-sm:    11px;   /* secondary lines, meta, compact controls */
+  --cth-text-base:  12px;   /* default body, inputs, list items */
+  --cth-text-md:    13px;   /* card titles, emphasized prose, buttons */
+  --cth-text-lg:    15px;   /* panel/section titles */
+  --cth-text-title: 20px;   /* screen/modal titles */
 
-  /* Line heights — integer multiples */
-  --cth-lh-display-lg: 24px;
-  --cth-lh-display-md: 20px;
-  --cth-lh-display-sm: 12px;
-  --cth-lh-body-lg:    24px;
+  /* Corresponding integer line heights */
+  --cth-lh-xs:    14px;
+  --cth-lh-sm:    16px;
+  --cth-lh-base:  18px;
+  --cth-lh-md:    18px;
+  --cth-lh-lg:    22px;
+  --cth-lh-title: 26px;
+
+  /* Legacy aliases mapped onto the converged 6-step scale (CJK-safe floor >= 10px) */
+  --cth-text-display-lg: var(--cth-text-lg);
+  --cth-text-display-md: var(--cth-text-base);
+  --cth-text-display-sm: var(--cth-text-xs);
+  --cth-text-body-lg:    var(--cth-text-lg);
+  --cth-text-body-md:    var(--cth-text-md);
+  --cth-text-body-sm:    var(--cth-text-base);
+  --cth-text-mono-md:    var(--cth-text-md);
+  --cth-text-mono-sm:    var(--cth-text-base);
+
+  /* Legacy line heights — integer multiples */
+  --cth-lh-display-lg: 22px;
+  --cth-lh-display-md: 18px;
+  --cth-lh-display-sm: 14px;
+  --cth-lh-body-lg:    22px;
   --cth-lh-body-md:    20px;
   --cth-lh-body-sm:    18px;
-  --cth-lh-mono:       20px;
+  --cth-lh-mono:       18px;
 
   /* Hard drop shadow — no blur, softer than before */
   --cth-shadow-hard: 3px 3px 0 rgba(26, 19, 32, 0.14);
@@ -123,6 +143,17 @@
   --cth-panel-border-inset:    inset 0 0 0 1px var(--cth-ink-100);
   --cth-panel-border-terminal: inset 0 0 0 1px var(--cth-ink-300);
   --cth-panel-border-dialog:   inset 0 0 0 1px var(--cth-ink-500);
+}
+
+/* CJK locale typography harmonization:
+   In zh/ja/ko UI, map label/display slots to Inter + system CJK sans-serif so
+   Chinese/Latin mixed labels, chips and headings share uniform weight and size
+   instead of mixing 8-bit pixel English with vector CJK. */
+:root:lang(zh),
+:root:lang(ja),
+:root:lang(ko) {
+  --cth-font-label: var(--cth-font-label-cjk);
+  --cth-font-display: var(--cth-font-label-cjk);
 }
 
 /* ── Dark theme ──────────────────────────────────────────────────────────────

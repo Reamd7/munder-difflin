@@ -172,33 +172,33 @@ export function AgentCard({
           </div>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             {/* Line 1: name, BOSS, 1:1, the status chip. */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 16 }}>
               {onRename ? (
-                <AgentNameEditor name={name} onCommit={onRename} uppercase fontSize={8} editRequest={editRequest} pencil={false} />
+                <AgentNameEditor name={name} onCommit={onRename} uppercase fontSize="var(--cth-text-xs)" editRequest={editRequest} pencil={false} />
               ) : (
                 <span style={{
-                  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '13px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
                   color: 'var(--cth-ink-900)', flex: 1, minWidth: 0,
                   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                 }}>{name.toUpperCase()}</span>
               )}
               {isGod && (
                 <span data-boss style={{
-                  fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
                   background: `var(--cth-${accent})`, color: 'var(--cth-ink-900)',
-                  padding: '1px 4px 0', flexShrink: 0
+                  padding: '0 4px', flexShrink: 0
                 }}>ROUTER</span>
               )}
               {watchdogBadge && (
                 <span style={{
-                  fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
                   background: 'var(--cth-lemon)', color: 'var(--cth-ink-900)',
-                  padding: '1px 4px 0', flexShrink: 0
+                  padding: '0 4px', flexShrink: 0
                 }}>{watchdogBadge}</span>
               )}
               {onHold && (
                 <span data-hold title={t('agentRow.oneOnOne')} style={{
-                  fontSize: 9, lineHeight: '12px', padding: '0 3px', flexShrink: 0,
+                  fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 3px', flexShrink: 0,
                   background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', color: 'var(--cth-ink-500)'
                 }}>1:1</span>
               )}
@@ -208,15 +208,15 @@ export function AgentCard({
               {/* The chip at card scale: the orchestrator's row holds NAME, BOSS
                   and the chip in 176px, and the chip's default padding took
                   the name down to "MICHA…". Same chip, tighter box. */}
-              <PixelBadge status={typing ? 'typing' : status} style={{ flexShrink: 0, marginLeft: 'auto', padding: '1px 5px 0', gap: 4, fontSize: 10.5, lineHeight: '14px' }} />
+              <PixelBadge status={typing ? 'typing' : status} style={{ flexShrink: 0, marginLeft: 'auto', padding: '1px 5px 0', gap: 4, fontSize: 'var(--cth-text-sm)', lineHeight: '14px' }} />
             </div>
             {/* Line 2: engine tile, model, remote chip, context percent. */}
-            <div data-engine-line style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 14, fontSize: 10.5, color: 'var(--cth-ink-500)' }}>
+            <div data-engine-line style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, height: 15, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)' }}>
               <EngineMark provider={provider} size={13} title={`${engine} · ${word}`} />
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{word}</span>
               {remoteBadge && (
                 <span title={remoteBadge} style={{
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 8.5, lineHeight: '11px',
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
                   padding: '0 4px', flexShrink: 0, maxWidth: 78,
                   whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                   background: 'var(--cth-sky-light)', color: 'var(--cth-ink-900)',

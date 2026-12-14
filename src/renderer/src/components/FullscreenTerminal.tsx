@@ -741,7 +741,7 @@ export const SidebarRow = memo(function SidebarRow({
   const word = modelWord(agent.provider, agent.model) ?? t('fullscreenTerminal.cliDefault');
   const ticket = ticketOf(tasks, agent.id);
   const crashed = agent.exit?.verdict === 'crashed';
-  const metaSize = Math.max(9, scale.name - 3);
+  const metaSize = Math.max(10, scale.name - 3);
   // What the agent says it is doing, else its status word: a waiting agent
   // with nothing to say is waiting, not idle (Pam's review of #36).
   const liveText = agent.action ? actionWords(agent.action, t) : t(labelKeyByStatus[agent.status]);
@@ -840,26 +840,26 @@ export const SidebarRow = memo(function SidebarRow({
                   flex: 1, minWidth: 0, height: 20, padding: '1px 4px', boxSizing: 'border-box',
                   border: 'none', outline: 'none', background: 'var(--cth-paper-100)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                  fontFamily: 'var(--cth-font-display)', fontSize: scale.name, color: 'var(--cth-ink-900)', textTransform: 'uppercase'
+                  fontFamily: 'var(--cth-font-label)', fontSize: scale.name, color: 'var(--cth-ink-900)', textTransform: 'uppercase'
                 }}
               />
             ) : (
               <span style={{
                 flex: 1, minWidth: 0,
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                fontFamily: 'var(--cth-font-display)',
+                fontFamily: 'var(--cth-font-label)',
                 fontSize: scale.name, lineHeight: 1.5
               }}>{agent.name.toUpperCase()}</span>
             )}
             {agent.isGod && (
               <span data-boss style={{
-                fontFamily: 'var(--cth-font-display)', fontSize: 7, lineHeight: '11px',
-                background: 'var(--cth-lemon)', color: 'var(--cth-ink-900)', padding: '1px 4px 0', flexShrink: 0
+                fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px',
+                background: 'var(--cth-lemon)', color: 'var(--cth-ink-900)', padding: '0 4px', flexShrink: 0
               }}>{t('agentCard.boss')}</span>
             )}
             {agent.onHold && (
               <span data-hold title={t('agentRow.oneOnOne')} style={{
-                fontSize: 9, lineHeight: '12px', padding: '0 4px', flexShrink: 0,
+                fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 4px', flexShrink: 0,
                 background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', color: 'var(--cth-ink-500)'
               }}>1:1</span>
             )}
@@ -894,7 +894,7 @@ export const SidebarRow = memo(function SidebarRow({
               <span
                 role="link" tabIndex={-1}
                 onClick={(e) => { e.stopPropagation(); openTaskDetail(ticket.id); }}
-                style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: Math.max(9, metaSize - 1), color: 'var(--cth-ink-500)', cursor: 'pointer' }}
+                style={{ flexShrink: 0, fontFamily: 'var(--cth-font-mono)', fontSize: Math.max(10, metaSize - 1), color: 'var(--cth-ink-500)', cursor: 'pointer' }}
               >{ticket.id}</span>
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={ticket.title}>{ticket.title}</span>
             </div>
@@ -913,7 +913,7 @@ export const SidebarRow = memo(function SidebarRow({
               padding: '3px 6px', fontSize: metaSize + 1, lineHeight: 1.35,
               background: 'var(--cth-coral-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', color: 'var(--cth-ink-900)'
             }}>
-              <b style={{ flexShrink: 0, fontFamily: 'var(--cth-font-display)', fontSize: 7, fontWeight: 400 }}>{crashed ? t('agentRow.crashed') : agent.exit.verdict === 'finished' ? t('agentRow.finished') : t('agentRow.stopped')}</b>
+              <b style={{ flexShrink: 0, fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', fontWeight: 400 }}>{crashed ? t('agentRow.crashed') : agent.exit.verdict === 'finished' ? t('agentRow.finished') : t('agentRow.stopped')}</b>
               <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {agent.exit.exitCode !== undefined ? `exit ${agent.exit.exitCode}` : agent.exit.signal !== undefined ? `signal ${agent.exit.signal}` : ''}
               </span>

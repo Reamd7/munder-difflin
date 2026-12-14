@@ -48,6 +48,60 @@ button, input, textarea, select {
   color: inherit;
 }
 
+/* ─── Converged semantic typography utilities (6 steps: 10/11/12/13/15/20px) ─ */
+.cth-label {
+  font-family: var(--cth-font-label);
+  font-size: var(--cth-text-xs);
+  line-height: var(--cth-lh-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+:root:lang(zh) .cth-label,
+:root:lang(ja) .cth-label,
+:root:lang(ko) .cth-label {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.cth-meta {
+  font-family: var(--cth-font-ui);
+  font-size: var(--cth-text-sm);
+  line-height: var(--cth-lh-sm);
+  color: var(--cth-ink-500);
+}
+.cth-body {
+  font-family: var(--cth-font-ui);
+  font-size: var(--cth-text-base);
+  line-height: var(--cth-lh-base);
+  color: var(--cth-ink-900);
+}
+.cth-heading {
+  font-family: var(--cth-font-ui);
+  font-size: var(--cth-text-md);
+  line-height: var(--cth-lh-md);
+  font-weight: 600;
+  color: var(--cth-ink-900);
+}
+.cth-panel-title {
+  font-family: var(--cth-font-ui);
+  font-size: var(--cth-text-lg);
+  line-height: var(--cth-lh-lg);
+  font-weight: 600;
+  color: var(--cth-ink-900);
+}
+.cth-screen-title {
+  font-family: var(--cth-font-ui);
+  font-size: var(--cth-text-title);
+  line-height: var(--cth-lh-title);
+  font-weight: 700;
+  color: var(--cth-ink-900);
+}
+.cth-mono-data {
+  font-family: var(--cth-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-variant-east-asian: proportional-width;
+}
+
 /* Belt + suspenders for the caret: follow the ink, never the UA scheme. */
 input, textarea { caret-color: var(--cth-ink-900); }
 
@@ -289,7 +343,7 @@ canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
    colors ride the tokens, so light + dark themes come for free. */
 .cth-md-preview {
   font-family: var(--cth-font-ui);
-  font-size: 14px; line-height: 1.65;
+  font-size: var(--cth-text-md); line-height: 1.65;
   color: var(--cth-ink-900);
   max-width: 72ch;
   padding: 16px 20px 32px;
@@ -300,14 +354,14 @@ canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
   line-height: 1.3;
   margin: 1.4em 0 0.5em;
 }
-.cth-md-preview h1 { font-size: 24px; border-bottom: 1px solid var(--cth-ink-100); padding-bottom: 6px; }
-.cth-md-preview h2 { font-size: 19px; border-bottom: 1px solid var(--cth-ink-100); padding-bottom: 4px; }
-.cth-md-preview h3 { font-size: 16px; }
-.cth-md-preview h4 { font-size: 14px; }
+.cth-md-preview h1 { font-size: var(--cth-text-title); border-bottom: 1px solid var(--cth-ink-100); padding-bottom: 6px; }
+.cth-md-preview h2 { font-size: var(--cth-text-lg); border-bottom: 1px solid var(--cth-ink-100); padding-bottom: 4px; }
+.cth-md-preview h3 { font-size: var(--cth-text-md); }
+.cth-md-preview h4 { font-size: var(--cth-text-base); }
 .cth-md-preview p { margin: 0.6em 0; }
 .cth-md-preview a { color: var(--cth-sky); }
 .cth-md-preview code {
-  font-family: var(--cth-font-mono); font-size: 12.5px;
+  font-family: var(--cth-font-mono); font-size: var(--cth-text-base);
   background: var(--cth-cream-200); padding: 1px 5px; border-radius: var(--cth-radius-sm, 2px);
 }
 .cth-md-preview pre {

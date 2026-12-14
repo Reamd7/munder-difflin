@@ -56,7 +56,7 @@ export interface SettingsChrome {
  * to occupy, so the rows sit exactly where they always did.
  */
 const CLASSIC_HEAD: CSSProperties = {
-  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
   color: 'var(--cth-ink-500)', textTransform: 'uppercase', marginBottom: 10
 };
 
@@ -77,9 +77,9 @@ export const settingsKit: SettingsChrome = {
     outline: 'none'
   },
   label: {
-    fontFamily: 'var(--cth-font-display)',
-    fontSize: 8,
-    lineHeight: '12px',
+    fontFamily: 'var(--cth-font-label)',
+    fontSize: 'var(--cth-text-xs)',
+    lineHeight: 'var(--cth-lh-xs)',
     color: 'var(--cth-ink-700)',
     textTransform: 'uppercase'
   },
@@ -97,9 +97,9 @@ export const settingsKit: SettingsChrome = {
     boxShadow: active ? 'inset 3px 0 0 var(--cth-lemon)' : 'none',
     background: active ? 'var(--cth-ink-900)' : 'transparent',
     color: active ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
-    fontFamily: 'var(--cth-font-display)',
-    fontSize: 8,
-    lineHeight: '12px',
+    fontFamily: 'var(--cth-font-label)',
+    fontSize: 'var(--cth-text-xs)',
+    lineHeight: 'var(--cth-lh-xs)',
     cursor: 'pointer',
     letterSpacing: 0
   }),
@@ -167,7 +167,7 @@ export const settingsKit: SettingsChrome = {
     flexShrink: 0
   },
   dangerHead: {
-    fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
+    fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
     color: 'var(--cth-status-blocked)'
   },
   errorText: { fontSize: 12, lineHeight: '18px', color: 'var(--cth-status-blocked)' }
