@@ -16,8 +16,11 @@ import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   DEFAULT_REMOTE_GATEWAY_CONFIG,
+  type RemoteDirEntry,
   type RemoteGatewayConfig,
   type RemoteGatewayStatus,
+  type RemoteListDirResult,
+  type RemoteMkdirResult,
   type RemoteProbeResult
 } from '../../shared/remoteMachines';
 import type { TicketDeliverySnapshot, VerificationCommandResult } from '../../shared/superagent';
@@ -566,5 +569,54 @@ export class RemoteWorkerGateway {
     if (!res.ok) return { ok: false, error: res.error ?? 'Remote diff collection failed' };
     const snapshot = res.data?.snapshot as Omit<TicketDeliverySnapshot, 'ticketId' | 'assignmentId' | 'prUrl' | 'mergedAt' | 'mergeCommit' | 'updatedAt'> | undefined;
     return snapshot ? { ok: true, snapshot } : { ok: false, error: 'Remote diff snapshot missing' };
+  }
+
+  async listRemoteDir(
+    machineId: string,
+    dirPath?: string,
+    showHidden = false
+  ): Promise<RemoteListDirResult> {
+    const node = this.nodes.get(machineId);
+    if (!node || node.ws.readyState !== 1) {
+      return { ok: false, error: 'Remote worker agent is offline. Start md-remote-worker.cjs on that machine first.' };
+    }
+    const payload: Record<string, unknown> = { showHidden: Boolean(showHidden) };
+    if (typeof dirPath === 'string' && dirPath.trim()) payload.path = dirPath.trim();
+    const res = await this.sendRpc(node, 'fs.listDir', payload, 15_000);
+    if (!res.ok) return { ok: false, error: res.error ?? 'Remote listDir failed' };
+    const d = res.data ?? {};
+    const rawEntries = Array.isArray(d.entries) ? d.entries : [];
+    const entries: RemoteDirEntry[] = rawEntries
+      .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+      .map((e) => ({
+        name: String(e.name ?? ''),
+        path: String(e.path ?? ''),
+        isDir: e.isDir !== false,
+        isGitRepo: e.isGitRepo === true
+      }))
+      .filter((e) => e.name.length > 0 && e.path.length > 0);
+    return {
+      ok: true,
+      cwd: typeof d.cwd === 'string' ? d.cwd : undefined,
+      parent: typeof d.parent === 'string' ? d.parent : null,
+      home: typeof d.home === 'string' ? d.home : undefined,
+      platform: typeof d.platform === 'string' ? d.platform : undefined,
+      entries
+    };
+  }
+
+  async mkdirRemoteDir(machineId: string, dirPath: string): Promise<RemoteMkdirResult> {
+    const trimmed = String(dirPath ?? '').trim();
+    if (!trimmed) return { ok: false, error: 'Directory path is required' };
+    const node = this.nodes.get(machineId);
+    if (!node || node.ws.readyState !== 1) {
+      return { ok: false, error: 'Remote worker agent is offline. Start md-remote-worker.cjs on that machine first.' };
+    }
+    const res = await this.sendRpc(node, 'fs.mkdir', { path: trimmed }, 15_000);
+    if (!res.ok) return { ok: false, error: res.error ?? 'Remote mkdir failed' };
+    return {
+      ok: true,
+      path: typeof res.data?.path === 'string' ? res.data.path : trimmed
+    };
   }
 }

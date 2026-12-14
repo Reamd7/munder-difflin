@@ -15,10 +15,12 @@ import {
   type RemoteBootstrapInfo,
   type RemoteGatewayConfig,
   type RemoteGatewayStatus,
+  type RemoteListDirResult,
   type RemoteMachineInput,
   type RemoteMachineRow,
   type RemoteMachineStatus,
   type RemoteMachineView,
+  type RemoteMkdirResult,
   type RemoteProbeResult
 } from '../../shared/remoteMachines';
 import type { AgentSpawnOptions, SpawnResult } from '../../core/spawnAgent';
@@ -28,7 +30,15 @@ import type { PtyManager } from '../pty';
 import type { SqliteDatabase } from '../superagent/sqliteAdapter';
 import type { TicketDeliverySnapshot, VerificationCommandResult } from '../../shared/superagent';
 import { RemoteMachineStore } from './store';
-import { buildSshAgentSpawn, collectSshRepoDiff, probeSshMachine, runSshRepoVerify, type RemoteHookFile } from './sshDriver';
+import {
+  buildSshAgentSpawn,
+  collectSshRepoDiff,
+  listSshRemoteDir,
+  mkdirSshRemoteDir,
+  probeSshMachine,
+  runSshRepoVerify,
+  type RemoteHookFile
+} from './sshDriver';
 import { RemoteWorkerGateway } from './gateway';
 
 const GATEWAY_KV_KEY = 'remote.gateway.config';
@@ -535,5 +545,30 @@ export class RemoteExecutionManager {
       return this.gateway.collectRemoteDiff(machineId, cwd);
     }
     return collectSshRepoDiff(machine, cwd);
+  }
+
+  async listRemoteDir(
+    machineId: string,
+    dirPath?: string,
+    showHidden = false
+  ): Promise<RemoteListDirResult> {
+    const machine = this.store.get(machineId);
+    if (!machine) return { ok: false, error: `Remote machine not found: ${machineId}` };
+    const targetPath = (dirPath ?? '').trim() || machine.defaultCwd || '~';
+    if (machine.mode === 'agent') {
+      return this.gateway.listRemoteDir(machineId, targetPath, showHidden);
+    }
+    return listSshRemoteDir(machine, targetPath, showHidden);
+  }
+
+  async mkdirRemoteDir(machineId: string, dirPath: string): Promise<RemoteMkdirResult> {
+    const machine = this.store.get(machineId);
+    if (!machine) return { ok: false, error: `Remote machine not found: ${machineId}` };
+    const trimmed = String(dirPath ?? '').trim();
+    if (!trimmed) return { ok: false, error: 'Directory path is required' };
+    if (machine.mode === 'agent') {
+      return this.gateway.mkdirRemoteDir(machineId, trimmed);
+    }
+    return mkdirSshRemoteDir(machine, trimmed);
   }
 }

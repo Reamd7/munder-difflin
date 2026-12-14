@@ -829,6 +829,94 @@ async function collectRemoteRepoDiff(cwd) {
   };
 }
 
+// ─── Remote Filesystem Browsing Helpers (fs.listDir / fs.mkdir) ─────────────
+const MAX_DIR_ENTRIES = 1000;
+
+function listRemoteDir(rawPath, showHidden, fallbackCwd) {
+  const homeRaw = os.homedir();
+  let home = homeRaw;
+  try { home = fs.realpathSync(homeRaw); } catch { /* keep raw */ }
+
+  const requested = typeof rawPath === 'string' && rawPath.trim()
+    ? rawPath.trim()
+    : (fallbackCwd || home);
+  let target = path.resolve(expandTilde(requested));
+  try {
+    target = fs.realpathSync(target);
+  } catch { /* let statSync surface the concrete error */ }
+
+  let st;
+  try {
+    st = fs.statSync(target);
+  } catch (err) {
+    throw new Error(`Directory does not exist or is inaccessible: ${target} (${err && err.code ? err.code : String(err)})`);
+  }
+  if (!st.isDirectory()) {
+    throw new Error(`Path is not a directory: ${target}`);
+  }
+
+  let dirents;
+  try {
+    dirents = fs.readdirSync(target, { withFileTypes: true });
+  } catch (err) {
+    throw new Error(`Failed to read directory ${target}: ${err && err.message ? err.message : String(err)}`);
+  }
+
+  const entries = [];
+  for (const ent of dirents) {
+    if (!showHidden && ent.name.startsWith('.')) continue;
+    const fullPath = path.join(target, ent.name);
+    let isDir = ent.isDirectory();
+    if (!isDir && ent.isSymbolicLink()) {
+      try { isDir = fs.statSync(fullPath).isDirectory(); } catch { isDir = false; }
+    }
+    if (!isDir) continue;
+    let isGitRepo = false;
+    try { isGitRepo = fs.existsSync(path.join(fullPath, '.git')); } catch { isGitRepo = false; }
+    entries.push({
+      name: ent.name,
+      path: fullPath,
+      isDir: true,
+      isGitRepo
+    });
+  }
+  entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const parentCandidate = path.dirname(target);
+  const parent = parentCandidate && parentCandidate !== target ? parentCandidate : null;
+
+  return {
+    cwd: target,
+    parent,
+    home,
+    platform: process.platform,
+    entries: entries.length > MAX_DIR_ENTRIES ? entries.slice(0, MAX_DIR_ENTRIES) : entries
+  };
+}
+
+function mkdirRemoteDir(rawPath) {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new Error('Directory path is required');
+  }
+  const trimmed = rawPath.trim();
+  if (/[\x00-\x1f]/.test(trimmed)) {
+    throw new Error('Directory path contains invalid control characters');
+  }
+  const expanded = expandTilde(trimmed);
+  const target = path.resolve(expanded);
+  try {
+    const existing = fs.statSync(target);
+    if (!existing.isDirectory()) {
+      throw new Error(`Path exists and is not a directory: ${target}`);
+    }
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
+  }
+  fs.mkdirSync(target, { recursive: true });
+  let finalPath = target;
+  try { finalPath = fs.realpathSync(target); } catch { /* keep resolved target */ }
+  return { path: finalPath };
+}
+
 // ─── Main Daemon Runtime ────────────────────────────────────────────────────
 async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
@@ -1072,6 +1160,28 @@ async function main() {
         .catch((err) => {
           ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
         });
+      return;
+    }
+
+    if (msg.type === 'fs.listDir') {
+      const p = msg.payload || {};
+      try {
+        const data = listRemoteDir(p.path, p.showHidden === true, defaultCwd);
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
+      } catch (err) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (msg.type === 'fs.mkdir') {
+      const p = msg.payload || {};
+      try {
+        const data = mkdirRemoteDir(p.path);
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
+      } catch (err) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
       return;
     }
   }

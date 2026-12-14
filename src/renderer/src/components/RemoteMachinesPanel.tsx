@@ -9,6 +9,8 @@ import type {
   SshKeepaliveMode
 } from '@shared/remoteMachines';
 import { PixelButton } from './PixelButton';
+import { Icon } from './Icon';
+import { RemoteFolderPickerModal } from './RemoteFolderPickerModal';
 
 const cardStyle: React.CSSProperties = {
   background: 'var(--cth-paper-100)',
@@ -75,8 +77,11 @@ export function RemoteMachinesPanel() {
   const [sshExtraArgs, setSshExtraArgs] = useState('');
   const [keepaliveMode, setKeepaliveMode] = useState<SshKeepaliveMode>('none');
   const [defaultCwd, setDefaultCwd] = useState('~');
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const editingMachine = editingId ? machines.find((m) => m.id === editingId) ?? null : null;
+  const canBrowseEditing = Boolean(editingMachine && editingMachine.status === 'online');
 
   // Bootstrap modal/card & probe busy state
   const [bootstrap, setBootstrap] = useState<RemoteBootstrapInfo | null>(null);
@@ -364,7 +369,21 @@ export function RemoteMachinesPanel() {
             </div>
             <div>
               <label style={labelStyle}>{t('remoteMachines.fieldDefaultCwd')}</label>
-              <input value={defaultCwd} onChange={(e) => setDefaultCwd(e.target.value)} placeholder={mode === 'agent' ? '~' : '/home/dev/project'} style={inputStyle} />
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  value={defaultCwd}
+                  onChange={(e) => setDefaultCwd(e.target.value)}
+                  placeholder={mode === 'agent' ? '~' : '/home/dev/project'}
+                  style={{ ...inputStyle, flex: 1 }}
+                />
+                {canBrowseEditing && (
+                  <PixelButton size="sm" variant="secondary" onClick={() => setFolderPickerOpen(true)}>
+                    <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                      <Icon name="folder" /> {t('remoteMachines.browseRemote')}
+                    </span>
+                  </PixelButton>
+                )}
+              </div>
             </div>
           </div>
 
@@ -544,6 +563,17 @@ export function RemoteMachinesPanel() {
             );
           })}
         </div>
+      )}
+      {folderPickerOpen && editingMachine && (
+        <RemoteFolderPickerModal
+          machine={editingMachine}
+          initialPath={defaultCwd.trim() || editingMachine.defaultCwd || '~'}
+          onSelect={(selected) => {
+            setDefaultCwd(selected);
+            setFolderPickerOpen(false);
+          }}
+          onClose={() => setFolderPickerOpen(false)}
+        />
       )}
     </div>
   );

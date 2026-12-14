@@ -8,7 +8,14 @@
  */
 import { spawn } from 'node:child_process';
 import { expandTilde } from '../fs';
-import { KNOWN_REMOTE_CLIS, type RemoteMachineRow, type RemoteProbeResult } from '../../shared/remoteMachines';
+import {
+  KNOWN_REMOTE_CLIS,
+  type RemoteDirEntry,
+  type RemoteListDirResult,
+  type RemoteMachineRow,
+  type RemoteMkdirResult,
+  type RemoteProbeResult
+} from '../../shared/remoteMachines';
 import type { TicketDeliverySnapshot, VerificationCommandResult } from '../../shared/superagent';
 
 export interface RemoteHookFile {
@@ -390,4 +397,104 @@ export async function collectSshRepoDiff(
   );
   if (!out.ok || !out.data?.snapshot) return { ok: false, error: out.error ?? 'SSH diff snapshot failed' };
   return { ok: true, snapshot: out.data.snapshot };
+}
+
+export const REMOTE_SSH_LIST_DIR_SCRIPT = [
+  'const fs=require("fs"),os=require("os"),path=require("path");',
+  'const cfg=JSON.parse(Buffer.from(process.argv[1],"base64").toString("utf8"));',
+  'const expand=(p)=>{if(!p||typeof p!=="string")return os.homedir();if(p==="~")return os.homedir();if(p.startsWith("~/")||p.startsWith("~\\\\"))return path.join(os.homedir(),p.slice(2));return p;};',
+  'try{',
+  'let home=os.homedir();try{home=fs.realpathSync(home);}catch{}',
+  'const req=typeof cfg.path==="string"&&cfg.path.trim()?cfg.path.trim():home;',
+  'let target=path.resolve(expand(req));try{target=fs.realpathSync(target);}catch{}',
+  'const st=fs.statSync(target);',
+  'if(!st.isDirectory())throw new Error("Path is not a directory: "+target);',
+  'const dirents=fs.readdirSync(target,{withFileTypes:true});',
+  'const entries=[];',
+  'for(const ent of dirents){',
+  'if(!cfg.showHidden&&ent.name.startsWith("."))continue;',
+  'const full=path.join(target,ent.name);',
+  'let isDir=ent.isDirectory();',
+  'if(!isDir&&ent.isSymbolicLink()){try{isDir=fs.statSync(full).isDirectory();}catch{isDir=false;}}',
+  'if(!isDir)continue;',
+  'let isGitRepo=false;try{isGitRepo=fs.existsSync(path.join(full,".git"));}catch{}',
+  'entries.push({name:ent.name,path:full,isDir:true,isGitRepo});',
+  '}',
+  'entries.sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:"base"}));',
+  'const pCand=path.dirname(target);const parent=pCand&&pCand!==target?pCand:null;',
+  'console.log("__MD_LIST_DIR__"+JSON.stringify({ok:true,cwd:target,parent,home,platform:process.platform,entries:entries.slice(0,1000)}));',
+  '}catch(e){',
+  'console.log("__MD_LIST_DIR__"+JSON.stringify({ok:false,error:e&&e.message?e.message:String(e)}));',
+  '}'
+].join('');
+
+export const REMOTE_SSH_MKDIR_SCRIPT = [
+  'const fs=require("fs"),os=require("os"),path=require("path");',
+  'const cfg=JSON.parse(Buffer.from(process.argv[1],"base64").toString("utf8"));',
+  'const expand=(p)=>{if(!p||typeof p!=="string")return "";if(p==="~")return os.homedir();if(p.startsWith("~/")||p.startsWith("~\\\\"))return path.join(os.homedir(),p.slice(2));return p;};',
+  'try{',
+  'const raw=typeof cfg.path==="string"?cfg.path.trim():"";',
+  'if(!raw)throw new Error("Directory path is required");',
+  'if(/[\\x00-\\x1f]/.test(raw))throw new Error("Directory path contains invalid control characters");',
+  'const target=path.resolve(expand(raw));',
+  'try{const ex=fs.statSync(target);if(!ex.isDirectory())throw new Error("Path exists and is not a directory: "+target);}catch(err){if(err&&err.code!=="ENOENT")throw err;}',
+  'fs.mkdirSync(target,{recursive:true});',
+  'let finalPath=target;try{finalPath=fs.realpathSync(target);}catch{}',
+  'console.log("__MD_MKDIR__"+JSON.stringify({ok:true,path:finalPath}));',
+  '}catch(e){',
+  'console.log("__MD_MKDIR__"+JSON.stringify({ok:false,error:e&&e.message?e.message:String(e)}));',
+  '}'
+].join('');
+
+export async function listSshRemoteDir(
+  machine: RemoteMachineRow,
+  dirPath?: string,
+  showHidden = false,
+  timeoutMs = 15_000
+): Promise<RemoteListDirResult> {
+  const out = await runSshNodeScript<{
+    ok?: boolean;
+    cwd?: string;
+    parent?: string | null;
+    home?: string;
+    platform?: string;
+    entries?: RemoteDirEntry[];
+    error?: string;
+  }>(
+    machine,
+    REMOTE_SSH_LIST_DIR_SCRIPT,
+    { path: dirPath?.trim() || machine.defaultCwd || '~', showHidden: Boolean(showHidden) },
+    '__MD_LIST_DIR__',
+    timeoutMs
+  );
+  if (!out.ok || !out.data) return { ok: false, error: out.error ?? 'SSH listDir failed' };
+  if (out.data.ok === false) return { ok: false, error: out.data.error ?? 'SSH listDir failed' };
+  return {
+    ok: true,
+    cwd: typeof out.data.cwd === 'string' ? out.data.cwd : undefined,
+    parent: typeof out.data.parent === 'string' ? out.data.parent : null,
+    home: typeof out.data.home === 'string' ? out.data.home : undefined,
+    platform: typeof out.data.platform === 'string' ? out.data.platform : undefined,
+    entries: Array.isArray(out.data.entries) ? out.data.entries : []
+  };
+}
+
+export async function mkdirSshRemoteDir(
+  machine: RemoteMachineRow,
+  dirPath: string,
+  timeoutMs = 15_000
+): Promise<RemoteMkdirResult> {
+  const trimmed = String(dirPath ?? '').trim();
+  if (!trimmed) return { ok: false, error: 'Directory path is required' };
+  if (/[\x00-\x1f]/.test(trimmed)) return { ok: false, error: 'Directory path contains invalid control characters' };
+  const out = await runSshNodeScript<{ ok?: boolean; path?: string; error?: string }>(
+    machine,
+    REMOTE_SSH_MKDIR_SCRIPT,
+    { path: trimmed },
+    '__MD_MKDIR__',
+    timeoutMs
+  );
+  if (!out.ok || !out.data) return { ok: false, error: out.error ?? 'SSH mkdir failed' };
+  if (out.data.ok === false) return { ok: false, error: out.data.error ?? 'SSH mkdir failed' };
+  return { ok: true, path: typeof out.data.path === 'string' ? out.data.path : trimmed };
 }

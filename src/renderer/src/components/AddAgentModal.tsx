@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { namedAgentId } from '@shared/tempAgent';
 import { PixelPanel } from './PixelPanel';
@@ -7,11 +7,17 @@ import { CharacterPicker } from './CharacterPicker';
 import { CodexFolderCard, useCodexCard, type CodexStartAnswer } from './CodexFolderCard';
 import { Icon } from './Icon';
 import { ProviderLogo } from './ProviderLogo';
+import { RemoteFolderPickerModal } from './RemoteFolderPickerModal';
 import { useStore, type Agent } from '@/store/store';
 import { OFFICE_CAST, DEFAULT_CHARACTER, type OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
 import type { HireManifest } from '@shared/hire';
-import type { RemoteMachineView } from '@shared/remoteMachines';
+import {
+  pickRemoteDefaultProvider,
+  remoteDetectedProviders,
+  sortProvidersForRemote,
+  type RemoteMachineView
+} from '@shared/remoteMachines';
 import { hireQueueProgress } from '@shared/hireQueue';
 import { nameAfterPick } from '@shared/pickName';
 import { MCP_CATALOG } from '@shared/mcpCatalog';
@@ -231,6 +237,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const [remoteMachines, setRemoteMachines] = useState<RemoteMachineView[]>([]);
   const [execTarget, setExecTarget] = useState<'local' | 'remote'>('local');
   const [selectedRemoteId, setSelectedRemoteId] = useState<string>('');
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  const [remoteAutoNote, setRemoteAutoNote] = useState<string | null>(null);
+  const [modelExplicitlyPicked, setModelExplicitlyPicked] = useState<boolean>(Boolean(pendingHire?.model));
+  const [providerManuallyPicked, setProviderManuallyPicked] = useState<boolean>(Boolean(pendingHire?.provider));
   const requestCommandCenterTab = useStore((s) => s.requestCommandCenterTab);
   // Load configured remote machines so the user can hire directly onto a remote host.
   useEffect(() => {
@@ -251,6 +261,18 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     };
   }, []);
   const selectedRemote = remoteMachines.find((m) => m.id === selectedRemoteId) ?? null;
+  const isRemoteMode = execTarget === 'remote' && Boolean(selectedRemote);
+  const remoteDetected = useMemo(
+    () => (isRemoteMode ? remoteDetectedProviders(selectedRemote?.detectedClis) : []),
+    [isRemoteMode, selectedRemote?.detectedClis]
+  );
+  const hasRemoteCliData = isRemoteMode && remoteDetected.length > 0;
+  const { ordered: displayedProviders, available: remoteAvailableSet } = useMemo(
+    () => (isRemoteMode
+      ? sortProvidersForRemote(AGENT_PROVIDER_PRESETS, selectedRemote?.detectedClis)
+      : { ordered: AGENT_PROVIDER_PRESETS, available: new Set<AgentProvider>() }),
+    [isRemoteMode, selectedRemote?.detectedClis]
+  );
   // Local mirror of the registered projects so one added from here shows as a
   // quick-pick immediately (the `config` prop is a snapshot taken at open time).
   const [repos, setRepos] = useState<string[]>(config.registeredRepos);
@@ -267,19 +289,28 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // Picking a model rebuilds the command; the command field stays editable for
   // power users (it's the source of truth for the actual spawn).
   const pickModel = (id?: string) => {
+    setModelExplicitlyPicked(Boolean(id));
     setModel(id);
     setCommand(buildSpawnCommand(config, id, provider));
   };
   // Switching provider resets the model to that CLI's default and rebuilds the
   // command from the provider's preset binary (so Antigravity spawns `agy` and
   // Codex spawns `codex`, not the configured `claude`). For 'custom' we keep the
-  // user's typed command rather than blanking it.
-  const pickProvider = (id: AgentProvider) => {
+  // user's typed command rather than blanking it. When targeting a remote machine,
+  // avoid carrying over local default `--model` overrides so remote CLI defaults
+  // (e.g. `~/.pi/agent/settings.json`) work out of the box.
+  const pickProvider = (id: AgentProvider, opts?: { manual?: boolean; forRemote?: boolean }) => {
+    const manual = opts?.manual ?? true;
+    const forRemote = opts?.forRemote ?? (execTarget === 'remote');
+    if (manual) {
+      setProviderManuallyPicked(true);
+      setRemoteAutoNote(null);
+    }
+    setModelExplicitlyPicked(false);
     setProvider(id);
-    // Seed the model: Claude from the global defaultModel; other engines from the
-    // per-engine default set in Settings → AI Engines (providerDefaultModels), else
-    // the CLI default. This is what makes that Settings field live (Dwight NIT-1).
-    const nextModel = isClaudeProvider(id) ? config.defaultModel : config.providerDefaultModels?.[id];
+    const nextModel = forRemote
+      ? undefined
+      : (isClaudeProvider(id) ? config.defaultModel : config.providerDefaultModels?.[id]);
     setModel(nextModel);
     const nextPreset = providerPreset(id);
     if (!isClaudeProvider(id) && !nextPreset.resumeFlag && !nextPreset.resumeSubcommand) {
@@ -292,6 +323,49 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     }
     setCommand(buildSpawnCommand(config, nextModel, id));
   };
+
+  const syncRemoteRuntime = (machine: RemoteMachineView | null, currentProv: AgentProvider) => {
+    setProviderManuallyPicked(false);
+    if (!machine) {
+      setRemoteAutoNote(null);
+      return;
+    }
+    const picked = pickRemoteDefaultProvider(currentProv, machine.detectedClis);
+    if (picked.changed) {
+      pickProvider(picked.provider, { manual: false, forRemote: true });
+      setRemoteAutoNote(
+        tr('remoteMachines.providerRemoteAutoSwitched', {
+          provider: providerPreset(picked.provider).label,
+          name: machine.name
+        })
+      );
+      return;
+    }
+    setRemoteAutoNote(null);
+    // Keep current provider, but clear any unpicked local default `--model` so the remote CLI uses its own config.
+    if (!modelExplicitlyPicked && currentProv !== 'custom') {
+      setModel(undefined);
+      setCommand(buildSpawnCommand(config, undefined, currentProv));
+    }
+  };
+
+  // If the remote machine's detectedClis updates while remote target is active (e.g. after a live probe),
+  // auto-align the engine once unless the user already manually selected a provider.
+  const remoteCliSignature = selectedRemote?.detectedClis?.join(',') ?? '';
+  useEffect(() => {
+    if (execTarget !== 'remote' || !selectedRemote || providerManuallyPicked) return;
+    const picked = pickRemoteDefaultProvider(provider, selectedRemote.detectedClis);
+    if (picked.changed) {
+      pickProvider(picked.provider, { manual: false, forRemote: true });
+      setRemoteAutoNote(
+        tr('remoteMachines.providerRemoteAutoSwitched', {
+          provider: providerPreset(picked.provider).label,
+          name: selectedRemote.name
+        })
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [execTarget, selectedRemote?.id, remoteCliSignature, providerManuallyPicked]);
   const preset = providerPreset(provider);
   const [goal, setGoal] = useState(pendingHire?.goal ?? '');
   const [isolate, setIsolate] = useState(pendingHire?.isolate ?? false);
@@ -324,6 +398,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   // Close only the modal on Esc. Capture prevents the fullscreen terminal's
   // window-level handler from also closing the view underneath.
   useEffect(() => {
+    if (folderPickerOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -332,7 +407,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
+  }, [onClose, folderPickerOpen]);
 
   // Zero-step resume: when a session id is entered, look up the cwd it originally
   // ran in (from the transcript) and pre-fill the Folder so the user doesn't have
@@ -833,15 +908,23 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                               onClick={() => {
                                 setExecTarget(target);
                                 if (target === 'remote') {
-                                  const first = selectedRemote ?? remoteMachines[0];
+                                  const first = selectedRemote ?? remoteMachines[0] ?? null;
                                   if (first) {
                                     setSelectedRemoteId(first.id);
                                     setCwd(first.defaultCwd || '~');
                                   } else {
                                     setCwd('~');
                                   }
+                                  syncRemoteRuntime(first, provider);
                                 } else {
                                   setCwd(repos[0] ?? '');
+                                  setRemoteAutoNote(null);
+                                  setProviderManuallyPicked(false);
+                                  if (!modelExplicitlyPicked && provider !== 'custom') {
+                                    const localModel = isClaudeProvider(provider) ? config.defaultModel : config.providerDefaultModels?.[provider];
+                                    setModel(localModel);
+                                    setCommand(buildSpawnCommand(config, localModel, provider));
+                                  }
                                 }
                               }}
                               style={{
@@ -887,8 +970,9 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                 onChange={(e) => {
                                   const id = e.target.value;
                                   setSelectedRemoteId(id);
-                                  const found = remoteMachines.find((m) => m.id === id);
+                                  const found = remoteMachines.find((m) => m.id === id) ?? null;
                                   if (found) setCwd(found.defaultCwd || '~');
+                                  syncRemoteRuntime(found, provider);
                                 }}
                                 style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)' }}
                               >
@@ -903,6 +987,17 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                                   {tr('remoteMachines.remoteClisLabel')}: {selectedRemote.detectedClis.join(', ')}
                                 </div>
                               )}
+                              {remoteAutoNote && (
+                                <div style={{
+                                  padding: '4px 8px',
+                                  background: 'var(--cth-mint-light)',
+                                  boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+                                  fontSize: 'var(--cth-text-sm)',
+                                  color: 'var(--cth-ink-900)'
+                                }}>
+                                  {remoteAutoNote}
+                                </div>
+                              )}
                             </>
                           )}
                         </div>
@@ -911,12 +1006,25 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
 
                     {execTarget === 'remote' ? (
                       <Row label={tr('remoteMachines.remoteCwdLabel')}>
-                        <input
-                          value={cwd}
-                          onChange={(e) => setCwd(e.target.value)}
-                          placeholder={selectedRemote?.defaultCwd || '/home/dev/project'}
-                          style={{ ...inputStyle, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)' }}
-                        />
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input
+                            value={cwd}
+                            onChange={(e) => setCwd(e.target.value)}
+                            placeholder={selectedRemote?.defaultCwd || '/home/dev/project'}
+                            style={{ ...inputStyle, flex: 1, fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)' }}
+                          />
+                          <PixelButton
+                            variant="secondary"
+                            size="md"
+                            disabled={!selectedRemote}
+                            onClick={() => setFolderPickerOpen(true)}
+                            title={selectedRemote?.status === 'offline' ? tr('remoteMachines.browseRemoteOfflineHint') : undefined}
+                          >
+                            <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                              <Icon name="folder" /> {tr('remoteMachines.browseRemote')}
+                            </span>
+                          </PixelButton>
+                        </div>
                       </Row>
                     ) : (
                       <>
@@ -1063,35 +1171,113 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                 {section === 'engine' && (
                   <>
                     <Row label={tr('addAgent.provider')}>
+                      {isRemoteMode && selectedRemote && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 4 }}>
+                          <div style={{
+                            fontSize: 'var(--cth-text-sm)',
+                            color: 'var(--cth-ink-700)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap'
+                          }}>
+                            <span>{tr('remoteMachines.providerRemoteScope', { name: selectedRemote.name })}</span>
+                            <span style={{
+                              fontFamily: 'var(--cth-font-mono)',
+                              fontSize: 'var(--cth-text-xs)',
+                              padding: '1px 5px',
+                              background: selectedRemote.status === 'online' ? 'var(--cth-mint-light)' : 'var(--cth-cream-200)',
+                              boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+                              color: 'var(--cth-ink-800)'
+                            }}>
+                              {tr(`remoteMachines.status_${selectedRemote.status}`)}
+                            </span>
+                          </div>
+                          {!hasRemoteCliData && (
+                            <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-600)' }}>
+                              {tr('remoteMachines.providerRemoteUnprobed', { name: selectedRemote.name })}
+                            </div>
+                          )}
+                          {remoteAutoNote && (
+                            <div style={{
+                              padding: '4px 8px',
+                              background: 'var(--cth-mint-light)',
+                              boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)',
+                              fontSize: 'var(--cth-text-sm)',
+                              color: 'var(--cth-ink-900)'
+                            }}>
+                              {remoteAutoNote}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {AGENT_PROVIDER_PRESETS.map((p) => {
+                        {displayedProviders.map((p) => {
                           const active = provider === p.id;
+                          const isCustom = p.id === 'custom';
+                          const remoteKnown = isRemoteMode && hasRemoteCliData;
+                          const remoteAvailable = remoteKnown && remoteAvailableSet.has(p.id);
+                          const remoteUnavailable = remoteKnown && !isCustom && !remoteAvailable;
+                          const baseTitle = p.id === 'antigravity'
+                            ? tr('addAgent.providerAntigravity')
+                            : p.id === 'codex'
+                              ? tr('addAgent.providerCodex')
+                              : p.id === 'custom'
+                                ? tr('addAgent.providerCustom')
+                                : p.label;
+                          const statusNote = remoteAvailable
+                            ? ` · ${tr('remoteMachines.providerRemoteAvailable')}`
+                            : remoteUnavailable
+                              ? ` · ${tr('remoteMachines.providerRemoteUnavailable')}`
+                              : '';
                           return (
                             <button
                               key={p.id}
+                              type="button"
                               onClick={() => pickProvider(p.id)}
-                              title={
-                                p.id === 'antigravity'
-                                  ? tr('addAgent.providerAntigravity')
-                                  : p.id === 'codex'
-                                    ? tr('addAgent.providerCodex')
-                                    : p.id === 'custom'
-                                      ? tr('addAgent.providerCustom')
-                                      : p.label
-                              }
+                              title={`${baseTitle}${statusNote}`}
                               style={{
-                                padding: '3px 8px 1px',
-                                background: active ? `var(--cth-${accent}-light)` : 'var(--cth-cream-100)',
+                                padding: '3px 8px 2px',
+                                background: active
+                                  ? `var(--cth-${accent}-light)`
+                                  : remoteAvailable
+                                    ? 'var(--cth-mint-light)'
+                                    : 'var(--cth-cream-100)',
                                 boxShadow: active
                                   ? 'inset 0 0 0 1.5px var(--cth-ink-500)'
-                                  : 'inset 0 0 0 1px var(--cth-ink-100)',
+                                  : remoteAvailable
+                                    ? 'inset 0 0 0 1px var(--cth-mint-700, var(--cth-ink-400))'
+                                    : 'inset 0 0 0 1px var(--cth-ink-100)',
+                                opacity: remoteUnavailable && !active ? 0.55 : 1,
                                 fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)',
-                                color: 'var(--cth-ink-900)', cursor: 'pointer', border: 'none',
+                                color: remoteUnavailable && !active ? 'var(--cth-ink-600)' : 'var(--cth-ink-900)',
+                                cursor: 'pointer', border: 'none',
                                 display: 'inline-flex', alignItems: 'center', gap: 6
                               }}
                             >
                               <ProviderLogo provider={p.id} size={14} />
-                              {p.label}
+                              <span>{p.label}</span>
+                              {remoteAvailable && (
+                                <span style={{
+                                  fontFamily: 'var(--cth-font-ui)',
+                                  fontSize: 'var(--cth-text-xs)',
+                                  padding: '0 4px',
+                                  background: 'var(--cth-paper-100)',
+                                  boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                                  color: 'var(--cth-ink-900)'
+                                }}>
+                                  {tr('remoteMachines.providerRemoteAvailable')}
+                                </span>
+                              )}
+                              {remoteUnavailable && (
+                                <span style={{
+                                  fontFamily: 'var(--cth-font-ui)',
+                                  fontSize: 'var(--cth-text-xs)',
+                                  color: 'var(--cth-ink-500)'
+                                }}>
+                                  · {tr('remoteMachines.providerRemoteUnavailable')}
+                                </span>
+                              )}
                             </button>
                           );
                         })}
@@ -1152,6 +1338,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                           {modelCatalogState.refreshing ? '…' : '↻'}
                         </PixelButton>
                       </div>
+                      {isRemoteMode && (
+                        <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-600)', marginTop: 4 }}>
+                          {tr('remoteMachines.providerRemoteModelHint')}
+                        </div>
+                      )}
                     </Row>}
 
                     {/* OSS-model quick-picks (ondev-c) — local + third-party-provider
@@ -1386,6 +1577,17 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
           </div>
         </PixelPanel>
       </div>
+      {folderPickerOpen && selectedRemote && (
+        <RemoteFolderPickerModal
+          machine={selectedRemote}
+          initialPath={cwd.trim() || selectedRemote.defaultCwd || '~'}
+          onSelect={(selected) => {
+            setCwd(selected);
+            setFolderPickerOpen(false);
+          }}
+          onClose={() => setFolderPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }

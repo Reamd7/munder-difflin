@@ -28,8 +28,10 @@ import type {
   RemoteBootstrapInfo,
   RemoteGatewayConfig,
   RemoteGatewayStatus,
+  RemoteListDirResult,
   RemoteMachineInput,
   RemoteMachineView,
+  RemoteMkdirResult,
   RemoteProbeResult
 } from '../shared/remoteMachines';
 import type { AttachWant } from '../shared/attachDialog';
@@ -2085,6 +2087,10 @@ const api = {
     ipcRenderer.invoke('remote:gatewayStatus'),
   remoteSaveGatewayConfig: (cfg: Partial<RemoteGatewayConfig>): Promise<{ ok: boolean; status?: RemoteGatewayStatus; error?: string }> =>
     ipcRenderer.invoke('remote:saveGatewayConfig', cfg),
+  remoteListDir: (machineId: string, dirPath?: string, showHidden?: boolean): Promise<RemoteListDirResult> =>
+    ipcRenderer.invoke('remote:listDir', machineId, dirPath, showHidden),
+  remoteMkdir: (machineId: string, dirPath: string): Promise<RemoteMkdirResult> =>
+    ipcRenderer.invoke('remote:mkdir', machineId, dirPath),
   onRemoteUpdated: (cb: () => void): (() => void) => {
     const fn = (): void => cb();
     ipcRenderer.on('remote:updated', fn);

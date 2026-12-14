@@ -6598,6 +6598,27 @@ ipcMain.handle('remote:saveGatewayConfig', async (_evt, cfg: unknown) => {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 });
+ipcMain.handle('remote:listDir', async (_evt, machineId: unknown, dirPath?: unknown, showHidden?: unknown) => {
+  try {
+    return await remoteManager.listRemoteDir(
+      String(machineId ?? ''),
+      typeof dirPath === 'string' ? dirPath : undefined,
+      showHidden === true
+    );
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('remote:mkdir', async (_evt, machineId: unknown, dirPath: unknown) => {
+  try {
+    return await remoteManager.mkdirRemoteDir(
+      String(machineId ?? ''),
+      typeof dirPath === 'string' ? dirPath : ''
+    );
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
 
 ipcMain.handle('kg:status', () => knowledge.status());
 ipcMain.handle('kg:list', () => knowledge.list());
