@@ -1665,7 +1665,7 @@ export function useHive(config: HarnessConfig | null): void {
     // a resume + unlock that arrive back-to-back (main also coalesces on its side).
     const REVIVE_DEBOUNCE_MS = 8000;
 
-    const revive = async (deadId: string): Promise<void> => {
+    const revive = async (deadId: string, reasonLabel = 'revived after sleep'): Promise<void> => {
       const now = Date.now();
       if (now - (reviving.current[deadId] ?? 0) < REVIVE_DEBOUNCE_MS) return;
       reviving.current[deadId] = now; // claim BEFORE any await so re-entry can't double-spawn
@@ -1674,10 +1674,12 @@ export function useHive(config: HarnessConfig | null): void {
       if (!a) return;
       try {
         const cfg = await window.cth.getConfig();
+        const isRemote = Boolean(a.remoteMachineId);
         // Isolated agents run inside their worktree (a.cwd is the base repo); re-enter
         // it if it still exists, else fall back to the base cwd — same as restoreTeam.
+        // Remote agents keep their remote cwd verbatim without local git probes.
         let cwd = a.cwd;
-        if (a.worktreePath && (await window.cth.gitIsRepo(a.worktreePath))) cwd = a.worktreePath;
+        if (!isRemote && a.worktreePath && (await window.cth.gitIsRepo(a.worktreePath))) cwd = a.worktreePath;
         // 'revive': the process died on its own while the machine slept and we are
         // about to start it again in the same folder. Without this main removed
         // that folder, uncommitted work and all, a line before the respawn.
@@ -1691,11 +1693,12 @@ export function useHive(config: HarnessConfig | null): void {
         // On the model last seen running (0.5.3 bug 2), same rule as the restore.
         const command = commandWithModel(a.command, a.model, provider) || buildSpawnCommand(cfg, a.model, provider);
         const [exe, ...args] = tokenizeCommand(command);
+        const remoteFields = isRemote ? { remoteMachineId: a.remoteMachineId, remoteCwd: cwd } : {};
         const hive = a.isGod
-          ? { id: a.id, name: a.name, cwd, provider, isGod: true, role: roleForHiveSpawn(a) }
+          ? { id: a.id, name: a.name, cwd, provider, isGod: true, role: roleForHiveSpawn(a), ...remoteFields }
           : a.isAssistant
-          ? { id: a.id, name: a.name, cwd, provider, isAssistant: true, role: roleForHiveSpawn(a) }
-          : { id: a.id, name: a.name, cwd, provider, role: roleForHiveSpawn(a) };
+          ? { id: a.id, name: a.name, cwd, provider, isAssistant: true, role: roleForHiveSpawn(a), ...remoteFields }
+          : { id: a.id, name: a.name, cwd, provider, role: roleForHiveSpawn(a), ...remoteFields };
         // Spawn at the terminal's real grid so the TUI's absolute cursor moves land
         // in the right cells (a size mismatch scatters the redraw).
         const entry = acquireTerminal(deadId);
@@ -1709,16 +1712,17 @@ export function useHive(config: HarnessConfig | null): void {
           args,
           cols,
           rows,
+          ...remoteFields,
           // The worktree (if any) already exists on disk — re-enter it, do NOT
           // re-isolate (that conflicts on the existing path/branch).
           isolate: false,
           // Reattach the agent's prior session so no context is lost on revive.
-          resume: true,
+          resume: !isRemote,
           hive
         });
         if (res.ok) {
           reviving.current[deadId] = Date.now(); // re-stamp so the debounce covers the spawn
-          useStore.getState().updateAgent(a.id, { status: 'idle', action: 'revived after sleep' });
+          useStore.getState().updateAgent(a.id, { exit: undefined, status: 'idle', action: reasonLabel });
         } else {
           delete reviving.current[deadId]; // let a later power:resume retry it
           console.error('[autorevive] respawn failed for', a.id, res.error);
@@ -1729,10 +1733,29 @@ export function useHive(config: HarnessConfig | null): void {
       }
     };
 
-    return window.cth.onPowerResume?.((e) => {
+    const offPower = window.cth.onPowerResume?.((e) => {
       const dead = Array.isArray(e?.dead) ? e.dead : [];
       if (!dead.length) return; // healthy wake — nothing wedged, no-op
-      for (const id of dead) void revive(id);
+      for (const id of dead) void revive(id, 'revived after sleep');
     });
+    const offRemoteReconnect = window.cth.onRemoteMachineReconnected?.((machineId) => {
+      const agents = useStore.getState().agents;
+      for (const a of agents) {
+        if (
+          a.remoteMachineId === machineId
+          && !a.archived
+          && !a.neverStarted
+          && a.status !== 'sleeping'
+          && a.ptyId
+          && Boolean(a.exit)
+        ) {
+          void revive(a.ptyId, 'reconnected to remote machine');
+        }
+      }
+    });
+    return () => {
+      offPower?.();
+      offRemoteReconnect?.();
+    };
   }, [config?.onboardingComplete]);
 }

@@ -104,6 +104,7 @@ export interface RemoteWorkerGatewayDeps {
   getWorkerScriptPath: () => string;
   handleWorkRpc: (method: string, pathname: string, body: unknown) => Promise<{ status: number; body: unknown }>;
   onChanged?: () => void;
+  onMachineReconnected?: (machineId: string) => void;
   onSecurityEvent?: (ev: RemoteSecurityAuditEvent) => void;
   handshakeTimeoutMs?: number;
   rateLimit?: HandshakeRateLimitOptions;
@@ -836,6 +837,7 @@ export class RemoteWorkerGateway {
             : []
         });
         this.deps.onChanged?.();
+        try { this.deps.onMachineReconnected?.(machineId); } catch { /* ignore */ }
       }
     };
 
@@ -956,6 +958,7 @@ export class RemoteWorkerGateway {
         detectedClis: Array.isArray(msg.detectedClis) ? msg.detectedClis.filter((x): x is string => typeof x === 'string') : []
       });
       this.deps.onChanged?.();
+      try { this.deps.onMachineReconnected?.(node.machineId); } catch { /* ignore */ }
       return;
     }
 

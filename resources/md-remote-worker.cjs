@@ -1685,10 +1685,90 @@ async function main() {
   const localToken = crypto.randomBytes(20).toString('hex');
   const pendingRpc = new Map();
   const sessions = new Map(); // ptyId -> { handle, seq, ring: [] }
+  const agentsRootDir = path.join(os.homedir(), '.munder-worker', 'agents');
   let activeWs = null;
   let stopping = false;
+  let flushingOutbox = false;
   let backoffIdx = 0;
   const BACKOFF_MS = [1000, 2000, 5000, 10000];
+
+  function sendInternalWorkRpc(ws, pathname, body, timeoutMs = 15_000) {
+    return new Promise((resolve) => {
+      const reqId = `obx-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      const timer = setTimeout(() => {
+        pendingRpc.delete(reqId);
+        resolve({ status: 504, body: { ok: false, error: 'Outbox RPC timeout' } });
+      }, timeoutMs);
+      pendingRpc.set(reqId, {
+        timer,
+        onRes: (status, resBody) => resolve({ status, body: resBody })
+      });
+      const sent = ws.sendJson({
+        type: 'work.rpc',
+        reqId,
+        method: 'POST',
+        path: pathname,
+        body
+      });
+      if (!sent) {
+        clearTimeout(timer);
+        pendingRpc.delete(reqId);
+        resolve({ status: 503, body: { ok: false, error: 'WebSocket not open' } });
+      }
+    });
+  }
+
+  async function flushRemoteOutboxes() {
+    if (flushingOutbox || !activeWs || stopping) return;
+    flushingOutbox = true;
+    try {
+      if (!fs.existsSync(agentsRootDir)) return;
+      const agentDirs = fs.readdirSync(agentsRootDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+      for (const d of agentDirs) {
+        if (!activeWs || stopping) break;
+        const outboxDir = path.join(agentsRootDir, d.name, 'outbox');
+        if (!fs.existsSync(outboxDir)) continue;
+        const files = fs.readdirSync(outboxDir).filter((f) => f.endsWith('.json')).sort();
+        if (files.length === 0) continue;
+        const sentDir = path.join(outboxDir, '.sent');
+        for (const f of files) {
+          if (!activeWs || stopping) break;
+          const full = path.join(outboxDir, f);
+          let parsed;
+          try {
+            parsed = JSON.parse(fs.readFileSync(full, 'utf8'));
+          } catch {
+            continue;
+          }
+          const route = typeof parsed.mdWorkRoute === 'string' && parsed.mdWorkRoute.startsWith('/work/')
+            ? parsed.mdWorkRoute
+            : '/work/hive-mail';
+          const rpcBody = parsed.mdWorkPayload && typeof parsed.mdWorkPayload === 'object'
+            ? parsed.mdWorkPayload
+            : {
+                from: parsed.from || d.name,
+                to: parsed.to || 'god',
+                act: parsed.act || 'inform',
+                subject: parsed.subject || '',
+                body: parsed.body || '',
+                conversation: parsed.conversation || undefined,
+                requires_reply: Boolean(parsed.requires_reply)
+              };
+          const out = await sendInternalWorkRpc(activeWs, route, rpcBody, route === '/work/report' ? 60_000 : 15_000);
+          if (out.status >= 200 && out.status < 300) {
+            try {
+              fs.mkdirSync(sentDir, { recursive: true });
+              fs.renameSync(full, path.join(sentDir, f));
+            } catch { /* ignore */ }
+          }
+        }
+      }
+    } catch { /* best-effort flush */ } finally {
+      flushingOutbox = false;
+    }
+  }
+  const outboxFlushTimer = setInterval(() => { void flushRemoteOutboxes(); }, 15_000);
+  if (typeof outboxFlushTimer.unref === 'function') outboxFlushTimer.unref();
 
   // Local loopback HTTP proxy so remote child CLIs' `md-work.cjs` & hooks tunnel over WebSocket
   const localProxy = http.createServer((req, res) => {
@@ -1774,12 +1854,16 @@ async function main() {
       if (entry) {
         clearTimeout(entry.timer);
         pendingRpc.delete(msg.reqId);
-        const buf = Buffer.from(JSON.stringify(msg.body ?? {}), 'utf8');
-        entry.res.writeHead(msg.status || 200, {
-          'content-type': 'application/json; charset=utf-8',
-          'content-length': String(buf.length)
-        });
-        entry.res.end(buf);
+        if (typeof entry.onRes === 'function') {
+          entry.onRes(msg.status || 200, msg.body ?? {});
+        } else if (entry.res) {
+          const buf = Buffer.from(JSON.stringify(msg.body ?? {}), 'utf8');
+          entry.res.writeHead(msg.status || 200, {
+            'content-type': 'application/json; charset=utf-8',
+            'content-length': String(buf.length)
+          });
+          entry.res.end(buf);
+        }
       }
       return;
     }
@@ -1820,8 +1904,9 @@ async function main() {
           return;
         }
         const safeAgent = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
-        const agentWorkDir = path.join(os.homedir(), '.munder-worker', 'agents', safeAgent);
-        fs.mkdirSync(agentWorkDir, { recursive: true });
+        const agentWorkDir = path.join(agentsRootDir, safeAgent);
+        const outboxDir = path.join(agentWorkDir, 'outbox');
+        fs.mkdirSync(outboxDir, { recursive: true });
         const mdWorkPath = path.join(agentWorkDir, 'md-work.cjs');
         if (typeof p.mdWorkSource === 'string' && p.mdWorkSource.length > 0) {
           fs.writeFileSync(mdWorkPath, p.mdWorkSource, 'utf8');
@@ -1859,6 +1944,7 @@ async function main() {
           MD_WORK_CLI: mdWorkPath,
           MD_WORKER_ID: agentId,
           AGENT_ID: agentId,
+          MD_HIVE_OUTBOX: outboxDir,
           NO_PROXY: noProxy,
           no_proxy: noProxy
         };
@@ -2018,6 +2104,7 @@ async function main() {
             detectedClis: clis,
             activePtyIds: [...sessions.keys()]
           });
+          void flushRemoteOutboxes();
         },
         onMessage(msg, ws) {
           handleControlMessage(msg, ws);
@@ -2192,6 +2279,7 @@ async function main() {
             detectedClis: clis,
             activePtyIds: [...sessions.keys()]
           });
+          void flushRemoteOutboxes();
           return;
         }
 

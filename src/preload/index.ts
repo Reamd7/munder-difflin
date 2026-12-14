@@ -714,11 +714,11 @@ const api = {
    *  spawned, and the terminal draws the card; the agent still exists. */
   /** `codexFolders`: a hive Codex start held, nothing spawned,
    *  until the person allows these project `.codex` folders (codexAllowFolder). */
-  spawnPty: (opts: SpawnPtyOptions): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
+  spawnPty: (opts: SpawnPtyOptions): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean | 'remote'; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
     ipcRenderer.invoke('pty:spawn', opts),
   /** Allow the folders this pty's held Codex start named, and start
    *  it. The result is the spawn's. */
-  codexAllowFolder: (id: string): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
+  codexAllowFolder: (id: string): Promise<{ ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean | 'remote'; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; codexFolders?: string[] }> =>
     ipcRenderer.invoke('codex:allowFolder', id),
   /** This pty's Codex start is held for these folders (the card over
    *  the terminal), or null once it is allowed, stopped or no longer needed. */
@@ -2099,6 +2099,13 @@ const api = {
     const fn = (): void => cb();
     ipcRenderer.on('remote:updated', fn);
     return () => ipcRenderer.removeListener('remote:updated', fn);
+  },
+  onRemoteMachineReconnected: (cb: (machineId: string) => void): (() => void) => {
+    const fn = (_evt: unknown, machineId: string): void => {
+      if (typeof machineId === 'string' && machineId) cb(machineId);
+    };
+    ipcRenderer.on('remote:machineReconnected', fn);
+    return () => ipcRenderer.removeListener('remote:machineReconnected', fn);
   },
 
 };

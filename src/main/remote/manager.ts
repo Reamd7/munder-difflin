@@ -117,6 +117,7 @@ export interface RemoteExecutionManagerDeps {
   handleWorkRpc: (method: string, pathname: string, body: unknown) => Promise<{ status: number; body: unknown }>;
   resolveResourcePath?: (filename: string) => string;
   onUpdated?: () => void;
+  onMachineReconnected?: (machineId: string) => void;
   now?: () => number;
   handshakeTimeoutMs?: number;
   rateLimit?: HandshakeRateLimitOptions;
@@ -257,7 +258,7 @@ function defaultResolveResource(filename: string): string {
 export class RemoteExecutionManager {
   readonly store: RemoteMachineStore;
   readonly gateway: RemoteWorkerGateway;
-  private readonly sshSessionCounts = new Map<string, number>();
+  private readonly sshSessions = new Map<string, Set<string>>();
   private readonly sshLatency = new Map<string, number>();
 
   constructor(private readonly deps: RemoteExecutionManagerDeps) {
@@ -273,6 +274,7 @@ export class RemoteExecutionManager {
       getWorkerScriptPath: () => this.resolveResource('md-remote-worker.cjs'),
       handleWorkRpc: deps.handleWorkRpc,
       onChanged: () => this.deps.onUpdated?.(),
+      onMachineReconnected: (machineId) => this.deps.onMachineReconnected?.(machineId),
       handshakeTimeoutMs: deps.handshakeTimeoutMs,
       rateLimit: deps.rateLimit,
       now: deps.now
@@ -359,7 +361,7 @@ export class RemoteExecutionManager {
       deviceId = sec.deviceId;
       deviceFingerprint = sec.deviceFingerprint;
     } else {
-      activeSessionCount = this.sshSessionCounts.get(row.id) ?? 0;
+      activeSessionCount = this.sshSessions.get(row.id)?.size ?? 0;
       latencyMs = this.sshLatency.get(row.id) ?? null;
       encrypted = true;
       securityMode = 'ssh';
@@ -420,14 +422,36 @@ export class RemoteExecutionManager {
     };
   }
 
+  findMachine(idOrName: string): RemoteMachineRow | null {
+    const key = (idOrName ?? '').trim();
+    if (!key) return null;
+    const direct = this.store.get(key);
+    if (direct) return direct;
+    const lower = key.toLowerCase();
+    return this.store.list().find((m) => m.name.toLowerCase() === lower) ?? null;
+  }
+
   deleteMachine(id: string): boolean {
-    this.gateway.disconnectMachine(id);
+    const activeSsh = this.sshSessions.get(id);
+    if (activeSsh && activeSsh.size > 0) {
+      const ptyManager = this.deps.getPtyManager();
+      for (const ptyId of [...activeSsh]) {
+        try { ptyManager.kill(ptyId); } catch { /* ignore */ }
+      }
+      this.sshSessions.delete(id);
+    }
+    this.gateway.disconnectMachine(id, 'Remote machine deleted');
     const ok = this.store.delete(id);
     this.deps.onUpdated?.();
     return ok;
   }
 
   rotateToken(id: string): RemoteBootstrapInfo {
+    const machine = this.store.get(id);
+    if (!machine) throw new Error(`Remote machine not found: ${id}`);
+    if (machine.mode !== 'agent') {
+      throw new Error(`Remote machine "${machine.name}" uses SSH mode and does not support Agent Daemon tokens`);
+    }
     this.gateway.disconnectMachine(id);
     this.store.rotateToken(id);
     this.deps.onUpdated?.();
@@ -437,6 +461,9 @@ export class RemoteExecutionManager {
   getBootstrap(id: string): RemoteBootstrapInfo {
     const machine = this.store.get(id);
     if (!machine) throw new Error(`Remote machine not found: ${id}`);
+    if (machine.mode !== 'agent') {
+      throw new Error(`Remote machine "${machine.name}" uses SSH mode and does not support Agent Daemon bootstrap commands`);
+    }
     const token = this.store.getToken(id);
     const ticket = this.store.createBootstrapTicket(id);
     const gw = this.gateway.status();
@@ -600,9 +627,16 @@ export class RemoteExecutionManager {
         owner
       );
       if (!res.ok) return { ok: false, error: res.error ?? 'Failed to spawn SSH session' };
-      this.sshSessionCounts.set(machine.id, (this.sshSessionCounts.get(machine.id) ?? 0) + 1);
+      let set = this.sshSessions.get(machine.id);
+      if (!set) { set = new Set(); this.sshSessions.set(machine.id, set); }
+      set.add(opts.id);
       this.deps.onUpdated?.();
-      return { ok: true, cwd: remoteCwd, ...(seedPrompt ? { seedPrompt } : {}) };
+      return {
+        ok: true,
+        cwd: remoteCwd,
+        ...(seedPrompt ? { seedPrompt } : {}),
+        ...(opts.resume ? { resumed: false, resumeNotFound: 'remote' as const } : {})
+      };
     }
 
     // Scheme B: Outbound WebSocket Agent Daemon
@@ -638,15 +672,23 @@ export class RemoteExecutionManager {
     return {
       ok: true,
       cwd: spawned.resolvedCwd ?? remoteCwd,
-      ...(seedPrompt ? { seedPrompt } : {})
+      ...(seedPrompt ? { seedPrompt } : {}),
+      ...(opts.resume ? { resumed: false, resumeNotFound: 'remote' as const } : {})
     };
   }
 
-  noteSshExit(machineId: string | undefined): void {
+  noteSshExit(machineId: string | undefined, ptyId?: string): void {
     if (!machineId) return;
-    const cur = this.sshSessionCounts.get(machineId) ?? 0;
-    if (cur <= 1) this.sshSessionCounts.delete(machineId);
-    else this.sshSessionCounts.set(machineId, cur - 1);
+    const set = this.sshSessions.get(machineId);
+    if (set) {
+      if (ptyId) {
+        set.delete(ptyId);
+      } else {
+        const first = set.values().next().value;
+        if (first !== undefined) set.delete(first);
+      }
+      if (set.size === 0) this.sshSessions.delete(machineId);
+    }
     this.deps.onUpdated?.();
   }
 

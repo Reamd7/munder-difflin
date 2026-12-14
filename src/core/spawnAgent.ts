@@ -92,7 +92,7 @@ export type AgentSpawnOptions = SpawnOptions & { hive?: AgentMeta; isolate?: boo
   remoteCwd?: string;
 };
 
-export type SpawnResult = { ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; signedIn?: boolean; codexFolders?: string[] };
+export type SpawnResult = { ok: boolean; error?: string; cwd?: string; worktreePath?: string; resumeNotFound?: boolean | 'remote'; resumed?: boolean; seedPrompt?: string; cliMissing?: CliMissingState; signedIn?: boolean; codexFolders?: string[] };
 
 /** What the spawn path reads and writes that belongs to its host. In the app
  *  every field is the index.ts object of the same name. `O` is the window
@@ -222,6 +222,9 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
           startedAt: Date.now()
         });
         syncKeepAwake();
+        if (opts.resume) {
+          return { ...res, resumed: false, resumeNotFound: 'remote' };
+        }
       }
       return res;
     }

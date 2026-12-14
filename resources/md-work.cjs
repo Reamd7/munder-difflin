@@ -86,7 +86,7 @@ function postJson(endpoint, pathname, token, body, timeoutMs = 15_000) {
   });
 }
 
-function fallbackOutboxDrop(act, subject, payload) {
+function fallbackOutboxDrop(act, subject, payload, route) {
   const outboxDir = process.env.MD_HIVE_OUTBOX;
   if (!outboxDir) return false;
   fs.mkdirSync(outboxDir, { recursive: true });
@@ -97,18 +97,38 @@ function fallbackOutboxDrop(act, subject, payload) {
     id,
     conversation: process.env.MD_TICKET_ID || 'superagent',
     in_reply_to: null,
-    from: process.env.MD_WORKER_ID || 'worker',
-    to: 'god',
+    from: (payload && payload.from) || process.env.MD_WORKER_ID || process.env.AGENT_ID || 'worker',
+    to: (payload && payload.to) || 'god',
     act,
     subject,
-    body: JSON.stringify(payload),
+    body: typeof (payload && payload.body) === 'string' && route === '/work/hive-mail'
+      ? payload.body
+      : JSON.stringify(payload),
     hops: 0,
-    requires_reply: false,
-    created_at: new Date().toISOString()
+    requires_reply: Boolean(payload && payload.requires_reply),
+    created_at: new Date().toISOString(),
+    ...(route ? { mdWorkRoute: route, mdWorkPayload: payload } : {})
   };
   fs.writeFileSync(tmp, JSON.stringify(msg, null, 2), 'utf8');
   fs.renameSync(tmp, file);
   return true;
+}
+
+async function postOrQueueOutbox(endpoint, token, route, payload, fallbackMeta, timeoutMs = 15_000) {
+  if (endpoint && token) {
+    try {
+      return await postJson(endpoint, route, token, payload, timeoutMs);
+    } catch (err) {
+      if (fallbackOutboxDrop(fallbackMeta.act, fallbackMeta.subject, payload, route)) {
+        return { ok: true, via: 'outbox_fallback', error: err instanceof Error ? err.message : String(err) };
+      }
+      throw err;
+    }
+  }
+  if (fallbackOutboxDrop(fallbackMeta.act, fallbackMeta.subject, payload, route)) {
+    return { ok: true, via: 'outbox_fallback' };
+  }
+  throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
 }
 
 async function main() {
@@ -135,16 +155,16 @@ async function main() {
       question: flags.question || undefined,
       memoryNote: flags.memory || undefined
     };
-    if (endpoint && token) {
-      const res = await postJson(endpoint, '/work/report', token, payload, state === 'ready' ? 120_000 : 15_000);
-      console.log(JSON.stringify(res));
-      return;
-    }
-    if (fallbackOutboxDrop(state === 'ready' ? 'done' : 'inform', `[md-work:${state}] ${summary.slice(0, 60)}`, payload)) {
-      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
-      return;
-    }
-    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+    const res = await postOrQueueOutbox(
+      endpoint,
+      token,
+      '/work/report',
+      payload,
+      { act: state === 'ready' ? 'done' : 'inform', subject: `[md-work:${state}] ${summary.slice(0, 60)}` },
+      state === 'ready' ? 120_000 : 15_000
+    );
+    console.log(JSON.stringify(res));
+    return;
   }
 
   if (cmd === 'handback') {
@@ -161,16 +181,15 @@ async function main() {
       assignmentId: flags.assignment || process.env.MD_ASSIGNMENT_ID || undefined,
       reason
     };
-    if (endpoint && token) {
-      const res = await postJson(endpoint, '/work/handback', token, payload);
-      console.log(JSON.stringify(res));
-      return;
-    }
-    if (fallbackOutboxDrop('inform', `[md-work:handback] ${eventId}`, payload)) {
-      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
-      return;
-    }
-    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+    const res = await postOrQueueOutbox(
+      endpoint,
+      token,
+      '/work/handback',
+      payload,
+      { act: 'inform', subject: `[md-work:handback] ${eventId}` }
+    );
+    console.log(JSON.stringify(res));
+    return;
   }
 
   if (cmd === 'remember' || (cmd === 'memory' && args[1] === 'remember')) {
@@ -194,16 +213,15 @@ async function main() {
       threadId: flags.thread || process.env.MD_THREAD_ID || undefined,
       project: flags.project || path.basename(process.cwd())
     };
-    if (endpoint && token) {
-      const res = await postJson(endpoint, '/work/remember', token, payload);
-      console.log(JSON.stringify(res, null, 2));
-      return;
-    }
-    if (fallbackOutboxDrop('inform', `[md-work:remember] ${content.slice(0, 60)}`, payload)) {
-      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
-      return;
-    }
-    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+    const res = await postOrQueueOutbox(
+      endpoint,
+      token,
+      '/work/remember',
+      payload,
+      { act: 'inform', subject: `[md-work:remember] ${content.slice(0, 60)}` }
+    );
+    console.log(JSON.stringify(res, null, 2));
+    return;
   }
 
   if (cmd === 'memory' && args[1] === 'search') {
@@ -270,24 +288,24 @@ async function main() {
       console.error('Usage: md-work mail send --to <id|god> --act <inform|request|done|ask> --subject "..." --body "..."');
       process.exit(2);
     }
-    if (endpoint && token) {
-      const res = await postJson(endpoint, '/work/hive-mail', token, {
-        from,
-        to,
-        act,
-        subject,
-        body,
-        conversation: flags.conversation || process.env.MD_TICKET_ID || undefined,
-        requires_reply: flags['requires-reply'] === 'true' || flags.requires_reply === 'true'
-      });
-      console.log(JSON.stringify(res));
-      return;
-    }
-    if (fallbackOutboxDrop(act, subject || '[md-work:mail]', { to, body })) {
-      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
-      return;
-    }
-    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+    const mailPayload = {
+      from,
+      to,
+      act,
+      subject,
+      body,
+      conversation: flags.conversation || process.env.MD_TICKET_ID || undefined,
+      requires_reply: flags['requires-reply'] === 'true' || flags.requires_reply === 'true'
+    };
+    const res = await postOrQueueOutbox(
+      endpoint,
+      token,
+      '/work/hive-mail',
+      mailPayload,
+      { act, subject: subject || '[md-work:mail]' }
+    );
+    console.log(JSON.stringify(res));
+    return;
   }
 
   if (cmd === 'mail' && args[1] === 'inbox') {

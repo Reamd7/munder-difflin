@@ -69,7 +69,7 @@ export interface RespawnSpawnOptions {
 /** The two main-process calls this needs, injected so tests can fake them. */
 export interface RespawnDeps {
   gitIsRepo: (path: string) => Promise<boolean>;
-  spawnPty: (opts: RespawnSpawnOptions) => Promise<{ ok: boolean; error?: string; seedPrompt?: string; resumeNotFound?: boolean }>;
+  spawnPty: (opts: RespawnSpawnOptions) => Promise<{ ok: boolean; error?: string; seedPrompt?: string; resumeNotFound?: boolean | 'remote' }>;
 }
 
 export type RespawnResult =

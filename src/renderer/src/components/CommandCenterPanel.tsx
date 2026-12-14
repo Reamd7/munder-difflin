@@ -535,6 +535,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       const command = opts.command ?? buildSpawnCommand(cfg, model, provider);
       if (opts.command) updateAgent(a.id, { command: command.trim(), model });
       const [exe, ...args] = tokenizeCommand(command.trim());
+      const isRemote = Boolean(a.remoteMachineId);
       const hive = {
         id: a.id,
         name: a.name,
@@ -542,51 +543,43 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
         provider,
         isGod: a.isGod,
         isAssistant: a.isAssistant,
-        role: roleForHiveSpawn(a)
+        role: roleForHiveSpawn(a),
+        ...(isRemote ? { remoteMachineId: a.remoteMachineId, remoteCwd: a.cwd } : {})
       };
       const res = await window.cth.spawnPty({
         id: a.ptyId,
-        cwd: a.worktreePath ?? a.cwd,
+        cwd: isRemote ? a.cwd : (a.worktreePath ?? a.cwd),
         command: exe,
         args,
         provider,
         cols,
         rows,
         hive,
+        ...(isRemote ? { remoteMachineId: a.remoteMachineId, remoteCwd: a.cwd } : {}),
         resume,
         resumeSessionId,
-        // "Restart & Continue" wants the hard failure (see resumeOptional). A
-        // model change must NOT ask for one: the checks above can only see the
-        // registry's session id, and whether a session can really be reopened is
-        // known in the main process — a Codex rollout has to be in some agent's
-        // CODEX_HOME (spawnAgent). With requireResume the main process refused the
-        // spawn outright, and the old process had already been killed, so a model
-        // change on a Codex agent whose rollout had moved left the agent with NO
-        // process at all. Without it the main process starts a fresh session, which
-        // is what "resume if you can" asked for.
-        requireResume: resume && opts.resumeOptional !== true
+        // Remote agents do not support cross-host resume yet, so never trigger
+        // a hard requireResume failure for them.
+        requireResume: !isRemote && resume && opts.resumeOptional !== true
       });
       if (!res.ok) throw new Error(res.error ?? 'Restart failed.');
       const continued = resume && res.resumed === true;
-      if (resume && !continued && opts.resumeOptional !== true) {
+      const remoteFreshResume = isRemote && res.resumeNotFound === 'remote';
+      if (resume && !continued && !remoteFreshResume && opts.resumeOptional !== true) {
         throw new Error('Resume was refused; no replacement session was accepted.');
       }
       if (resume) {
-        // The replacement is accepted, so NOW the old terminal can go. A blank
-        // xterm can retain corrupt renderer/DOM/subscription state even after
-        // its PTY is healthy, which is why the resume path replaces it at all.
-        // The spawn answer beat the CLI's first frame, so no startup output is
-        // missed, and the remount's attach asks the pty for a redraw for
-        // anything it raced. Bump the key so React remounts only this agent's
-        // terminal card.
         disposeTerminal(a.ptyId);
         acquireTerminal(a.ptyId);
         updateAgent(a.id, {
           terminalGeneration: (a.terminalGeneration ?? 0) + 1,
           status: 'idle',
-          // An optional resume that came back fresh still owns this pty id, so
-          // its terminal is remounted the same way; only the word changes.
-          action: continued ? 'recreating terminal…' : 'starting a fresh session…'
+          exit: undefined,
+          action: continued
+            ? 'recreating terminal…'
+            : remoteFreshResume
+              ? 'restarted fresh on remote (remote resume unsupported)'
+              : 'starting a fresh session…'
         });
       }
       if (res.ok) {

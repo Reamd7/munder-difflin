@@ -68,6 +68,7 @@ import { SuperAgentRuntime } from './superagent/runtime';
 import { RemoteExecutionManager } from './remote/manager';
 import { createWorkspaceFsRouter } from './remote/workspaceFsRouter';
 import { createWorkspaceGitRouter } from './remote/workspaceGitRouter';
+import { isRemoteCliDetected, resolveRemoteSpawnTarget } from './remote/remoteSpawnValidator';
 import { SlackChannelAdapter } from './superagent/channels';
 import type { RemoteGatewayConfig, RemoteMachineInput } from '../shared/remoteMachines';
 import { resolveRoutingPolicy } from '../shared/responder';
@@ -1257,6 +1258,13 @@ function notifyRemoteUpdated(): void {
   }
   notifySuperagentUpdated();
 }
+function notifyRemoteMachineReconnected(machineId: string): void {
+  for (const win of allWindows) {
+    if (!win.isDestroyed()) {
+      try { win.webContents.send('remote:machineReconnected', machineId); } catch { /* window closed */ }
+    }
+  }
+}
 
 function ticketToHiveStatus(status: TicketStatus): 'todo' | 'doing' | 'blocked' | 'done' {
   if (status === 'assigned') return 'doing';
@@ -1547,7 +1555,8 @@ const remoteManager = new RemoteExecutionManager({
   getWorkToken: () => superagent.token,
   handleWorkRpc: (method, pathname, body) => superagent.handleWorkRpc(method, pathname, body),
   resolveResourcePath: (filename) => officePaths().bundled(filename as 'md-work.cjs' | 'md-remote-worker.cjs'),
-  onUpdated: notifyRemoteUpdated
+  onUpdated: notifyRemoteUpdated,
+  onMachineReconnected: notifyRemoteMachineReconnected
 });
 superagent.setRemoteProvider(remoteManager);
 
@@ -1804,7 +1813,7 @@ const worktreeFinalizing = new Map<string, Promise<unknown>>();
 function teardownPty(id: string, reason: TeardownReason): void {
   const exitingRun = agentRuns.get(id);
   if (exitingRun?.opts.remoteMachineId) {
-    remoteManager.noteSshExit(exitingRun.opts.remoteMachineId);
+    remoteManager.noteSshExit(exitingRun.opts.remoteMachineId, id);
   }
   loginWatcher.forget(id); ptyOwners.delete(id); // I2 part 2: nothing to read from a dead pty
   // Ephemeral-worker flag, read BEFORE the cleanup below deletes the entry. All
@@ -3591,7 +3600,7 @@ function resolveSlackTempCwd(): string {
     const agents = Object.values(hive.registry().agents);
     for (let i = agents.length - 1; i >= 0; i -= 1) {
       const a = agents[i];
-      if (a.isGod || !isLive(a) || !a.cwd || !existsSync(a.cwd)) continue;
+      if (a.isGod || a.remoteMachineId || !isLive(a) || !a.cwd || !existsSync(a.cwd)) continue;
       return a.cwd;
     }
   } catch { /* no registry yet */ }
@@ -3623,7 +3632,12 @@ function cloneableAgentIds(): string[] {
 function inboundTempCwd(cloneOf?: string): string {
   if (cloneOf) {
     try {
-      const cwd = hive.registry().agents[cloneOf]?.cwd;
+      const agent = hive.registry().agents[cloneOf];
+      if (agent?.remoteMachineId) {
+        const remotePath = (agent.remoteCwd ?? agent.cwd ?? '').trim();
+        if (remotePath) return remotePath;
+      }
+      const cwd = agent?.cwd;
       if (cwd && existsSync(cwd)) return cwd;
     } catch { /* no registry yet */ }
   }
@@ -7948,6 +7962,8 @@ interface SpawnRequest {
   provider?: AgentProvider;                           // optional explicit provider
   model?: string;                                     // optional --model override (Claude)
   cwd?: string;                                        // repo the worker (and its worktree) runs in
+  remoteMachineId?: string;                            // optional remote machine id or name
+  remoteCwd?: string;                                  // optional verbatim remote directory path
   name?: string;                                       // display name
   slack?: { channel: string; thread_ts: string };     // reply target + where failures surface
   slackAbout?: unknown;                                // 0.5.6: what the brief says about the message (slackAboutOf)
@@ -8375,41 +8391,68 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   // head and the agent's uncommitted changes are not carried.
   const clone = cloneSourceOf(raw.cloneOf);
   const cloneCard = clone ? savedCardOf(roster.read(), clone.id) : null;
-  const cloneCwd = clone?.cwd && existsSync(clone.cwd) ? clone.cwd : '';
-  // A clone of an agent whose folder is not a git repository gets no worktree,
-  // and still never runs in that folder: it starts in a new empty folder of its
-  // own beside the office's worktrees, and may read its source's folder
-  // (founder's test, 15 Oct 2026: a clone of an agent in a plain folder refused
-  // every message it was meant to answer).
-  let cloneFolder = '';
-  if (cloneCwd && !(await isRepo(cloneCwd).catch(() => false))) {
-    const root = join(readConfig().harnessHome ?? hive.root() ?? cloneCwd, 'worktrees');
-    const dir = join(root, workerId.replace(/[^A-Za-z0-9._-]/g, '-'));
-    try {
-      if (!resolve(dir).startsWith(resolve(root) + sep)) throw new Error('unsafe folder name');
-      mkdirSync(dir, { recursive: true });
-      cloneFolder = dir;
-    } catch (e) {
-      fail(`no folder of its own could be made (${e instanceof Error ? e.message : String(e)})`);
-      return;
-    }
-  }
-
-  // Worker request files are hand/LLM-authored, so `~/…` shows up here too — expand
-  // before the existence check (Node reads `~` literally).
-  let cwd = cloneFolder || cloneCwd || (typeof raw.cwd === 'string' && raw.cwd.trim() ? expandTilde(raw.cwd) : '');
-  // A new install has no project folder. A temp may name a folder under <hive>/projects, made here (a git
-  // repository of its own) when it is not, and one that names none on a computer with no project folder works in
-  // <hive>/projects/<its id>.
-  const hiveRootNow = hive.root();
-  try {
-    if (cwd && hiveRootNow && inHiveProjects(hiveRootNow, cwd)) makeHiveProjectFolder(hiveRootNow, cwd);
-    else if (!cwd && hiveRootNow && !(readConfig().registeredRepos ?? []).length) cwd = defaultHiveProjectFolder(hiveRootNow, workerId);
-  } catch (e) {
-    fail(`its project folder could not be made (${e instanceof Error ? e.message : String(e)})`);
+  const remoteTarget = resolveRemoteSpawnTarget(
+    {
+      rawRemoteMachineId: typeof raw.remoteMachineId === 'string' ? raw.remoteMachineId : undefined,
+      rawRemoteCwd: typeof raw.remoteCwd === 'string' ? raw.remoteCwd : undefined,
+      rawCwd: typeof raw.cwd === 'string' ? raw.cwd : undefined,
+      cloneRemoteMachineId: clone?.remoteMachineId,
+      cloneRemoteCwd: clone?.remoteCwd,
+      cloneCwd: clone?.cwd
+    },
+    (idOrName) => remoteManager.findMachine(idOrName)
+  );
+  if (remoteTarget.isRemote && !remoteTarget.ok) {
+    fail(remoteTarget.error);
     return;
   }
-  if (!cwd || !existsSync(cwd)) { fail(`"cwd" missing or not found (${cwd || 'unset'})`); return; }
+  const remoteMachine = remoteTarget.isRemote ? remoteTarget.machine : null;
+  if (remoteMachine && remoteMachine.mode === 'agent' && !remoteManager.gateway.isMachineOnline(remoteMachine.id)) {
+    fail(`remote machine "${remoteMachine.name}" is offline`);
+    return;
+  }
+
+  let cloneCwd = '';
+  let cloneFolder = '';
+  let cwd = '';
+  if (remoteTarget.isRemote) {
+    cwd = remoteTarget.remoteCwd;
+  } else {
+    cloneCwd = clone?.cwd && existsSync(clone.cwd) ? clone.cwd : '';
+    // A clone of an agent whose folder is not a git repository gets no worktree,
+    // and still never runs in that folder: it starts in a new empty folder of its
+    // own beside the office's worktrees, and may read its source's folder
+    // (founder's test, 15 Oct 2026: a clone of an agent in a plain folder refused
+    // every message it was meant to answer).
+    if (cloneCwd && !(await isRepo(cloneCwd).catch(() => false))) {
+      const root = join(readConfig().harnessHome ?? hive.root() ?? cloneCwd, 'worktrees');
+      const dir = join(root, workerId.replace(/[^A-Za-z0-9._-]/g, '-'));
+      try {
+        if (!resolve(dir).startsWith(resolve(root) + sep)) throw new Error('unsafe folder name');
+        mkdirSync(dir, { recursive: true });
+        cloneFolder = dir;
+      } catch (e) {
+        fail(`no folder of its own could be made (${e instanceof Error ? e.message : String(e)})`);
+        return;
+      }
+    }
+
+    // Worker request files are hand/LLM-authored, so `~/…` shows up here too — expand
+    // before the existence check (Node reads `~` literally).
+    cwd = cloneFolder || cloneCwd || (typeof raw.cwd === 'string' && raw.cwd.trim() ? expandTilde(raw.cwd) : '');
+    // A new install has no project folder. A temp may name a folder under <hive>/projects, made here (a git
+    // repository of its own) when it is not, and one that names none on a computer with no project folder works in
+    // <hive>/projects/<its id>.
+    const hiveRootNow = hive.root();
+    try {
+      if (cwd && hiveRootNow && inHiveProjects(hiveRootNow, cwd)) makeHiveProjectFolder(hiveRootNow, cwd);
+      else if (!cwd && hiveRootNow && !(readConfig().registeredRepos ?? []).length) cwd = defaultHiveProjectFolder(hiveRootNow, workerId);
+    } catch (e) {
+      fail(`its project folder could not be made (${e instanceof Error ? e.message : String(e)})`);
+      return;
+    }
+    if (!cwd || !existsSync(cwd)) { fail(`"cwd" missing or not found (${cwd || 'unset'})`); return; }
+  }
 
   // Request line → executable + argv (auto-mode inheritance, tokenization,
   // model-flag dedupe). Pure and unit-tested — see workerLaunch.ts for why this
@@ -8441,16 +8484,26 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
     fail(`refusing spawn: engine command "${bin}" is not a plain command name or an absolute path`);
     return;
   }
-  // Missing-CLI → FAIL FAST. A headless worker has no human to watch an installer,
-  // so we never run the cc49e1e install banner here — we reject and tell god.
-  if (!ptyManager.isCommandAvailable(bin)) { fail(`engine CLI "${bin}" is not installed`); return; }
+  // Missing-CLI → FAIL FAST. For remote machines validate against probed remote CLIs
+  // (never host PATH!); for local machines validate via local ptyManager.
+  if (remoteMachine) {
+    const cliCheck = isRemoteCliDetected(bin, remoteMachine.detectedClis);
+    if (!cliCheck.allowed) {
+      fail(cliCheck.reason ?? `engine CLI "${bin}" is not installed on remote machine "${remoteMachine.name}"`);
+      return;
+    }
+  } else if (!ptyManager.isCommandAvailable(bin)) {
+    fail(`engine CLI "${bin}" is not installed`);
+    return;
+  }
 
-  // default true. A clone in its source's folder always gets a worktree of its
-  // own: it must never write in the folder the agent is working in.
-  const isolate = cloneFolder ? false : !!cloneCwd || raw.isolate !== false;
+  // default true for local. Remote temps run directly in the remote directory without local git worktrees.
+  const isolate = remoteMachine ? false : (cloneFolder ? false : !!cloneCwd || raw.isolate !== false);
   // Base branch the worktree will be cut from (for the ahead-of-base safety check).
   let baseBranch = 'main';
-  try { const br = await getBranch(cwd); if ('current' in br && br.current) baseBranch = br.current; } catch { /* keep default */ }
+  if (!remoteMachine) {
+    try { const br = await getBranch(cwd); if ('current' in br && br.current) baseBranch = br.current; } catch { /* keep default */ }
+  }
 
   const meta: AgentMeta = {
     id: workerId,
@@ -8465,7 +8518,8 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
     // A clone carries its source's capability tags. Unset for a plain temp, so
     // ensureAgent keeps what the id had (nothing).
     ...(clone?.capabilities ? { capabilities: clone.capabilities } : {}),
-    cwd
+    cwd,
+    ...(remoteMachine ? { remoteMachineId: remoteMachine.id, remoteCwd: cwd } : {})
   };
   // The broker grant (URL + a per-worker capability TOKEN, never a secret) is
   // made in spawnAgentCore for every hive agent since 0.5.5, this one included;
@@ -8476,6 +8530,7 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
     id: workerId, cwd, command: bin, cols: 120, rows: 32,
     args: launch.args,
     hive: meta, isolate, provider,
+    ...(remoteMachine ? { remoteMachineId: remoteMachine.id, remoteCwd: cwd } : {}),
     ...(clone ? { mcpAs: clone.id } : {}),
     // In its source's folder with no worktree of its own it is not started at
     // all: spawnAgentCore refuses before the engine runs, and that comes back
@@ -8517,6 +8572,7 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
       args: spawnOpts.args,
       role: meta.role,
       worktreePath: res.worktreePath,
+      ...(remoteMachine ? { remoteMachineId: remoteMachine.id, remoteCwd: cwd } : {}),
       // A clone wears its source's character and accent, from its saved card.
       character: cloneCard?.character ?? (typeof raw.character === 'string' ? raw.character : undefined),
       accent: cloneCard?.accent ?? (typeof raw.accent === 'string' ? raw.accent : undefined)
