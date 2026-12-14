@@ -21,8 +21,14 @@ import type { TicketDeliverySnapshot, VerificationCommandResult } from '../../sh
 export interface RemoteHookFile {
   relPath: string;
   content: string;
-  /** Optional CLI flag injected before the materialized file path (e.g. `-e` for omp, `--settings` for claude). */
+  /** Optional CLI flag injected before the materialized file path (e.g. `-e` for omp/pi, `--settings` for claude). */
   argFlag?: string;
+  /** Optional env var set to the materialized file path (e.g. `GEMINI_CLI_SYSTEM_SETTINGS_PATH`). */
+  envVar?: string;
+  /** Optional env var set to the materialized file's directory (e.g. `CODEX_HOME`, `OPENCODE_CONFIG_DIR`). */
+  envDirVar?: string;
+  /** Number of parent directory hops above `path.dirname(dest)` for `envDirVar` (default 0). */
+  envDirUp?: number;
 }
 
 export interface SshAgentSpawnInput {
@@ -81,7 +87,7 @@ function splitSimpleArgs(raw: string | null | undefined): string[] {
 }
 
 export function buildSshBaseArgs(machine: RemoteMachineRow): string[] {
-  const args: string[] = [];
+  const args: string[] = ['-o', 'BatchMode=yes'];
   if (machine.sshPort && machine.sshPort !== 22) {
     args.push('-p', String(machine.sshPort));
   }
@@ -92,6 +98,17 @@ export function buildSshBaseArgs(machine: RemoteMachineRow): string[] {
     args.push(extra);
   }
   return args;
+}
+
+/** POSIX shell bootstrap that enriches PATH with Homebrew, local bin, Bun, Volta,
+ *  nvm (newest installed Node version), mise, asdf, and fnm shims, and fails fast
+ *  with a clear diagnostic if `node` is still missing. */
+export function buildRemotePosixPathBootstrap(): string {
+  return [
+    'NVM_BIN="$(ls -1d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -n 1)"',
+    'export PATH="${NVM_BIN:+$NVM_BIN:}$HOME/.local/share/mise/shims:$HOME/.asdf/shims:$HOME/.local/share/fnm/aliases/default/bin:$HOME/.fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.volta/bin:$PATH"',
+    'command -v node >/dev/null 2>&1 || { echo "[munder-remote] node not found on remote PATH (checked standard dirs, nvm, mise, asdf, fnm)" >&2; exit 127; }'
+  ].join('; ');
 }
 
 /** Compact remote Node launcher executed via `node -e <script> <base64Payload>`.
@@ -105,18 +122,23 @@ const REMOTE_SSH_LAUNCHER = [
   'fs.mkdirSync(outboxDir,{recursive:true});',
   'const mdWork=path.join(dir,"md-work.cjs");',
   'if(cfg.mdWorkSource)fs.writeFileSync(mdWork,cfg.mdWorkSource,"utf8");',
-  'const extra=[];',
+  'const extra=[],hookEnv={};',
   'for(const hf of(cfg.hookFiles||[])){',
-  'const dest=path.join(dir,path.basename(hf.relPath));',
-  'const txt=hf.content.replace(/\\{\\{MD_WORK_CLI\\}\\}/g,mdWork.replace(/\\\\/g,"/")).replace(/\\{\\{NODE_BIN\\}\\}/g,process.execPath.replace(/\\\\/g,"/"));',
+  'const cleanRel=String(hf.relPath||"").replace(/^[\\\\/]+/,"").split(/[\\\\/]+/).filter(s=>s&&s!=="."&&s!=="..").join(path.sep);',
+  'if(!cleanRel)continue;',
+  'const dest=path.join(dir,cleanRel);',
+  'fs.mkdirSync(path.dirname(dest),{recursive:true});',
+  'const txt=hf.content.replace(/\\{\\{MD_WORK_CLI\\}\\}/g,mdWork.replace(/\\\\/g,"/")).replace(/\\{\\{NODE_BIN\\}\\}/g,process.execPath.replace(/\\\\/g,"/")).replace(/\\{\\{AGENT_WORK_DIR\\}\\}/g,dir.replace(/\\\\/g,"/"));',
   'fs.writeFileSync(dest,txt,"utf8");',
   'if(hf.argFlag)extra.push(hf.argFlag,dest);',
+  'if(hf.envVar)hookEnv[hf.envVar]=dest;',
+  'if(hf.envDirVar){let d=path.dirname(dest);for(let i=0;i<(hf.envDirUp||0);i++)d=path.dirname(d);hookEnv[hf.envDirVar]=d;if(hf.envDirVar==="CODEX_HOME"){try{const srcAuth=path.join(os.homedir(),".codex","auth.json"),dstAuth=path.join(d,"auth.json");if(fs.existsSync(srcAuth)&&!fs.existsSync(dstAuth))fs.copyFileSync(srcAuth,dstAuth);}catch{}}}',
   '}',
   'let cwd=String(cfg.remoteCwd||"~");',
   'if(cwd==="~")cwd=os.homedir();else if(cwd.startsWith("~/")||cwd.startsWith("~\\\\"))cwd=path.join(os.homedir(),cwd.slice(2));',
   'if(!fs.existsSync(cwd)){console.error("[munder-remote] remote cwd does not exist: "+cwd);process.exit(1);}',
   'const noProxy=[process.env.NO_PROXY||process.env.no_proxy||"","127.0.0.1","localhost","::1"].filter(Boolean).join(",");',
-  'const env={...process.env,...(cfg.env||{}),MD_WORK_ENDPOINT:cfg.workEndpoint,MD_WORK_TOKEN:cfg.workToken,MD_WORK_CLI:mdWork,MD_WORKER_ID:cfg.agentId,AGENT_ID:cfg.agentId,MD_HIVE_OUTBOX:outboxDir,NO_PROXY:noProxy,no_proxy:noProxy};',
+  'const env={...process.env,...(cfg.env||{}),...hookEnv,MD_WORK_ENDPOINT:cfg.workEndpoint,MD_WORK_TOKEN:cfg.workToken,MD_WORK_CLI:mdWork,MD_WORKER_ID:cfg.agentId,AGENT_ID:cfg.agentId,MD_HIVE_OUTBOX:outboxDir,NO_PROXY:noProxy,no_proxy:noProxy};',
   'const fullArgs=[...extra,...(cfg.args||[])];',
   'if(cfg.useTmux&&process.platform!=="win32"){',
   'const chk=cp.spawnSync("tmux",["-V"],{stdio:"ignore"});',
@@ -152,7 +174,7 @@ export function buildSshAgentSpawn(input: SshAgentSpawnInput): SshAgentSpawnPlan
   const nodeRun = `node -e "eval(Buffer.from('${launcherB64}','base64').toString('utf8'))" "${b64}"`;
   const remoteCmd = isRemoteWin
     ? nodeRun
-    : `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.volta/bin"; ${nodeRun}`;
+    : `${buildRemotePosixPathBootstrap()}; ${nodeRun}`;
 
   const sshArgs = [
     '-tt',
@@ -176,7 +198,8 @@ const REMOTE_PROBE_SCRIPT = [
   'const os=require("os"),fs=require("fs"),path=require("path");',
   `const clis=${JSON.stringify([...KNOWN_REMOTE_CLIS])};`,
   'const home=os.homedir();',
-  'const extra=process.platform==="win32"?[path.join(process.env.APPDATA||"","npm"),path.join(process.env.LOCALAPPDATA||"","Tern","omp","bin"),path.join(process.env.LOCALAPPDATA||"","agy","bin"),path.join(home,".bun","bin"),path.join(home,".local","bin")]:["/opt/homebrew/bin","/usr/local/bin",path.join(home,".local","bin"),path.join(home,".bun","bin"),path.join(home,".volta","bin")];',
+  'const nvmBins=[];try{const nr=path.join(home,".nvm","versions","node");if(fs.existsSync(nr)){for(const v of fs.readdirSync(nr).sort().reverse()){const b=path.join(nr,v,"bin");if(fs.existsSync(b))nvmBins.push(b);}}}catch{}',
+  'const extra=process.platform==="win32"?[path.join(process.env.APPDATA||"","npm"),path.join(process.env.LOCALAPPDATA||"","Tern","omp","bin"),path.join(process.env.LOCALAPPDATA||"","agy","bin"),path.join(home,".bun","bin"),path.join(home,".local","bin"),process.env.NVM_SYMLINK||""]:[...nvmBins,path.join(home,".local","share","mise","shims"),path.join(home,".asdf","shims"),path.join(home,".local","share","fnm","aliases","default","bin"),path.join(home,".fnm","aliases","default","bin"),"/opt/homebrew/bin","/usr/local/bin",path.join(home,".local","bin"),path.join(home,".bun","bin"),path.join(home,".volta","bin")];',
   'const dirs=[...(process.env.PATH||"").split(path.delimiter),...extra].filter(Boolean);',
   'const exts=process.platform==="win32"?[".exe",".cmd",".bat",""]:[""];',
   'const found=clis.filter(c=>dirs.some(d=>exts.some(e=>{try{return fs.statSync(path.join(d,c+e)).isFile();}catch{return false;}})));',
@@ -220,9 +243,8 @@ export async function probeSshMachine(machine: RemoteMachineRow, timeoutMs = 10_
   const scriptB64 = Buffer.from(REMOTE_PROBE_SCRIPT, 'utf8').toString('base64');
   const remoteCmd = machine.platform === 'win32'
     ? `node -e "eval(Buffer.from('${scriptB64}','base64').toString('utf8'))"`
-    : `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin"; node -e "eval(Buffer.from('${scriptB64}','base64').toString('utf8'))"`;
+    : `${buildRemotePosixPathBootstrap()}; node -e "eval(Buffer.from('${scriptB64}','base64').toString('utf8'))"`;
   const args = [
-    '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=8',
     '-o', 'StrictHostKeyChecking=accept-new',
     ...buildSshBaseArgs(machine),
@@ -319,9 +341,8 @@ function runSshNodeScript<T>(
   const nodeRun = `node -e "eval(Buffer.from('${scriptB64}','base64').toString('utf8'))" "${payloadB64}"`;
   const remoteCmd = machine.platform === 'win32'
     ? nodeRun
-    : `export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.bun/bin"; ${nodeRun}`;
+    : `${buildRemotePosixPathBootstrap()}; ${nodeRun}`;
   const args = [
-    '-o', 'BatchMode=yes',
     '-o', 'ConnectTimeout=10',
     '-o', 'StrictHostKeyChecking=accept-new',
     ...buildSshBaseArgs(machine),

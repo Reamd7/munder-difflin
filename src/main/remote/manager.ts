@@ -210,6 +210,173 @@ function buildRemoteClaudeSettings(): string {
   }, null, 2);
 }
 
+/** Remote ESM plugin for OpenCode (`OPENCODE_CONFIG_DIR`), posting lifecycle hooks to MD_WORK_ENDPOINT/work/hook. */
+const REMOTE_OPENCODE_HTTP_PLUGIN = `import http from 'node:http';
+const ENDPOINT = process.env.MD_WORK_ENDPOINT || '';
+const TOKEN = process.env.MD_WORK_TOKEN || '';
+const AGENT = process.env.AGENT_ID || process.env.MD_WORKER_ID || null;
+function post(payload) {
+  try {
+    if (!ENDPOINT || !TOKEN) return;
+    payload.agent_id = payload.agent_id || AGENT;
+    const url = new URL('/work/hook', ENDPOINT);
+    const body = Buffer.from(JSON.stringify(payload), 'utf8');
+    const req = http.request({
+      hostname: url.hostname,
+      port: url.port,
+      path: url.pathname,
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(body.length),
+        'authorization': 'Bearer ' + TOKEN
+      },
+      timeout: 5000
+    });
+    req.on('error', () => {});
+    req.end(body);
+  } catch (_) {}
+}
+export const HiveBridge = async () => ({
+  event: async (input) => {
+    try { if (input && input.event && input.event.type === 'session.idle') post({ hook_event_name: 'Stop' }); } catch (_) {}
+  },
+  'tool.execute.before': async (input) => {
+    try { post({ hook_event_name: 'PreToolUse', tool_name: input && (input.tool || input.name) }); } catch (_) {}
+  },
+  'tool.execute.after': async (input) => {
+    try { post({ hook_event_name: 'PostToolUse', tool_name: input && (input.tool || input.name) }); } catch (_) {}
+  },
+  'chat.message': async (_input, output) => {
+    try {
+      const parts = output && Array.isArray(output.parts) ? output.parts : [];
+      const text = parts.filter((p) => p && p.type === 'text' && typeof p.text === 'string' && !p.synthetic && !p.ignored).map((p) => p.text).join('\\n');
+      if (text) post({ hook_event_name: 'UserPromptSubmit', prompt: text.slice(-4096) });
+    } catch (_) {}
+  }
+});
+export default HiveBridge;
+`;
+
+function buildRemoteGeminiSettings(): string {
+  const hook = (name: string, mappedEvent: string, matcher?: string) => ({
+    ...(matcher ? { matcher } : {}),
+    sequential: true,
+    hooks: [{
+      name: `munder-hive-${name}`,
+      type: 'command',
+      command: `"{{NODE_BIN}}" "{{MD_WORK_CLI}}" hook ${mappedEvent}`,
+      timeout: 15000
+    }]
+  });
+  return JSON.stringify({
+    hooksConfig: { enabled: true, notifications: false },
+    hooks: {
+      SessionStart: [hook('session-start', 'SessionStart')],
+      BeforeAgent: [hook('before-agent', 'UserPromptSubmit')],
+      BeforeTool: [hook('before-tool', 'PreToolUse', '.*')],
+      AfterTool: [hook('after-tool', 'PostToolUse', '.*')],
+      AfterAgent: [hook('after-agent', 'Stop')]
+    }
+  }, null, 2);
+}
+
+/** Build per-provider remote hook files and extra CLI arguments.
+ *  Preserves HAG-27 remote `pi` protection (NEVER overrides `PI_CODING_AGENT_DIR`),
+ *  while materializing isolated hooks for claude, omp, pi, codex, opencode, and gemini. */
+export function buildRemoteHooksForProvider(
+  provider: AgentProvider,
+  protocolPrompt?: string
+): { hookFiles: RemoteHookFile[]; extraCliArgs: string[]; seedPrompt?: string } {
+  const hookFiles: RemoteHookFile[] = [];
+  const extraCliArgs: string[] = [];
+  let seedPrompt: string | undefined;
+  const preset = providerPreset(provider);
+
+  if (isClaudeProvider(provider)) {
+    hookFiles.push({
+      relPath: 'claude-settings.json',
+      content: buildRemoteClaudeSettings(),
+      argFlag: '--settings'
+    });
+    if (protocolPrompt) extraCliArgs.push('--append-system-prompt', protocolPrompt);
+    return { hookFiles, extraCliArgs };
+  }
+
+  if (provider === 'omp' || provider === 'pi') {
+    // Both `omp` and `pi` (`@mariozechner/pi-coding-agent`) support `-e <ext.mjs>`
+    // and `--append-system-prompt` natively without overriding `PI_CODING_AGENT_DIR`,
+    // preserving the remote machine's `~/.pi/agent/models.json` & `settings.json`.
+    hookFiles.push({
+      relPath: provider === 'pi' ? 'pi-http-bridge.mjs' : 'omp-http-bridge.mjs',
+      content: REMOTE_OMP_HTTP_EXTENSION,
+      argFlag: '-e'
+    });
+    if (protocolPrompt) extraCliArgs.push('--append-system-prompt', protocolPrompt);
+    return { hookFiles, extraCliArgs };
+  }
+
+  if (provider === 'codex') {
+    // Isolate CODEX_HOME inside the per-agent remote work dir (`~/.munder-remote/<id>/codex-home`
+    // or `~/.munder-worker/agents/<id>/codex-home`) so `~/.codex` is never mutated.
+    hookFiles.push({
+      relPath: 'codex-home/hooks.json',
+      content: buildRemoteClaudeSettings(),
+      envDirVar: 'CODEX_HOME'
+    });
+    extraCliArgs.push('--dangerously-bypass-hook-trust');
+    if (protocolPrompt) extraCliArgs.push(protocolPrompt);
+    return { hookFiles, extraCliArgs };
+  }
+
+  if (provider === 'opencode') {
+    // Populate both `plugins/` and `plugin/` inside isolated OPENCODE_CONFIG_DIR.
+    hookFiles.push(
+      {
+        relPath: 'opencode-config/plugins/hive-bridge.js',
+        content: REMOTE_OPENCODE_HTTP_PLUGIN,
+        envDirVar: 'OPENCODE_CONFIG_DIR',
+        envDirUp: 1
+      },
+      {
+        relPath: 'opencode-config/plugin/hive-bridge.js',
+        content: REMOTE_OPENCODE_HTTP_PLUGIN
+      }
+    );
+    if (protocolPrompt) {
+      if (preset.seedDelivery === 'type-into-tui') seedPrompt = protocolPrompt;
+      else if (preset.initialPromptFlag) extraCliArgs.push(preset.initialPromptFlag, protocolPrompt);
+      else if (preset.positionalInitialPrompt) extraCliArgs.push(protocolPrompt);
+    }
+    return { hookFiles, extraCliArgs, ...(seedPrompt ? { seedPrompt } : {}) };
+  }
+
+  if (provider === 'gemini') {
+    hookFiles.push({
+      relPath: 'gemini-hive/system-settings.json',
+      content: buildRemoteGeminiSettings(),
+      envVar: 'GEMINI_CLI_SYSTEM_SETTINGS_PATH'
+    });
+    if (protocolPrompt) {
+      if (preset.seedDelivery === 'type-into-tui') seedPrompt = protocolPrompt;
+      else if (preset.initialPromptFlag) extraCliArgs.push(preset.initialPromptFlag, protocolPrompt);
+      else if (preset.positionalInitialPrompt) extraCliArgs.push(protocolPrompt);
+    }
+    return { hookFiles, extraCliArgs, ...(seedPrompt ? { seedPrompt } : {}) };
+  }
+
+  if (protocolPrompt) {
+    if (preset.seedDelivery === 'type-into-tui') {
+      seedPrompt = protocolPrompt;
+    } else if (preset.initialPromptFlag) {
+      extraCliArgs.push(preset.initialPromptFlag, protocolPrompt);
+    } else if (preset.positionalInitialPrompt) {
+      extraCliArgs.push(protocolPrompt);
+    }
+  }
+  return { hookFiles, extraCliArgs, ...(seedPrompt ? { seedPrompt } : {}) };
+}
+
 export function buildRemoteProtocolPrompt(args: {
   agentId: string;
   agentName: string;
@@ -238,12 +405,13 @@ export function buildRemoteProtocolPrompt(args: {
   ].filter(Boolean).join('\n');
 }
 
-function defaultResolveResource(filename: string): string {
+export function defaultResolveResource(filename: string): string {
   const candidates = [
-    join(process.cwd(), 'resources', filename),
-    join(process.cwd(), 'out', 'resources', filename),
     resolve(__dirname, '..', '..', '..', 'resources', filename),
-    resolve(__dirname, '..', 'resources', filename)
+    resolve(__dirname, '..', '..', 'resources', filename),
+    resolve(__dirname, '..', 'resources', filename),
+    join(process.cwd(), 'resources', filename),
+    join(process.cwd(), 'out', 'resources', filename)
   ];
   const procRes = (process as unknown as { resourcesPath?: string }).resourcesPath;
   if (procRes) {
@@ -545,7 +713,6 @@ export class RemoteExecutionManager {
       }
     }
 
-    const preset = providerPreset(provider);
     const protocolPrompt = opts.hive
       ? buildRemoteProtocolPrompt({
           agentId,
@@ -557,37 +724,14 @@ export class RemoteExecutionManager {
         })
       : undefined;
 
-    const hookFiles: RemoteHookFile[] = [];
-    const cliArgs = sanitizeRemoteCliArgs(opts.args ?? [], provider);
+    const hookSpec = buildRemoteHooksForProvider(provider, protocolPrompt);
+    const hookFiles: RemoteHookFile[] = hookSpec.hookFiles;
+    const baseCliArgs = sanitizeRemoteCliArgs(opts.args ?? [], provider);
+    const cliArgs = provider === 'codex'
+      ? [...hookSpec.extraCliArgs.filter((a) => a === '--dangerously-bypass-hook-trust'), ...baseCliArgs, ...hookSpec.extraCliArgs.filter((a) => a !== '--dangerously-bypass-hook-trust')]
+      : [...baseCliArgs, ...hookSpec.extraCliArgs];
     const remoteEnv = sanitizeRemoteSpawnEnv(opts.env, provider);
-    let seedPrompt: string | undefined;
-
-    if (protocolPrompt) {
-      if (isClaudeProvider(provider)) {
-        hookFiles.push({
-          relPath: 'claude-settings.json',
-          content: buildRemoteClaudeSettings(),
-          argFlag: '--settings'
-        });
-        cliArgs.push('--append-system-prompt', protocolPrompt);
-      } else if (provider === 'omp' || provider === 'pi') {
-        // Both `omp` and `pi` (`@mariozechner/pi-coding-agent`) support `-e <ext.mjs>`
-        // and `--append-system-prompt` natively without overriding `PI_CODING_AGENT_DIR`,
-        // preserving the remote machine's `~/.pi/agent/models.json` & `settings.json`.
-        hookFiles.push({
-          relPath: provider === 'pi' ? 'pi-http-bridge.mjs' : 'omp-http-bridge.mjs',
-          content: REMOTE_OMP_HTTP_EXTENSION,
-          argFlag: '-e'
-        });
-        cliArgs.push('--append-system-prompt', protocolPrompt);
-      } else if (preset.seedDelivery === 'type-into-tui') {
-        seedPrompt = protocolPrompt;
-      } else if (preset.initialPromptFlag) {
-        cliArgs.push(preset.initialPromptFlag, protocolPrompt);
-      } else if (preset.positionalInitialPrompt) {
-        cliArgs.push(protocolPrompt);
-      }
-    }
+    const seedPrompt = hookSpec.seedPrompt;
 
     const mdWorkSource = this.readMdWorkSource();
 
@@ -677,7 +821,7 @@ export class RemoteExecutionManager {
     };
   }
 
-  noteSshExit(machineId: string | undefined, ptyId?: string): void {
+  noteSshExit(machineId: string | undefined, ptyId?: string, exitCode?: number): void {
     if (!machineId) return;
     const set = this.sshSessions.get(machineId);
     if (set) {
@@ -688,6 +832,14 @@ export class RemoteExecutionManager {
         if (first !== undefined) set.delete(first);
       }
       if (set.size === 0) this.sshSessions.delete(machineId);
+    }
+    const remaining = this.sshSessions.get(machineId)?.size ?? 0;
+    const machine = this.store.get(machineId);
+    if (machine && machine.mode === 'ssh' && remaining === 0 && typeof exitCode === 'number' && exitCode !== 0) {
+      this.store.recordProbe(machineId, {
+        ok: false,
+        error: `SSH session exited with code ${exitCode}`
+      });
     }
     this.deps.onUpdated?.();
   }

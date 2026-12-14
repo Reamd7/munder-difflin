@@ -59,12 +59,51 @@ function isSafeBinName(cmd) {
   return /^[A-Za-z0-9._+-]+$/.test(cmd);
 }
 
+function discoverVersionManagerBinDirs(home) {
+  const dirs = [];
+  if (process.platform === 'win32') {
+    if (process.env.NVM_SYMLINK) dirs.push(process.env.NVM_SYMLINK);
+    dirs.push(
+      path.join(home, '.local', 'share', 'mise', 'shims'),
+      path.join(home, '.volta', 'bin')
+    );
+    return dirs.filter(Boolean);
+  }
+  try {
+    const nvmRoot = path.join(home, '.nvm', 'versions', 'node');
+    if (fs.existsSync(nvmRoot)) {
+      const versions = fs.readdirSync(nvmRoot).sort((a, b) => {
+        const pa = a.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
+        const pb = b.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
+        for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+          const diff = (pb[i] || 0) - (pa[i] || 0);
+          if (diff !== 0) return diff;
+        }
+        return b.localeCompare(a);
+      });
+      for (const v of versions) {
+        const binDir = path.join(nvmRoot, v, 'bin');
+        if (fs.existsSync(binDir)) dirs.push(binDir);
+      }
+    }
+  } catch { /* ignore */ }
+  dirs.push(
+    path.join(home, '.local', 'share', 'mise', 'shims'),
+    path.join(home, '.asdf', 'shims'),
+    path.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'),
+    path.join(home, '.fnm', 'aliases', 'default', 'bin')
+  );
+  return dirs;
+}
+
 function extraBinDirs() {
   const home = os.homedir();
+  const vmDirs = discoverVersionManagerBinDirs(home);
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA || '';
     const localAppData = process.env.LOCALAPPDATA || '';
     return [
+      ...vmDirs,
       path.join(appData, 'npm'),
       path.join(localAppData, 'Tern', 'omp', 'bin'),
       path.join(localAppData, 'agy', 'bin'),
@@ -76,6 +115,7 @@ function extraBinDirs() {
     ].filter(Boolean);
   }
   return [
+    ...vmDirs,
     '/opt/homebrew/bin',
     '/usr/local/bin',
     path.join(home, '.local', 'bin'),
@@ -1912,15 +1952,38 @@ async function main() {
           fs.writeFileSync(mdWorkPath, p.mdWorkSource, 'utf8');
         }
         const extraArgs = [];
+        const hookEnv = {};
         if (Array.isArray(p.hookFiles)) {
           for (const hf of p.hookFiles) {
             if (!hf || typeof hf.relPath !== 'string' || typeof hf.content !== 'string') continue;
-            const dest = path.join(agentWorkDir, path.basename(hf.relPath));
+            const cleanRel = hf.relPath
+              .replace(/^[\\/]+/, '')
+              .split(/[\\/]+/)
+              .filter((s) => s && s !== '.' && s !== '..')
+              .join(path.sep);
+            if (!cleanRel) continue;
+            const dest = path.join(agentWorkDir, cleanRel);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
             const rendered = hf.content
               .replace(/\{\{MD_WORK_CLI\}\}/g, mdWorkPath.replace(/\\/g, '/'))
-              .replace(/\{\{NODE_BIN\}\}/g, process.execPath.replace(/\\/g, '/'));
+              .replace(/\{\{NODE_BIN\}\}/g, process.execPath.replace(/\\/g, '/'))
+              .replace(/\{\{AGENT_WORK_DIR\}\}/g, agentWorkDir.replace(/\\/g, '/'));
             fs.writeFileSync(dest, rendered, 'utf8');
             if (hf.argFlag) extraArgs.push(hf.argFlag, dest);
+            if (typeof hf.envVar === 'string' && hf.envVar) hookEnv[hf.envVar] = dest;
+            if (typeof hf.envDirVar === 'string' && hf.envDirVar) {
+              let dirTarget = path.dirname(dest);
+              const hops = typeof hf.envDirUp === 'number' && hf.envDirUp > 0 ? Math.floor(hf.envDirUp) : 0;
+              for (let i = 0; i < hops; i += 1) dirTarget = path.dirname(dirTarget);
+              hookEnv[hf.envDirVar] = dirTarget;
+              if (hf.envDirVar === 'CODEX_HOME') {
+                try {
+                  const srcAuth = path.join(os.homedir(), '.codex', 'auth.json');
+                  const dstAuth = path.join(dirTarget, 'auth.json');
+                  if (fs.existsSync(srcAuth) && !fs.existsSync(dstAuth)) fs.copyFileSync(srcAuth, dstAuth);
+                } catch { /* best-effort auth preservation */ }
+              }
+            }
           }
         }
         const baseArgs = Array.isArray(p.args) ? p.args : [];
@@ -1936,9 +1999,12 @@ async function main() {
             incomingEnv[k] = v;
           }
         }
+        const enrichedPath = [...new Set([...(process.env.PATH || '').split(path.delimiter), ...extraBinDirs()].filter(Boolean))].join(path.delimiter);
         const childEnv = {
           ...process.env,
+          PATH: enrichedPath,
           ...incomingEnv,
+          ...hookEnv,
           MD_WORK_ENDPOINT: localEndpoint,
           MD_WORK_TOKEN: localToken,
           MD_WORK_CLI: mdWorkPath,
@@ -2104,7 +2170,7 @@ async function main() {
             detectedClis: clis,
             activePtyIds: [...sessions.keys()]
           });
-          void flushRemoteOutboxes();
+          setTimeout(() => { void flushRemoteOutboxes(); }, 150).unref?.();
         },
         onMessage(msg, ws) {
           handleControlMessage(msg, ws);
@@ -2279,7 +2345,7 @@ async function main() {
             detectedClis: clis,
             activePtyIds: [...sessions.keys()]
           });
-          void flushRemoteOutboxes();
+          setTimeout(() => { void flushRemoteOutboxes(); }, 150).unref?.();
           return;
         }
 

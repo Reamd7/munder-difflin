@@ -1810,10 +1810,10 @@ const worktreeFinalizing = new Map<string, Promise<unknown>>();
 // default of "a person ended it" is what let three callers that are not a
 // person keep force removing uncommitted work after the fix that was meant to
 // stop it. Leaving the reason out is a compile error.
-function teardownPty(id: string, reason: TeardownReason): void {
+function teardownPty(id: string, reason: TeardownReason, exitCode?: number): void {
   const exitingRun = agentRuns.get(id);
   if (exitingRun?.opts.remoteMachineId) {
-    remoteManager.noteSshExit(exitingRun.opts.remoteMachineId, id);
+    remoteManager.noteSshExit(exitingRun.opts.remoteMachineId, id, reason === 'exit' ? exitCode : undefined);
   }
   loginWatcher.forget(id); ptyOwners.delete(id); // I2 part 2: nothing to read from a dead pty
   // Ephemeral-worker flag, read BEFORE the cleanup below deletes the entry. All
@@ -2348,7 +2348,7 @@ ptyManager.setExitHandler((id, exitCode, info) => {
   // Read before the teardown, which forgets both.
   const endedOnItsOwn = liveWorkers.has(id) ? undefined : ptyToAgent.get(id);
   if (signInOffer || freshResume) teardownPty(id, 'revive');
-  else teardownPty(id, 'exit');
+  else teardownPty(id, 'exit', exitCode);
   // 0.5.8: a run that ended on its own soon after starting counts toward the
   // crash loop guard (src/shared/agentLive.ts). Not for a temp or a revive.
   if (!signInOffer && !freshResume && endedOnItsOwn && run && hive.enabled()) {
