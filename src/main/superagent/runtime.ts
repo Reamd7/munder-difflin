@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type {
   A2AChannelConfig,
+  MemoryConsolidationResult,
   RoutingPolicy,
   SuperAgentChannel,
   SuperAgentStatusSnapshot,
@@ -106,6 +107,8 @@ export interface SuperAgentRuntimeOptions {
 }
 
 const PAUSED_KV_KEY = 'superagent.paused';
+const LAST_CONSOLIDATION_KV_KEY = 'superagent.lastConsolidationAt';
+const DEFAULT_CONSOLIDATION_INTERVAL_MS = 30 * 60_000;
 
 function safeBearerMatch(authHeader: string | undefined, expectedToken: string): boolean {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
@@ -160,6 +163,7 @@ export class SuperAgentRuntime {
   private outboxTimer: ReturnType<typeof setInterval> | null = null;
   private pausedState = false;
   private lastWatchdogTickAt: number | null = null;
+  private lastConsolidationAt: number | null = null;
   private stalledAssignmentsCount = 0;
   private extraRouteHandler?: SuperAgentRuntimeOptions['extraHttpHandler'];
 
@@ -346,6 +350,8 @@ export class SuperAgentRuntime {
     try {
       const saved = this.opts.getKv?.<boolean>(PAUSED_KV_KEY);
       if (typeof saved === 'boolean') this.pausedState = saved;
+      const savedCons = this.opts.getKv?.<number>(LAST_CONSOLIDATION_KV_KEY);
+      if (typeof savedCons === 'number' && Number.isFinite(savedCons)) this.lastConsolidationAt = savedCons;
     } catch { /* default false */ }
 
     this.outbox.recover();
@@ -560,6 +566,13 @@ export class SuperAgentRuntime {
         return { status: 400, body: { ok: false, error: err instanceof Error ? err.message : String(err) } };
       }
     }
+    if (m === 'POST' && pathname === '/work/memory/consolidate') {
+      const out = this.maybeRunIdleConsolidation({
+        force: payload.force === true,
+        dryRun: payload.dryRun === true
+      });
+      return { status: 200, body: { ok: true, result: out } };
+    }
     if (m === 'POST' && pathname === '/work/hive-mail') {
       if (!this.opts.onHiveMailSend) {
         return { status: 501, body: { ok: false, error: 'Hive mail bridge not configured' } };
@@ -665,6 +678,40 @@ export class SuperAgentRuntime {
       return { status: out.ok ? 200 : 400, body: out };
     }
     return { status: 404, body: { ok: false, error: `Unknown work route: ${m} ${pathname}` } };
+  }
+
+  /** Run sleep memory consolidation ONLY during idle ticks (0 active assignments & cooldown elapsed),
+   *  unless `force: true` is requested explicitly by an operator/test. */
+  maybeRunIdleConsolidation(opts: { force?: boolean; dryRun?: boolean } = {}): MemoryConsolidationResult {
+    const ts = this.opts.now ? this.opts.now() : Date.now();
+    const db = this.opts.getDb();
+    if (!db) {
+      return { ran: false, skippedReason: 'db_closed', scanned: 0, duplicatesMerged: 0, staleSuperseded: 0, digestsCreated: 0, ranAt: ts };
+    }
+    if (!opts.force) {
+      if (this.isPaused()) {
+        return { ran: false, skippedReason: 'paused', scanned: 0, duplicatesMerged: 0, staleSuperseded: 0, digestsCreated: 0, ranAt: ts };
+      }
+      const activeRow = db.prepare(
+        "SELECT COUNT(*) AS cnt FROM assignments WHERE status IN ('dispatched', 'running', 'stalled')"
+      ).get() as { cnt?: number };
+      if (Number(activeRow?.cnt ?? 0) > 0) {
+        return { ran: false, skippedReason: 'busy', scanned: 0, duplicatesMerged: 0, staleSuperseded: 0, digestsCreated: 0, ranAt: ts };
+      }
+      const intervalMs = this.opts.consolidationIntervalMs ?? DEFAULT_CONSOLIDATION_INTERVAL_MS;
+      if (this.lastConsolidationAt !== null && ts - this.lastConsolidationAt < intervalMs) {
+        return { ran: false, skippedReason: 'cooldown', scanned: 0, duplicatesMerged: 0, staleSuperseded: 0, digestsCreated: 0, ranAt: ts };
+      }
+    }
+    const res = this.memory.consolidate({ now: ts, dryRun: opts.dryRun });
+    if (res.ran && !opts.dryRun) {
+      this.lastConsolidationAt = ts;
+      try { this.opts.setKv?.(LAST_CONSOLIDATION_KV_KEY, ts); } catch { /* best-effort */ }
+      if (res.duplicatesMerged > 0 || res.staleSuperseded > 0) {
+        this.opts.onUpdated?.();
+      }
+    }
+    return res;
   }
 
   status(): SuperAgentStatusSnapshot {

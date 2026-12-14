@@ -1982,6 +1982,8 @@ const api = {
     ipcRenderer.invoke('superagent:memorySupersede', oldId, input),
   superagentMemoryHistory: (id: string): Promise<MemoryEntryRow[]> =>
     ipcRenderer.invoke('superagent:memoryHistory', id),
+  superagentMemoryConsolidate: (opts?: { force?: boolean; dryRun?: boolean }): Promise<MemoryConsolidationResult & { ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('superagent:memoryConsolidate', opts),
 
   // ─── Super-Agent Stage B: Runtime, Ingress, Router, Tickets & Outbox ───────
   superagentStatus: (): Promise<SuperAgentStatusSnapshot> =>

@@ -6258,6 +6258,17 @@ ipcMain.handle('superagent:memoryHistory', (_evt, id: unknown) => {
   if (typeof id !== 'string' || !id) return [];
   try { return superagentMemory.history(id); } catch { return []; }
 });
+ipcMain.handle('superagent:memoryConsolidate', (_evt, opts?: unknown) => {
+  const o = (opts && typeof opts === 'object' ? opts : {}) as { force?: unknown; dryRun?: unknown };
+  try {
+    return {
+      ok: true,
+      ...superagent.maybeRunIdleConsolidation({ force: o.force !== false, dryRun: o.dryRun === true })
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
 
 // ─── Super-Agent Stage B IPC: Runtime, Ingress, Router, Tickets & Outbox ─────
 ipcMain.handle('superagent:status', () => {
@@ -9016,6 +9027,7 @@ function nudgeWorker(ptyId: string, mail: HiveMessage[] = [], agentId = ptyToAge
  *  path already re-engages it). */
 function runWorkerWakeBeat(): void {
   void superagent.watchdog.tick().catch((e) => console.error('[superagent:watchdog] tick failed:', e));
+  try { superagent.maybeRunIdleConsolidation(); } catch (e) { console.error('[superagent:memory] idle consolidation failed:', e); }
   if (!hive.enabled()) return;
   demandBeat();
   // 0.5.6: a turn that ended with no Stop hook (a person interrupted it, or a

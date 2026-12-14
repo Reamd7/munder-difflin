@@ -137,6 +137,14 @@ export interface SyncMarkdownResult {
   deleted: number;
 }
 
+export interface ConsolidateMemoryOptions {
+  now?: number;
+  staleEpisodeDays?: number;
+  staleThreadDays?: number;
+  jaccardThreshold?: number;
+  dryRun?: boolean;
+}
+
 interface ParsedSection {
   sectionKey: string;
   scope: MemoryScope;
@@ -228,6 +236,64 @@ function extractLikeTerms(raw: string): string[] {
     }
   }
   return [...terms].slice(0, 12);
+}
+
+/** Tokenize text (Latin words + CJK bigrams) for deterministic near-duplicate detection. */
+function tokenizeForSimilarity(raw: string): Set<string> {
+  const norm = raw.toLowerCase().replace(/[\s,.;:!?()[\]{}"'`/\\|<>~^*+-]+/g, ' ').trim();
+  const out = new Set<string>();
+  if (!norm) return out;
+  for (const part of norm.split(' ')) {
+    if (!part) continue;
+    if (hasCjk(part)) {
+      if (part.length === 1) {
+        out.add(part);
+      } else {
+        for (let i = 0; i <= part.length - 2; i += 1) {
+          out.add(part.slice(i, i + 2));
+        }
+      }
+    } else if (part.length >= 2) {
+      out.add(part);
+    }
+  }
+  return out;
+}
+
+function normalizeSignature(raw: string): string {
+  return raw.toLowerCase().replace(/[\s,.;:!?()[\]{}"'`/\\|<>~^*+-]+/g, ' ').trim();
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  for (const tok of small) {
+    if (large.has(tok)) inter += 1;
+  }
+  const union = a.size + b.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function mergeTagStrings(list: string[]): string {
+  const seen = new Set<string>();
+  for (const raw of list) {
+    for (const part of String(raw ?? '').split(/[\s,;]+/)) {
+      const clean = part.trim();
+      if (clean) seen.add(clean);
+    }
+  }
+  return [...seen].join(' ');
+}
+
+function compareCanonicalWinner(a: MemoryEntryRow, b: MemoryEntryRow): number {
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+  if (a.confidence !== b.confidence) return b.confidence - a.confidence;
+  const va = MEMORY_VERACITY_WEIGHTS[a.sourceType] ?? 0.8;
+  const vb = MEMORY_VERACITY_WEIGHTS[b.sourceType] ?? 0.8;
+  if (va !== vb) return vb - va;
+  if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt;
+  return b.content.length - a.content.length;
 }
 
 /** Parse `agents/<id>/memory.md` into typed sections respecting memoryShape.ts. */
@@ -824,5 +890,179 @@ export class SuperAgentMemory {
       if (r.scope in byScope) byScope[r.scope as MemoryScope] = cnt;
     }
     return { ready: true, totalActive: total, byScope, lastSyncAt: this.lastSyncAt };
+  }
+
+  /**
+   * Idle sleep consolidation pass (zero-LLM, zero-external-vector):
+   * 1. Deduplicates exact & near-duplicate non-rule, non-markdown entries within the same
+   *    (scope, agent_id, tainted) partition, merging tags, accumulating mention_count,
+   *    modestly boosting non-tainted confidence, and marking duplicates superseded_by winner.
+   * 2. Supersedes stale low-signal unpinned episodes/threads into compact monthly consolidated
+   *    digests without losing version history or breaking FTS5 rowids.
+   */
+  consolidate(opts: ConsolidateMemoryOptions = {}): MemoryConsolidationResult {
+    const ts = opts.now ?? this.now();
+    const db = this.getDb();
+    if (!db) {
+      return { ran: false, skippedReason: 'db_closed', scanned: 0, duplicatesMerged: 0, staleSuperseded: 0, digestsCreated: 0, ranAt: ts };
+    }
+
+    const staleEpisodeMs = Math.max(1, opts.staleEpisodeDays ?? 45) * 86_400_000;
+    const staleThreadMs = Math.max(1, opts.staleThreadDays ?? 30) * 86_400_000;
+    const jaccardThreshold = Math.min(0.99, Math.max(0.5, opts.jaccardThreshold ?? 0.85));
+    const dryRun = opts.dryRun === true;
+
+    const rawRows = db.prepare(`
+      SELECT * FROM memory_entries
+      WHERE superseded_by IS NULL
+        AND scope != 'rule'
+        AND source_path IS NULL
+      ORDER BY updated_at DESC
+      LIMIT 1000
+    `).all() as RawMemoryRow[];
+
+    const active = rawRows.map(toRow);
+    let duplicatesMerged = 0;
+    let staleSuperseded = 0;
+    let digestsCreated = 0;
+
+    const runWork = () => {
+      // 1) Deduplicate & merge within strict (scope, agentId, tainted) partitions so taint never mixes.
+      const partitions = new Map<string, MemoryEntryRow[]>();
+      for (const entry of active) {
+        const key = `${entry.scope}\0${entry.agentId ?? ''}\0${entry.tainted ? '1' : '0'}`;
+        const list = partitions.get(key);
+        if (list) list.push(entry);
+        else partitions.set(key, [entry]);
+      }
+
+      const supersededIds = new Set<string>();
+      const winnerMentions = new Map<string, number>();
+
+      for (const group of partitions.values()) {
+        if (group.length < 2) continue;
+        const sorted = [...group].sort(compareCanonicalWinner);
+        const sigs = sorted.map((e) => normalizeSignature(e.content));
+        const toks = sorted.map((e) => tokenizeForSimilarity(e.content));
+        const visited = new Set<number>();
+
+        for (let i = 0; i < sorted.length; i += 1) {
+          if (visited.has(i)) continue;
+          visited.add(i);
+          const clusterIdx: number[] = [i];
+
+          for (let j = i + 1; j < sorted.length; j += 1) {
+            if (visited.has(j)) continue;
+            const exact = sigs[i].length > 0 && sigs[i] === sigs[j];
+            const near = !exact
+              && toks[i].size >= 4
+              && toks[j].size >= 4
+              && jaccardSimilarity(toks[i], toks[j]) >= jaccardThreshold;
+            if (exact || near) {
+              visited.add(j);
+              clusterIdx.push(j);
+            }
+          }
+
+          if (clusterIdx.length < 2) continue;
+          const winner = sorted[clusterIdx[0]];
+          const dups = clusterIdx.slice(1).map((idx) => sorted[idx]);
+          const mergedTags = mergeTagStrings([winner.tags, ...dups.map((d) => d.tags)]);
+          const totalMentions = winner.mentionCount + dups.reduce((sum, d) => sum + d.mentionCount, 0);
+          const nextConfidence = winner.tainted
+            ? winner.confidence
+            : Math.min(1.0, Number((winner.confidence + 0.05 * dups.length).toFixed(3)));
+
+          duplicatesMerged += dups.length;
+          winnerMentions.set(winner.id, totalMentions);
+          for (const d of dups) supersededIds.add(d.id);
+
+          if (!dryRun) {
+            db.prepare(`
+              UPDATE memory_entries
+              SET tags = ?, mention_count = ?, confidence = ?, updated_at = ?
+              WHERE id = ?
+            `).run(mergedTags, totalMentions, nextConfidence, ts, winner.id);
+
+            for (const d of dups) {
+              db.prepare('UPDATE memory_entries SET superseded_by = ?, updated_at = ? WHERE id = ?')
+                .run(winner.id, ts, d.id);
+            }
+          }
+        }
+      }
+
+      // 2) Supersede stale low-signal unpinned episodes/threads into compact monthly consolidated digests.
+      const staleBuckets = new Map<string, MemoryEntryRow[]>();
+      for (const entry of active) {
+        if (supersededIds.has(entry.id)) continue;
+        if (entry.pinned || entry.kind === 'summary' || entry.sourceType === 'consolidated') continue;
+        const effectiveMentions = winnerMentions.get(entry.id) ?? entry.mentionCount;
+        if (effectiveMentions > 1) continue;
+        const ageMs = ts - entry.updatedAt;
+        const isStaleEpisode = entry.scope === 'episode' && ageMs >= staleEpisodeMs && entry.confidence < 0.8;
+        const isStaleThread = entry.scope === 'thread' && ageMs >= staleThreadMs;
+        if (!isStaleEpisode && !isStaleThread) continue;
+
+        const monthKey = new Date(entry.updatedAt).toISOString().slice(0, 7);
+        const bucketKey = `${entry.scope}\0${entry.agentId ?? ''}\0${entry.tainted ? '1' : '0'}\0${monthKey}`;
+        const list = staleBuckets.get(bucketKey);
+        if (list) list.push(entry);
+        else staleBuckets.set(bucketKey, [entry]);
+      }
+
+      for (const [bucketKey, entries] of staleBuckets.entries()) {
+        if (entries.length === 0) continue;
+        const [scopeStr, agentStr, taintedStr, monthKey] = bucketKey.split('\0');
+        const scope = scopeStr as MemoryScope;
+        const tainted = taintedStr === '1';
+        const lines = entries.slice(0, 20).map((e) => {
+          const snippet = e.content.replace(/\s+/g, ' ').trim().slice(0, 120);
+          return `- ${e.title || e.id}: ${snippet}`;
+        });
+        const mergedTags = mergeTagStrings(['consolidated', `month:${monthKey}`, ...entries.map((e) => e.tags)]);
+        const digestTitle = `Consolidated ${scope} digest (${monthKey}, ${entries.length} entries)`;
+        const digestContent = lines.join('\n');
+
+        digestsCreated += 1;
+        staleSuperseded += entries.length;
+
+        if (!dryRun) {
+          const digest = this.remember({
+            scope,
+            kind: 'summary',
+            agentId: agentStr || null,
+            title: digestTitle,
+            content: digestContent,
+            tags: mergedTags,
+            sourceType: 'consolidated',
+            confidence: tainted ? 0.5 : 0.7,
+            mentionCount: entries.length,
+            pinned: false,
+            tainted,
+            now: ts
+          });
+          for (const e of entries) {
+            db.prepare('UPDATE memory_entries SET superseded_by = ?, updated_at = ? WHERE id = ?')
+              .run(digest.id, ts, e.id);
+          }
+        }
+      }
+    };
+
+    if (dryRun) {
+      runWork();
+    } else {
+      db.transaction(runWork)();
+    }
+
+    return {
+      ran: true,
+      scanned: active.length,
+      duplicatesMerged,
+      staleSuperseded,
+      digestsCreated,
+      ranAt: ts
+    };
   }
 }
