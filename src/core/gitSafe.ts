@@ -73,7 +73,7 @@
  * the copy.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, constants, copyFileSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, copyFileSync, fstatSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { GIT_CONFIG_ALLOW, gitConfigAllowed, gitConfigKeyKnown, parseConfigList, privateConfigText } from '../shared/gitConfigAllow';
@@ -91,6 +91,7 @@ let privateRootReady: string | null = null;
 export function setGitPrivateRoot(root: string | (() => string) | null): void {
   privateRootSource = root === null ? null : typeof root === 'string' ? () => root : root;
   privateRootReady = null;
+  junctionProbeCache = null;
 }
 /** Folders of runs that never ended (a crash) are removed after this long. */
 const STALE_PRIVATE_MS = 6 * 60 * 60 * 1000;
@@ -506,6 +507,14 @@ function own(cwd: string, env: NodeJS.ProcessEnv, args: string[], timeoutMs: num
   });
 }
 
+/** Internal state tracked for `'no-reparse'` private repos on Windows 11
+ *  Redirection Guard hosts so mutations can be synced back safely on `done()`. */
+interface NoReparseState {
+  preWorktrees: Set<string>;
+  preRefsSeeded: Set<string>;
+  removePatch?: { wtDotGit: string; origContent: string; wtId: string };
+}
+
 /** What a private run needs. */
 export interface PrivateRepo {
   /** The folder made for this run; removed when it is over. */
@@ -515,6 +524,174 @@ export interface PrivateRepo {
   /** The text of the config copy, as written. */
   configText: string;
   env: NodeJS.ProcessEnv;
+  /** How the private common folder reaches the repository's real data:
+   *  `'symlink'` (POSIX symlinks / Windows junctions) or `'no-reparse'`
+   *  (Windows 11 Redirection Guard fallback using `GIT_OBJECT_DIRECTORY`
+   *  and zero reparse points). */
+  mode?: 'symlink' | 'no-reparse';
+  /** Snapshot of `packed-refs` bytes as copied into `commonDir` before the run
+   *  (Windows only), so `copyBack` only writes back when git actually rewrote it. */
+  prePackedRefs?: Buffer | null;
+  /** Pre-run snapshot used in `'no-reparse'` mode to sync mutations back. */
+  noReparseState?: NoReparseState;
+}
+
+/** Minimal fs subset for testing the Windows junction traversal probe. */
+export interface JunctionProbeFs {
+  mkdtempSync: typeof mkdtempSync;
+  mkdirSync: typeof mkdirSync;
+  writeFileSync: typeof writeFileSync;
+  symlinkSync: typeof symlinkSync;
+  readdirSync: (p: string) => string[];
+  rmdirSync: typeof rmdirSync;
+  rmSync: typeof rmSync;
+}
+
+const defaultJunctionProbeFs: JunctionProbeFs = {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  symlinkSync,
+  readdirSync: (p) => readdirSync(p),
+  rmdirSync,
+  rmSync
+};
+
+/**
+ * Whether Windows NTFS junctions created inside `gitPrivateRoot()` can actually
+ * be traversed by this process. Under Windows 11 Redirection Guard
+ * (`ProcessRedirectionTrustPolicy Enforce=1`, active on packaged portable
+ * Electron hosts), `symlinkSync(..., 'junction')` succeeds on creation, but
+ * opening or listing the junction fails with `ERROR_UNTRUSTED_MOUNT_POINT`
+ * (`UNKNOWN` / errno `-4094` in libuv, `ENOSYS` in Git for Windows).
+ */
+let junctionProbeCache: { root: string; ok: boolean } | null = null;
+let windowsPrivateModeOverride: 'auto' | 'symlink' | 'no-reparse' = 'auto';
+
+/** Test hook: override the Windows private-repo strategy and clear the probe cache. */
+export function setWindowsPrivateRepoMode(mode: 'auto' | 'symlink' | 'no-reparse'): void {
+  windowsPrivateModeOverride = mode;
+  junctionProbeCache = null;
+}
+
+function isWindowsReparseTraversalError(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? String((error as NodeJS.ErrnoException).code) : '';
+  if (code === 'UNKNOWN' || code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP' || code === 'ENOSYS' || code === 'EINVAL') {
+    return true;
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  return /ERROR_UNTRUSTED_MOUNT_POINT|untrusted mount point|不受信任的装入点/i.test(msg);
+}
+
+/** Probe whether NTFS junctions created inside `root` can be traversed. */
+export function probeWindowsJunctionTraversal(root: string, ops: Partial<JunctionProbeFs> = {}): boolean {
+  const fsOps: JunctionProbeFs = { ...defaultJunctionProbeFs, ...ops };
+  const probeDir = fsOps.mkdtempSync(join(root, 'md-git-probe-'));
+  const target = join(probeDir, 'target');
+  const link = join(probeDir, 'link');
+  try {
+    fsOps.mkdirSync(target, { mode: 0o700 });
+    fsOps.writeFileSync(join(target, 'probe'), 'ok', { mode: 0o600 });
+    fsOps.symlinkSync(target, link, 'junction');
+    return fsOps.readdirSync(link).includes('probe');
+  } catch (e) {
+    if (isWindowsReparseTraversalError(e)) return false;
+    throw e;
+  } finally {
+    try { fsOps.rmdirSync(link); } catch { /* already gone or not created */ }
+    try { fsOps.rmSync(probeDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
+/** Cached check of whether this process can traverse Windows junctions under `root`. */
+export function canTraverseWindowsJunctions(root: string = gitPrivateRoot()): boolean {
+  if (windowsPrivateModeOverride === 'symlink') return true;
+  if (windowsPrivateModeOverride === 'no-reparse') return false;
+  if (process.platform !== 'win32') return true;
+  if (junctionProbeCache && junctionProbeCache.root === root) return junctionProbeCache.ok;
+  const ok = probeWindowsJunctionTraversal(root);
+  junctionProbeCache = { root, ok };
+  return ok;
+}
+
+function linkOrCopyRegularFile(src: string, dst: string): void {
+  const st = lstatSync(src);
+  if (!st.isFile()) throw new Error(`${basename(src)} is not a plain file`);
+  try {
+    linkSync(src, dst);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EXDEV' || code === 'EMLINK' || code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP') {
+      copyFileSync(src, dst);
+      return;
+    }
+    throw e;
+  }
+}
+
+/** Copy a plain file if present; return `null` on ENOENT, throw on symlink/error
+ *  (fail-closed so locked/unreadable files are never mistaken for absent). */
+function copyRealFileIfPresent(src: string, dst: string): Buffer | null {
+  let st: ReturnType<typeof lstatSync>;
+  try { st = lstatSync(src); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+  if (!st.isFile()) throw new Error(`${basename(src)} is not a plain file`);
+  const buf = readFileSync(src);
+  writeFileSync(dst, buf, { mode: 0o600 });
+  return buf;
+}
+
+/** Mirror a plain directory tree using real directories + hardlinks (falling back
+ *  to copyFile on cross-volume EXDEV/EMLINK). Never follows symlinks. */
+function mirrorPlainTree(srcDir: string, dstDir: string, useHardlinks: boolean): void {
+  let st: ReturnType<typeof lstatSync>;
+  try { st = lstatSync(srcDir); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw e;
+  }
+  if (!st.isDirectory()) throw new Error(`${basename(srcDir)} is not a plain directory`);
+  mkdirSync(dstDir, { recursive: true, mode: 0o700 });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const srcPath = join(srcDir, entry.name);
+    const dstPath = join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      mirrorPlainTree(srcPath, dstPath, useHardlinks);
+    } else if (entry.isFile()) {
+      if (useHardlinks) linkOrCopyRegularFile(srcPath, dstPath);
+      else copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
+/** Copy a single loose ref file referenced by a HEAD file (`ref: refs/...`) into
+ *  the private `commonDir` so secondary ref stores (`git worktree list`) resolve
+ *  each worktree's HEAD SHA without mirroring the entire `refs/` tree. */
+function seedLooseRefFromHead(placeCommonDir: string, privateCommonDir: string, headFile: string, seeded: Set<string>): void {
+  let st: ReturnType<typeof lstatSync>;
+  try { st = lstatSync(headFile); } catch { return; }
+  if (!st.isFile() || st.size > 1024) return;
+  const text = readFileSync(headFile, 'utf8').trim();
+  const match = /^ref:\s*(refs\/[^\s\x00-\x1f]+)$/.exec(text);
+  if (!match) return;
+  const rel = match[1];
+  const parts = rel.split('/');
+  if (parts.some((p) => !p || p === '.' || p === '..' || p.includes('\\') || p.includes(':'))) return;
+  // Walk each parent directory and ensure none is a symlink.
+  let cur = placeCommonDir;
+  for (let i = 0; i < parts.length - 1; i++) {
+    cur = join(cur, parts[i]);
+    if (!isRealDir(cur)) return;
+  }
+  const srcRef = join(cur, parts[parts.length - 1]);
+  if (!isRealFile(srcRef)) return;
+  const dstRef = join(privateCommonDir, ...parts);
+  if (seeded.has(rel)) return;
+  mkdirSync(dirname(dstRef), { recursive: true, mode: 0o700 });
+  copyFileSync(srcRef, dstRef);
+  seeded.add(rel);
 }
 
 /** The real entries the private folder links to. `hooks` is not one (no hook
@@ -585,22 +762,63 @@ const nestedInHive = new Map<string, Set<string>>();
  */
 export function makePrivateRepo(place: RepoPlace, configText: string, excludes: string[] = []): PrivateRepo {
   // The real path: git prints real paths, and `fix` puts them back.
-  const base = realpathSync(mkdtempSync(join(gitPrivateRoot(), 'md-git-')));
+  const root = gitPrivateRoot();
+  const useNoReparse = !canTraverseWindowsJunctions(root);
+  const base = realpathSync(mkdtempSync(join(root, 'md-git-')));
   try {
     const commonDir = join(base, basename(place.commonDir));
     mkdirSync(commonDir, { mode: 0o700 });
     writeFileSync(join(commonDir, 'config'), configText, { mode: 0o600 });
-    for (const name of LINKED_DIRS) symlinkSync(join(place.commonDir, name), join(commonDir, name), 'junction');
-    for (const name of LINKED_FILES) {
-      // The main work tree's own HEAD is found in GIT_DIR; this one is only
-      // for listing the main work tree from a linked one.
-      if (name === 'HEAD' && place.gitDir !== place.commonDir && !isRealFile(join(place.commonDir, name))) continue;
-      // Windows: a copy. Only a file that is NOT THERE is left out. One that is
-      // there and could not be copied (locked, no access) is not "none": git
-      // would write a new one in its place and copyBack would put that over
-      // the real file. Thrown: the run is refused.
-      if (process.platform === 'win32') { try { copyFileSync(join(place.commonDir, name), join(commonDir, name)); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } }
-      else symlinkSync(join(place.commonDir, name), join(commonDir, name), 'file');
+    let prePackedRefs: Buffer | null = null;
+    let noReparseState: NoReparseState | undefined;
+    if (useNoReparse) {
+      // Zero-reparse mode for Windows 11 Redirection Guard (`Enforce=1`):
+      // - `GIT_OBJECT_DIRECTORY` points git straight at `<commonDir>/objects`
+      //   (zero copy, zero junctions).
+      // - Empty `refs/` satisfies git's `is_git_directory()`; git's ref stores
+      //   (`files`, `packed`, `reftable`) resolve refs/reflogs directly via
+      //   `get_common_dir_noenv(GIT_DIR)`.
+      // - Only `worktrees/`, `reftable/` (if present), the 1-N loose refs
+      //   referenced by HEAD / worktrees/*/HEAD, and `packed-refs`/`shallow`/
+      //   `HEAD` are materialized as plain dirs/files/hardlinks.
+      mkdirSync(join(commonDir, 'refs'), { mode: 0o700 });
+      const preWorktrees = new Set<string>();
+      const preRefsSeeded = new Set<string>();
+      const realWorktrees = join(place.commonDir, 'worktrees');
+      if (isRealDir(realWorktrees)) {
+        mirrorPlainTree(realWorktrees, join(commonDir, 'worktrees'), true);
+        for (const entry of readdirSync(join(commonDir, 'worktrees'), { withFileTypes: true })) {
+          if (entry.isDirectory()) {
+            preWorktrees.add(entry.name);
+            seedLooseRefFromHead(place.commonDir, commonDir, join(realWorktrees, entry.name, 'HEAD'), preRefsSeeded);
+          }
+        }
+      }
+      if (isRealDir(join(place.commonDir, 'reftable'))) {
+        mirrorPlainTree(join(place.commonDir, 'reftable'), join(commonDir, 'reftable'), true);
+      }
+      seedLooseRefFromHead(place.commonDir, commonDir, join(place.commonDir, 'HEAD'), preRefsSeeded);
+      for (const name of LINKED_FILES) {
+        if (name === 'HEAD' && place.gitDir !== place.commonDir && !isRealFile(join(place.commonDir, name))) continue;
+        const copied = copyRealFileIfPresent(join(place.commonDir, name), join(commonDir, name));
+        if (name === 'packed-refs') prePackedRefs = copied;
+      }
+      noReparseState = { preWorktrees, preRefsSeeded };
+    } else {
+      for (const name of LINKED_DIRS) symlinkSync(join(place.commonDir, name), join(commonDir, name), 'junction');
+      for (const name of LINKED_FILES) {
+        // The main work tree's own HEAD is found in GIT_DIR; this one is only
+        // for listing the main work tree from a linked one.
+        if (name === 'HEAD' && place.gitDir !== place.commonDir && !isRealFile(join(place.commonDir, name))) continue;
+        // Windows: a copy. Only a file that is NOT THERE is left out. One that is
+        // there and could not be copied (locked, no access) is not "none": git
+        // would write a new one in its place and copyBack would put that over
+        // the real file. Thrown: the run is refused.
+        if (process.platform === 'win32') {
+          const copied = copyRealFileIfPresent(join(place.commonDir, name), join(commonDir, name));
+          if (name === 'packed-refs') prePackedRefs = copied;
+        } else symlinkSync(join(place.commonDir, name), join(commonDir, name), 'file');
+      }
     }
     // `info` is made, not linked: the exclude rules are carried over (they
     // name no program), `info/attributes` is not.
@@ -611,9 +829,18 @@ export function makePrivateRepo(place: RepoPlace, configText: string, excludes: 
     if (exclude && !exclude.endsWith('\n')) exclude += '\n';
     for (const p of excludes) exclude += '/' + p.replace(/[\\*?[\]!# ]/g, '\\$&') + '/\n';
     writeFileSync(join(commonDir, 'info', 'exclude'), exclude, { mode: 0o600 });
+    const extraEnv: Record<string, string> = {
+      GIT_DIR: place.gitDir,
+      GIT_COMMON_DIR: commonDir,
+      GIT_WORK_TREE: place.top
+    };
+    if (useNoReparse) extraEnv.GIT_OBJECT_DIRECTORY = join(place.commonDir, 'objects');
     return {
       base, commonDir, configText,
-      env: gitSafeEnv(process.env, { GIT_DIR: place.gitDir, GIT_COMMON_DIR: commonDir, GIT_WORK_TREE: place.top })
+      mode: useNoReparse ? 'no-reparse' : 'symlink',
+      prePackedRefs,
+      noReparseState,
+      env: gitSafeEnv(process.env, extraEnv)
     };
   } catch (e) {
     try { rmSync(base, { recursive: true, force: true }); } catch { /* best effort */ }
@@ -995,6 +1222,9 @@ export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions 
   if (hive && indexCommand && !(await dropGitlinks(p, place, timeoutMs))) { remove(); return { ok: false, error: REFUSED }; }
 
   const realParent = dirname(place.commonDir);
+  if (p.mode === 'no-reparse' && sub === 'worktree') {
+    prepareWorktreeRemovePatch(p, place, realCwd, args);
+  }
   return {
     ok: true,
     program,
@@ -1008,7 +1238,8 @@ export async function safeGit(cwd: string, args: string[], opts: SafeGitOptions 
       try { if (hive && sub === 'add') await dropGitlinks(p, place, timeoutMs); } catch { /* the run's own answer stands */ }
       let settings: SettingsCarried = 'not-carried';
       try { settings = await carryOver(p, place, timeoutMs); } catch { /* not carried: said to the caller */ }
-      try { if (process.platform === 'win32') copyBack(p, place); } catch { /* the run's own answer stands */ }
+      try { if (p.mode === 'no-reparse') syncBackNoReparse(p, place); } catch { /* the run's own answer stands */ }
+      try { if (process.platform === 'win32' || p.mode === 'no-reparse') copyBack(p, place); } catch { /* the run's own answer stands */ }
       remove();
       return { settings };
     }
@@ -1035,13 +1266,234 @@ export function mapPrivatePath(text: string, base: string, realParent: string, w
   return text.replace(found, (m) => (m.includes('/') ? realParent.replace(/\\/g, '/') : realParent));
 }
 
-/** Windows only: `packed-refs` was a copy; if git rewrote it, put it back. */
+/** Extract the worktree path argument from a `git worktree remove` invocation. */
+function extractWorktreeRemoveTarget(args: string[]): string | null {
+  const i = subIndex(args);
+  if (args[i] !== 'worktree') return null;
+  const rest = args.slice(i + 1);
+  let afterRemove = false;
+  let afterDoubleDash = false;
+  for (const a of rest) {
+    if (!afterRemove) {
+      if (a.startsWith('-')) continue;
+      if (a === 'remove') { afterRemove = true; continue; }
+      return null;
+    }
+    if (!afterDoubleDash && a === '--') { afterDoubleDash = true; continue; }
+    if (!afterDoubleDash && a.startsWith('-')) continue;
+    return a;
+  }
+  return null;
+}
+
+/** Normalize a path for case/slash-insensitive equality on Windows. */
+function normPath(p: string): string {
+  const r = resolve(p).replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+}
+
+/** Overwrite a verified plain file (e.g. a linked worktree's `.git` pointer).
+ *  On Windows, Git marks `.git` with `FILE_ATTRIBUTE_HIDDEN`, which causes
+ *  `writeFileSync` (`O_CREAT|O_TRUNC`) to throw `EPERM`; writing a sibling temp
+ *  file and atomically replacing via `renameSync` works on hidden files too. */
+function replacePlainFile(filePath: string, content: string): void {
+  const tmp = join(dirname(filePath), `.md-git-tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  try {
+    writeFileSync(tmp, content, { mode: 0o600 });
+    renameSync(tmp, filePath);
+  } catch (e) {
+    try { rmSync(tmp, { force: true }); } catch { /* best effort */ }
+    throw e;
+  }
+}
+
+/**
+ * In `'no-reparse'` mode `priv/.git/worktrees/<id>` is a mirrored directory,
+ * not a junction to `real/.git/worktrees/<id>`. `git worktree remove --force`
+ * validates that `<wtPath>/.git` points back to `<GIT_COMMON_DIR>/worktrees/<id>`.
+ * For a verified linked worktree belonging to `place.commonDir`, point
+ * `<wtPath>/.git` at the private admin dir for the duration of the command,
+ * and either delete `real/.git/worktrees/<id>` (on success) or restore the
+ * original `<wtPath>/.git` (on failure) in `syncBackNoReparse`.
+ */
+function prepareWorktreeRemovePatch(p: PrivateRepo, place: RepoPlace, realCwd: string, args: string[]): void {
+  if (p.mode !== 'no-reparse' || !p.noReparseState) return;
+  const rawTarget = extractWorktreeRemoveTarget(args);
+  if (!rawTarget) return;
+  const resolvedTarget = real(isAbsolute(rawTarget) ? rawTarget : resolve(realCwd, rawTarget));
+  if (!resolvedTarget) return;
+  try { if (lstatSync(resolvedTarget).isSymbolicLink()) return; } catch { return; }
+  const wtPlace = findRepo(resolvedTarget);
+  if (!wtPlace || wtPlace === 'refused') return;
+  if (wtPlace.top !== resolvedTarget || wtPlace.commonDir !== place.commonDir || wtPlace.gitDir === place.commonDir) return;
+  if (dirname(wtPlace.gitDir) !== join(place.commonDir, 'worktrees')) return;
+  const wtId = basename(wtPlace.gitDir);
+  if (!p.noReparseState.preWorktrees.has(wtId)) return;
+  const wtDotGit = join(resolvedTarget, '.git');
+  let origContent: string;
+  try {
+    const st = lstatSync(wtDotGit);
+    if (!st.isFile() || st.size > 4096) return;
+    origContent = readFileSync(wtDotGit, 'utf8');
+  } catch { return; }
+  const privWtAdmin = join(p.commonDir, 'worktrees', wtId).replace(/\\/g, '/');
+  replacePlainFile(wtDotGit, `gitdir: ${privWtAdmin}\n`);
+  p.noReparseState.removePatch = { wtDotGit, origContent, wtId };
+}
+
+/** Ensure every path segment from `root` down to `dir` is a real directory
+ *  (never traversing a symlink). */
+function ensureRealSubdirs(root: string, relParts: string[]): string | null {
+  let cur = root;
+  for (const part of relParts) {
+    if (!part || part === '.' || part === '..') return null;
+    cur = join(cur, part);
+    try {
+      const st = lstatSync(cur);
+      if (!st.isDirectory()) return null;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+      mkdirSync(cur, { mode: 0o700 });
+    }
+  }
+  return cur;
+}
+
+/** Copy plain files/dirs from `srcDir` into `dstDir` without following symlinks
+ *  on either side. */
+function copyPlainTreeToReal(srcDir: string, dstDir: string): void {
+  try {
+    const dstSt = lstatSync(dstDir);
+    if (!dstSt.isDirectory()) return;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+    mkdirSync(dstDir, { mode: 0o700 });
+  }
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const srcPath = join(srcDir, entry.name);
+    const dstPath = join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyPlainTreeToReal(srcPath, dstPath);
+    } else if (entry.isFile()) {
+      try {
+        if (lstatSync(dstPath).isSymbolicLink()) continue;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') continue;
+      }
+      copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
+/** Sync mutations made inside the private folder in `'no-reparse'` mode back
+ *  to `place.commonDir` without following any symlinks:
+ *   1. Restore `<wtPath>/.git` if a patched `worktree remove` failed, or delete
+ *      the corresponding `place.commonDir/worktrees/<id>` if it succeeded.
+ *   2. Copy any newly created `worktrees/<id>` back and rewrite `<wtPath>/.git`
+ *      from the private path to the real `place.commonDir/worktrees/<id>`.
+ *   3. Remove any pre-existing `worktrees/<id>` that git deleted.
+ *   4. Copy any newly created loose ref files under `priv/refs/` back. */
+function syncBackNoReparse(p: PrivateRepo, place: RepoPlace): void {
+  const state = p.noReparseState;
+  if (!state) return;
+  const privWorktrees = join(p.commonDir, 'worktrees');
+  const realWorktrees = join(place.commonDir, 'worktrees');
+  const realParent = dirname(place.commonDir);
+
+  // 1. Handle patched `worktree remove` first (always restore on failure).
+  if (state.removePatch) {
+    const { wtDotGit, origContent, wtId } = state.removePatch;
+    const stillInPriv = isRealDir(join(privWorktrees, wtId));
+    if (stillInPriv) {
+      if (isRealFile(wtDotGit)) {
+        try { replacePlainFile(wtDotGit, origContent); } catch { /* best effort */ }
+      }
+    } else {
+      const realAdmin = join(realWorktrees, wtId);
+      if (isRealDir(realAdmin)) rmSync(realAdmin, { recursive: true, force: true });
+    }
+  }
+
+  // 2 & 3. Sync created or deleted worktree admin entries.
+  const currentPrivWorktrees = new Set<string>();
+  if (isRealDir(privWorktrees)) {
+    for (const entry of readdirSync(privWorktrees, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const wtId = entry.name;
+      currentPrivWorktrees.add(wtId);
+      if (state.preWorktrees.has(wtId)) continue;
+      const destParent = ensureRealSubdirs(place.commonDir, ['worktrees']);
+      if (!destParent) continue;
+      const srcAdmin = join(privWorktrees, wtId);
+      const dstAdmin = join(destParent, wtId);
+      copyPlainTreeToReal(srcAdmin, dstAdmin);
+      // Rewrite the new worktree's `.git` pointer from the private folder to the real one.
+      const gitdirFile = join(srcAdmin, 'gitdir');
+      if (!isRealFile(gitdirFile)) continue;
+      const rawWtDotGit = readFileSync(gitdirFile, 'utf8').trim();
+      if (!rawWtDotGit) continue;
+      const wtDotGit = isAbsolute(rawWtDotGit) ? rawWtDotGit : resolve(srcAdmin, rawWtDotGit);
+      let wtSt: ReturnType<typeof lstatSync>;
+      try { wtSt = lstatSync(wtDotGit); } catch { continue; }
+      if (!wtSt.isFile() || wtSt.size > 4096) continue;
+      const wtContent = readFileSync(wtDotGit, 'utf8');
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(wtContent);
+      if (!m) continue;
+      const pointed = isAbsolute(m[1]) ? m[1] : resolve(dirname(wtDotGit), m[1]);
+      if (normPath(pointed) !== normPath(srcAdmin)) continue;
+      replacePlainFile(wtDotGit, mapPrivatePath(wtContent, p.base, realParent));
+    }
+  }
+  for (const wtId of state.preWorktrees) {
+    if (currentPrivWorktrees.has(wtId)) continue;
+    const realAdmin = join(realWorktrees, wtId);
+    if (isRealDir(realAdmin)) rmSync(realAdmin, { recursive: true, force: true });
+  }
+
+  // 4. Sync any newly created loose refs written into `priv/refs/`.
+  const privRefs = join(p.commonDir, 'refs');
+  if (isRealDir(privRefs)) {
+    const walkRefs = (dir: string, relPrefix: string[]): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isSymbolicLink()) continue;
+        const full = join(dir, entry.name);
+        const relParts = [...relPrefix, entry.name];
+        if (entry.isDirectory()) {
+          walkRefs(full, relParts);
+        } else if (entry.isFile()) {
+          const relKey = ['refs', ...relParts].join('/');
+          if (state.preRefsSeeded.has(relKey)) continue;
+          const destDir = ensureRealSubdirs(place.commonDir, ['refs', ...relPrefix]);
+          if (!destDir) continue;
+          const destFile = join(destDir, entry.name);
+          try { if (lstatSync(destFile).isSymbolicLink()) continue; } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'ENOENT') continue;
+          }
+          const tmpFile = join(destDir, `${entry.name}.md-${process.pid}`);
+          copyFileSync(full, tmpFile);
+          renameSync(tmpFile, destFile);
+        }
+      }
+    };
+    walkRefs(privRefs, []);
+  }
+}
+
+/** Windows / no-reparse: `packed-refs` was a copy; if git actually rewrote it,
+ *  put it back atomically without following a symlink. */
 function copyBack(p: PrivateRepo, place: RepoPlace): void {
   const mine = join(p.commonDir, 'packed-refs');
   if (!isRealFile(mine)) return;
+  const after = readFileSync(mine);
+  if (p.prePackedRefs && after.equals(p.prePackedRefs)) return;
+  const dest = join(place.commonDir, 'packed-refs');
+  try { if (!lstatSync(dest).isFile()) return; } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+  }
   const tmp = join(place.commonDir, `packed-refs.md-${process.pid}`);
-  copyFileSync(mine, tmp);
-  renameSync(tmp, join(place.commonDir, 'packed-refs'));
+  writeFileSync(tmp, after);
+  renameSync(tmp, dest);
 }
 
 /**
