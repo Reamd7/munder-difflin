@@ -6599,10 +6599,18 @@ ipcMain.handle('remote:saveGatewayConfig', async (_evt, cfg: unknown) => {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 });
-ipcMain.handle('remote:resetGatewayIdentity', () => {
+ipcMain.handle('remote:resetGatewayIdentity', async () => {
   try {
-    const status = remoteManager.resetGatewayIdentity();
+    const status = await remoteManager.resetGatewayIdentity();
     return { ok: true, status };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('remote:revokeDevices', (_evt, id: unknown) => {
+  try {
+    const revoked = remoteManager.revokeMachineDevices(String(id ?? ''));
+    return { ok: true, revoked };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

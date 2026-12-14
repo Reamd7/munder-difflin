@@ -18,6 +18,7 @@ import {
   generateKeyPairSync,
   hkdfSync,
   randomBytes,
+  sign as cryptoSign,
   timingSafeEqual,
   type KeyObject
 } from 'node:crypto';
@@ -412,4 +413,228 @@ export function isValidNonceB64(nonce: unknown): nonce is string {
   if (typeof nonce !== 'string' || nonce.length < 16 || nonce.length > 64) return false;
   const buf = Buffer.from(nonce, 'base64');
   return buf.length === 16;
+}
+
+// ─── Pure-Node X.509 v3 Self-Signed TLS Certificate Generator (No openssl) ───
+
+export interface GatewayTlsCertRecord {
+  version: 1;
+  keyPem: string;
+  certPem: string;
+  fingerprint: string;
+  createdAt: number;
+}
+
+function derLen(len: number): Buffer {
+  if (len < 0x80) return Buffer.from([len]);
+  const bytes: number[] = [];
+  let n = len;
+  while (n > 0) {
+    bytes.unshift(n & 0xff);
+    n >>= 8;
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+function derTlv(tag: number, content: Buffer): Buffer {
+  return Buffer.concat([Buffer.from([tag]), derLen(content.length), content]);
+}
+
+function derSeq(items: Buffer[]): Buffer {
+  return derTlv(0x30, Buffer.concat(items));
+}
+
+function derSet(items: Buffer[]): Buffer {
+  return derTlv(0x31, Buffer.concat(items));
+}
+
+function derInt(bufOrNum: Buffer | number): Buffer {
+  let buf: Buffer;
+  if (typeof bufOrNum === 'number') {
+    if (bufOrNum === 0) buf = Buffer.from([0]);
+    else {
+      const bytes: number[] = [];
+      let n = bufOrNum;
+      while (n > 0) {
+        bytes.unshift(n & 0xff);
+        n >>= 8;
+      }
+      buf = Buffer.from(bytes);
+    }
+  } else {
+    let start = 0;
+    while (start < bufOrNum.length - 1 && bufOrNum[start] === 0) start += 1;
+    buf = bufOrNum.subarray(start);
+  }
+  if (buf[0] & 0x80) {
+    buf = Buffer.concat([Buffer.from([0x00]), buf]);
+  }
+  return derTlv(0x02, buf);
+}
+
+function derBitString(content: Buffer): Buffer {
+  return derTlv(0x03, Buffer.concat([Buffer.from([0x00]), content]));
+}
+
+function derOctetString(content: Buffer): Buffer {
+  return derTlv(0x04, content);
+}
+
+function derOid(dotOid: string): Buffer {
+  const parts = dotOid.split('.').map((p) => Number(p));
+  const out: number[] = [parts[0] * 40 + parts[1]];
+  for (let i = 2; i < parts.length; i += 1) {
+    let v = parts[i];
+    const enc: number[] = [v & 0x7f];
+    v >>= 7;
+    while (v > 0) {
+      enc.unshift((v & 0x7f) | 0x80);
+      v >>= 7;
+    }
+    out.push(...enc);
+  }
+  return derTlv(0x06, Buffer.from(out));
+}
+
+function derUtf8(s: string): Buffer {
+  return derTlv(0x0c, Buffer.from(s, 'utf8'));
+}
+
+function derTime(date: Date): Buffer {
+  const year = date.getUTCFullYear();
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const mm = pad2(date.getUTCMonth() + 1);
+  const dd = pad2(date.getUTCDate());
+  const hh = pad2(date.getUTCHours());
+  const mi = pad2(date.getUTCMinutes());
+  const ss = pad2(date.getUTCSeconds());
+  if (year >= 1950 && year <= 2049) {
+    const yy = pad2(year % 100);
+    return derTlv(0x17, Buffer.from(`${yy}${mm}${dd}${hh}${mi}${ss}Z`, 'ascii'));
+  }
+  return derTlv(0x18, Buffer.from(`${year}${mm}${dd}${hh}${mi}${ss}Z`, 'ascii'));
+}
+
+function buildSanExtension(hosts: string[]): Buffer {
+  const names: Buffer[] = [];
+  const seen = new Set<string>();
+  const all = ['localhost', '127.0.0.1', ...hosts];
+  for (const raw of all) {
+    const h = String(raw || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
+    if (!h || seen.has(h)) continue;
+    seen.add(h);
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (ipv4) {
+      const octets = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+      if (octets.every((o) => o >= 0 && o <= 255)) {
+        names.push(derTlv(0x87, Buffer.from(octets)));
+        continue;
+      }
+    }
+    if (/^[A-Za-z0-9.-]+$/.test(h)) {
+      names.push(derTlv(0x82, Buffer.from(h, 'ascii')));
+    }
+  }
+  return derSeq([derOid('2.5.29.17'), derOctetString(derSeq(names))]);
+}
+
+function derToPem(label: string, der: Buffer): string {
+  const b64 = der.toString('base64');
+  const lines: string[] = [];
+  for (let i = 0; i < b64.length; i += 64) lines.push(b64.slice(i, i + 64));
+  return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+}
+
+export function parseCertPemToDer(certPem: string): Buffer | null {
+  const m = /-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/.exec(String(certPem || ''));
+  if (!m) return null;
+  try {
+    return Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generate an RFC-5280 X.509 v3 self-signed ECDSA P-256 certificate using pure `node:crypto`.
+ * Zero external `openssl` binary, zero third-party dependencies — works identically on
+ * packaged Windows, macOS, and Linux builds.
+ */
+export function generateSelfSignedTlsCert(hosts: string[] = [], now = Date.now()): GatewayTlsCertRecord {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const spkiDer = publicKey.export({ format: 'der', type: 'spki' }) as Buffer;
+  const keyPem = privateKey.export({ format: 'pem', type: 'pkcs8' }) as string;
+
+  const serial = randomBytes(16);
+  serial[0] &= 0x7f;
+  if (serial[0] === 0) serial[0] = 1;
+
+  const sigAlg = derSeq([derOid('1.2.840.10045.4.3.2')]); // ecdsa-with-SHA256
+  const cnAttr = derSeq([derOid('2.5.4.3'), derUtf8('Munder Difflin Remote Gateway')]);
+  const name = derSeq([derSet([cnAttr])]);
+
+  const notBefore = new Date(now - 5 * 60 * 1000);
+  const notAfter = new Date(now + 3650 * 24 * 60 * 60 * 1000);
+  const validity = derSeq([derTime(notBefore), derTime(notAfter)]);
+
+  const extBasicConstraints = derSeq([
+    derOid('2.5.29.19'),
+    Buffer.from([0x01, 0x01, 0xff]), // critical = TRUE
+    derOctetString(derSeq([]))
+  ]);
+  const extKeyUsage = derSeq([
+    derOid('2.5.29.15'),
+    Buffer.from([0x01, 0x01, 0xff]), // critical = TRUE
+    derOctetString(derTlv(0x03, Buffer.from([0x07, 0x80]))) // digitalSignature
+  ]);
+  const extServerAuth = derSeq([
+    derOid('2.5.29.37'),
+    derOctetString(derSeq([derOid('1.3.6.1.5.5.7.3.1')])) // id-kp-serverAuth
+  ]);
+  const extSan = buildSanExtension(hosts);
+  const extensions = derTlv(0xa3, derSeq([extBasicConstraints, extKeyUsage, extServerAuth, extSan]));
+
+  const tbs = derSeq([
+    derTlv(0xa0, derInt(2)), // v3
+    derInt(serial),
+    sigAlg,
+    name,
+    validity,
+    name,
+    spkiDer,
+    extensions
+  ]);
+
+  const signature = cryptoSign('sha256', tbs, privateKey);
+  const certDer = derSeq([tbs, sigAlg, derBitString(signature)]);
+  const certPem = derToPem('CERTIFICATE', certDer);
+  const fingerprint = formatFingerprint(certDer);
+
+  return {
+    version: 1,
+    keyPem,
+    certPem,
+    fingerprint,
+    createdAt: now
+  };
+}
+
+export function hydrateGatewayTlsCert(raw: unknown): GatewayTlsCertRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Partial<GatewayTlsCertRecord>;
+  if (typeof rec.keyPem !== 'string' || typeof rec.certPem !== 'string') return null;
+  const certDer = parseCertPemToDer(rec.certPem);
+  if (!certDer) return null;
+  try {
+    createPrivateKey(rec.keyPem);
+    return {
+      version: 1,
+      keyPem: rec.keyPem,
+      certPem: rec.certPem,
+      fingerprint: formatFingerprint(certDer),
+      createdAt: typeof rec.createdAt === 'number' && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now()
+    };
+  } catch {
+    return null;
+  }
 }

@@ -66,8 +66,10 @@ export function RemoteMachinesPanel() {
   const [gwPort, setGwPort] = useState('17891');
   const [gwPublicHost, setGwPublicHost] = useState('');
   const [gwEncryption, setGwEncryption] = useState<RemoteEncryptionMode>('auto');
+  const [gwTlsEnabled, setGwTlsEnabled] = useState(false);
   const [gwBusy, setGwBusy] = useState(false);
   const [confirmResetId, setConfirmResetId] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   // Add / Edit form
   const [formOpen, setFormOpen] = useState(false);
@@ -103,6 +105,7 @@ export function RemoteMachinesPanel() {
         setGateway(gw);
         setGwPort((cur) => (cur ? cur : String(gw.port)));
         setGwEncryption(gw.encryption ?? 'auto');
+        setGwTlsEnabled(Boolean(gw.tlsEnabled));
       }
     } catch { /* main not ready */ }
   }, []);
@@ -131,20 +134,27 @@ export function RemoteMachinesPanel() {
     setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1800);
   };
 
-  const applyGateway = async (overrideEnabled?: boolean, overrideEncryption?: RemoteEncryptionMode) => {
+  const applyGateway = async (
+    overrideEnabled?: boolean,
+    overrideEncryption?: RemoteEncryptionMode,
+    overrideTls?: boolean
+  ) => {
     setGwBusy(true);
     try {
       const parsedPort = Number(gwPort);
       const nextEnc = overrideEncryption ?? gwEncryption;
+      const nextTls = overrideTls ?? gwTlsEnabled;
       const res = await window.cth.remoteSaveGatewayConfig({
         enabled: overrideEnabled ?? gateway?.enabled ?? true,
         port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 17891,
         publicHost: gwPublicHost.trim(),
-        encryption: nextEnc
+        encryption: nextEnc,
+        tlsEnabled: nextTls
       });
       if (res.ok && res.status) {
         setGateway(res.status);
         setGwEncryption(res.status.encryption ?? 'auto');
+        setGwTlsEnabled(Boolean(res.status.tlsEnabled));
       }
     } finally {
       setGwBusy(false);
@@ -257,6 +267,11 @@ export function RemoteMachinesPanel() {
   const rotateToken = async (id: string) => {
     const res = await window.cth.remoteRotateToken(id);
     if (res.ok && res.bootstrap) setBootstrap(res.bootstrap);
+  };
+
+  const revokeDevices = async (id: string) => {
+    await window.cth.remoteRevokeDevices(id);
+    await refresh();
   };
 
   const removeMachine = async (id: string) => {
@@ -386,6 +401,74 @@ export function RemoteMachinesPanel() {
                 {confirmResetId ? t('remoteMachines.resetIdentityConfirm') : t('remoteMachines.resetIdentity')}
               </PixelButton>
             </div>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={gwTlsEnabled}
+              disabled={gwBusy}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setGwTlsEnabled(checked);
+                void applyGateway(undefined, undefined, checked);
+              }}
+            />
+            <span>{t('remoteMachines.directTlsLabel')}</span>
+          </label>
+          {gateway?.tlsEnabled && gateway.tlsFingerprint && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-600)' }}>
+                {t('remoteMachines.tlsFingerprint')}: {gateway.tlsFingerprint.slice(0, 22)}…
+              </span>
+              <button
+                type="button"
+                onClick={() => copyText('gw-tls', gateway.tlsFingerprint!)}
+                style={{ ...chipStyle, border: 'none', cursor: 'pointer' }}
+              >
+                {copiedKey === 'gw-tls' ? t('remoteMachines.copied') : t('remoteMachines.copy')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {gateway && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-600)' }}>
+              <span>
+                {t('remoteMachines.auditSummary', {
+                  failed: gateway.failedHandshakeCount ?? 0,
+                  limited: gateway.rateLimitedCount ?? 0
+                })}
+              </span>
+              <button
+                type="button"
+                onClick={() => setAuditOpen((v) => !v)}
+                style={{ ...chipStyle, border: 'none', cursor: 'pointer' }}
+              >
+                {auditOpen ? t('remoteMachines.auditToggleHide') : t('remoteMachines.auditToggleShow')}
+              </button>
+            </div>
+            {auditOpen && (
+              <div style={{
+                maxHeight: 130, overflow: 'auto', padding: '5px 8px',
+                background: 'var(--cth-cream-50)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-150)',
+                fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)',
+                display: 'flex', flexDirection: 'column', gap: 3
+              }}>
+                {(gateway.recentAuditEvents ?? []).length === 0 ? (
+                  <span style={{ color: 'var(--cth-ink-500)' }}>{t('remoteMachines.auditEmpty')}</span>
+                ) : (
+                  (gateway.recentAuditEvents ?? []).map((ev) => (
+                    <div key={ev.id} style={{ color: ev.kind.includes('failed') || ev.kind.includes('rejected') || ev.kind.includes('error') || ev.kind.includes('rate_limited') ? 'var(--cth-coral)' : 'var(--cth-ink-700)' }}>
+                      [{new Date(ev.ts).toLocaleTimeString()}] {ev.kind}{ev.machineId ? ` (${ev.machineId})` : ''}: {ev.detail}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -559,9 +642,17 @@ export function RemoteMachinesPanel() {
             display: 'flex', flexDirection: 'column', gap: 2
           }}>
             <span>🔒 {t('remoteMachines.bootstrapSecurityNotice')}</span>
+            <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
+              {t('remoteMachines.bootstrapTicketNotice')}
+            </span>
             {bootstrap.pin && (
               <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>
                 {t('remoteMachines.gatewayFingerprint')}: {bootstrap.pin}
+              </span>
+            )}
+            {bootstrap.tlsPin && (
+              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', wordBreak: 'break-all' }}>
+                {t('remoteMachines.tlsFingerprint')}: {bootstrap.tlsPin}
               </span>
             )}
             {bootstrap.workerSha256 && (
@@ -640,6 +731,11 @@ export function RemoteMachinesPanel() {
                         {t('remoteMachines.badgeSas', { code: m.sasCode })}
                       </span>
                     )}
+                    {m.mode === 'agent' && (m.enrolledDeviceCount ?? 0) > 0 && (
+                      <span style={{ ...chipStyle, background: 'var(--cth-sky-light)' }}>
+                        {t('remoteMachines.enrolledDevices', { count: m.enrolledDeviceCount })}
+                      </span>
+                    )}
                     {m.activeSessionCount > 0 && (
                       <span style={{ ...chipStyle, background: 'var(--cth-mint-light)' }}>
                         {t('remoteMachines.activeSessions', { count: m.activeSessionCount })}
@@ -653,6 +749,11 @@ export function RemoteMachinesPanel() {
                     {m.mode === 'agent' && (
                       <PixelButton size="sm" variant="secondary" onClick={() => void showBootstrap(m.id)}>
                         {t('remoteMachines.setupCmd')}
+                      </PixelButton>
+                    )}
+                    {m.mode === 'agent' && (m.enrolledDeviceCount ?? 0) > 0 && (
+                      <PixelButton size="sm" variant="secondary" onClick={() => void revokeDevices(m.id)}>
+                        {t('remoteMachines.revokeDevices')}
                       </PixelButton>
                     )}
                     <PixelButton size="sm" variant="secondary" onClick={() => openEdit(m)}>

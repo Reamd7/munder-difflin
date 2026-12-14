@@ -13,6 +13,8 @@
  */
 const http = require('node:http');
 const https = require('node:https');
+const net = require('node:net');
+const tls = require('node:tls');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -253,6 +255,84 @@ function slDeriveWorkerChannel({ wHello, gHello, tokenHashHex, dh1, dh2, dh3 }) 
   };
 }
 
+function slGenerateStaticX25519() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('x25519');
+  const privateKeyDer = privateKey.export({ format: 'der', type: 'pkcs8' });
+  const publicKeyDer = publicKey.export({ format: 'der', type: 'spki' });
+  return {
+    privateKey,
+    publicKey,
+    privateKeyDerB64: privateKeyDer.toString('base64'),
+    publicKeyDerB64: publicKeyDer.toString('base64')
+  };
+}
+
+function slImportX25519Priv(pkcs8B64) {
+  const der = Buffer.from(String(pkcs8B64 || ''), 'base64');
+  const privateKey = crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  if (privateKey.asymmetricKeyType !== 'x25519') throw new Error('Device key is not X25519');
+  return privateKey;
+}
+
+function defaultCredFilePath(wsUrl) {
+  const slug = slSha256Hex(String(wsUrl || '')).slice(0, 16);
+  return path.join(os.homedir(), '.munder-worker', 'devices', `${slug}.json`);
+}
+
+function loadDeviceCredential(credPath) {
+  try {
+    if (!credPath || !fs.existsSync(credPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(credPath, 'utf8'));
+    if (
+      !raw
+      || typeof raw !== 'object'
+      || typeof raw.deviceId !== 'string'
+      || typeof raw.deviceSecret !== 'string'
+      || typeof raw.devicePrivateKeyDerB64 !== 'string'
+      || typeof raw.devicePublicKeyDerB64 !== 'string'
+    ) {
+      return null;
+    }
+    const privateKey = slImportX25519Priv(raw.devicePrivateKeyDerB64);
+    return {
+      machineId: typeof raw.machineId === 'string' ? raw.machineId : '',
+      deviceId: raw.deviceId,
+      deviceSecret: raw.deviceSecret,
+      devicePrivateKeyDerB64: raw.devicePrivateKeyDerB64,
+      devicePublicKeyDerB64: raw.devicePublicKeyDerB64,
+      gatewayFingerprint: typeof raw.gatewayFingerprint === 'string' ? raw.gatewayFingerprint : '',
+      enrolledFromTokenHash: typeof raw.enrolledFromTokenHash === 'string' ? raw.enrolledFromTokenHash : '',
+      privateKey
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveDeviceCredential(credPath, record) {
+  const dir = path.dirname(credPath);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') {
+    try { fs.chmodSync(dir, 0o700); } catch { /* ignore */ }
+  }
+  const serialized = {
+    version: 1,
+    machineId: record.machineId,
+    deviceId: record.deviceId,
+    deviceSecret: record.deviceSecret,
+    devicePrivateKeyDerB64: record.devicePrivateKeyDerB64,
+    devicePublicKeyDerB64: record.devicePublicKeyDerB64,
+    gatewayFingerprint: record.gatewayFingerprint,
+    enrolledFromTokenHash: record.enrolledFromTokenHash || '',
+    wsUrl: record.wsUrl || '',
+    enrolledAt: Date.now()
+  };
+  fs.writeFileSync(credPath, JSON.stringify(serialized, null, 2), { encoding: 'utf8', mode: 0o600 });
+  if (process.platform !== 'win32') {
+    try { fs.chmodSync(credPath, 0o600); } catch { /* ignore */ }
+  }
+}
+
 function knownGatewaysPath() {
   return path.join(os.homedir(), '.munder-worker', 'known-gateways.json');
 }
@@ -334,13 +414,47 @@ function connectWebSocket(wsUrl, opts, handlers) {
     headers['Authorization'] = `Bearer ${opts.token}`;
   }
 
-  const req = transport.request({
+  const reqOpts = {
     hostname: parsed.hostname,
     port: parsed.port || (isTls ? 443 : 80),
     path: parsed.pathname + parsed.search,
     method: 'GET',
     headers
-  });
+  };
+
+  if (isTls && opts && opts.tlsPin) {
+    const pinAgent = new https.Agent({ keepAlive: false });
+    pinAgent.createConnection = (connOpts, onCreate) => {
+      let settled = false;
+      const done = (err, sock) => {
+        if (settled) return;
+        settled = true;
+        onCreate(err, sock);
+      };
+      const sock = tls.connect({
+        host: connOpts.host || parsed.hostname,
+        port: Number(connOpts.port || parsed.port || 443),
+        servername: net.isIP(parsed.hostname) ? undefined : parsed.hostname,
+        rejectUnauthorized: false
+      });
+      sock.once('secureConnect', () => {
+        const cert = sock.getPeerCertificate(true);
+        if (!cert || !Buffer.isBuffer(cert.raw) || !slVerifyPin(cert.raw, opts.tlsPin)) {
+          const actual = cert && Buffer.isBuffer(cert.raw) ? slFormatFingerprint(cert.raw) : 'none';
+          const err = new Error(`TLS certificate pin mismatch (expected ${slNormalizePin(opts.tlsPin)}, got ${actual})`);
+          err.code = 'MD_TLS_PIN_MISMATCH';
+          sock.destroy(err);
+          done(err);
+          return;
+        }
+        done(null, sock);
+      });
+      sock.once('error', (err) => done(err));
+    };
+    reqOpts.agent = pinAgent;
+  }
+
+  const req = transport.request(reqOpts);
 
   let closed = false;
   let socketRef = null;
@@ -472,7 +586,12 @@ function connectWebSocket(wsUrl, opts, handlers) {
       finishClose(`HTTP ${res.statusCode}: ${msg}`);
     });
   });
-  req.on('error', (err) => finishClose(err.message));
+  req.on('error', (err) => {
+    if (err && err.code === 'MD_TLS_PIN_MISMATCH') {
+      handlers.onTlsPinMismatch?.(err.message);
+    }
+    finishClose(err.message);
+  });
   req.end();
 }
 
@@ -1095,16 +1214,28 @@ async function main() {
   const wsUrl = cli.url || process.env.MD_REMOTE_URL || '';
   const token = cli.token || process.env.MD_REMOTE_TOKEN || '';
   const pinArg = cli.pin || process.env.MD_REMOTE_PIN || '';
+  const tlsPinArg = cli['tls-pin'] || process.env.MD_REMOTE_TLS_PIN || '';
+  const machineArg = cli.machine || process.env.MD_REMOTE_MACHINE || '';
+  const credFile = cli['cred-file']
+    ? expandTilde(cli['cred-file'])
+    : (process.env.MD_REMOTE_CRED_FILE ? expandTilde(process.env.MD_REMOTE_CRED_FILE) : (wsUrl ? defaultCredFilePath(wsUrl) : ''));
   const plainMode = cli.plain === 'true';
   const strictPin = cli['strict-pin'] === 'true';
   const defaultCwd = expandTilde(cli.cwd || process.env.MD_REMOTE_CWD || process.cwd());
   const once = cli.once === 'true';
 
-  if (!wsUrl || !token) {
-    console.error('Usage: node md-remote-worker.cjs --url ws://<host>:17891/remote/ws --token <token> [--pin SHA256:<fp>] [--cwd <dir>]');
+  const savedDeviceCred = !plainMode && credFile ? loadDeviceCredential(credFile) : null;
+  const cliTokenHash = token ? slSha256Hex(token.trim()) : '';
+  let activeDeviceCred = null;
+  if (savedDeviceCred && (!token || (savedDeviceCred.enrolledFromTokenHash && savedDeviceCred.enrolledFromTokenHash === cliTokenHash))) {
+    activeDeviceCred = savedDeviceCred;
+  }
+
+  if (!wsUrl || (!token && !activeDeviceCred)) {
+    console.error('Usage: node md-remote-worker.cjs --url ws://<host>:17891/remote/ws --token <token> [--pin SHA256:<fp>] [--tls-pin SHA256:<fp>] [--cred-file <path>] [--cwd <dir>]');
     process.exit(2);
   }
-  if (!plainMode && strictPin && !pinArg) {
+  if (!plainMode && strictPin && !pinArg && !activeDeviceCred?.gatewayFingerprint) {
     console.error('[munder-remote-worker] ERROR: --pin is required when --strict-pin is enabled');
     process.exit(2);
   }
@@ -1164,6 +1295,37 @@ async function main() {
 
   function handleControlMessage(msg, ws) {
     if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'enc.enrolled') {
+      if (
+        pendingEnrollKeypair
+        && typeof msg.deviceId === 'string'
+        && typeof msg.deviceSecret === 'string'
+      ) {
+        const nextCred = {
+          machineId: typeof msg.machineId === 'string' ? msg.machineId : machineArg,
+          deviceId: msg.deviceId,
+          deviceSecret: msg.deviceSecret,
+          devicePrivateKeyDerB64: pendingEnrollKeypair.privateKeyDerB64,
+          devicePublicKeyDerB64: pendingEnrollKeypair.publicKeyDerB64,
+          gatewayFingerprint: typeof msg.gatewayFingerprint === 'string' ? msg.gatewayFingerprint : '',
+          enrolledFromTokenHash: cliTokenHash,
+          wsUrl,
+          privateKey: pendingEnrollKeypair.privateKey
+        };
+        activeDeviceCred = nextCred;
+        pendingEnrollKeypair = null;
+        if (credFile) {
+          try {
+            saveDeviceCredential(credFile, nextCred);
+            console.log(`[munder-remote-worker] enrolled persistent device credential (${nextCred.deviceId}) saved to ${credFile}`);
+          } catch (err) {
+            console.error(`[munder-remote-worker] warning: failed to save device credential: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      }
+      return;
+    }
 
     if (msg.type === 'work.rpc.res' && msg.reqId) {
       const entry = pendingRpc.get(msg.reqId);
@@ -1365,10 +1527,12 @@ async function main() {
     }
   }
 
+  let pendingEnrollKeypair = null;
+
   function dial() {
     if (stopping) return;
     if (plainMode) {
-      connectWebSocket(wsUrl, { plain: true, token }, {
+      connectWebSocket(wsUrl, { plain: true, token, tlsPin: tlsPinArg }, {
         onOpen(ws) {
           activeWs = ws;
           backoffIdx = 0;
@@ -1387,6 +1551,10 @@ async function main() {
         onMessage(msg, ws) {
           handleControlMessage(msg, ws);
         },
+        onTlsPinMismatch(errMsg) {
+          console.error(`[munder-remote-worker] ERROR: ${errMsg}`);
+          shutdown(3);
+        },
         onClose(reason) {
           activeWs = null;
           if (stopping) return;
@@ -1403,7 +1571,7 @@ async function main() {
       return;
     }
 
-    // Default: MD-SecureLink v1 encrypted Noise-lite handshake
+    // Default: MD-SecureLink v1 encrypted Noise-lite handshake (device / bootstrap / static)
     let hsState = 'await_hello';
     let eph = null;
     let wHello = null;
@@ -1412,28 +1580,44 @@ async function main() {
     let peerFingerprint = '';
     let usedTofu = false;
     let fatalExitCode = null;
-    const tokenHashHex = slSha256Hex(token.trim());
-    const keyId = slCredentialKeyId(tokenHashHex);
 
-    connectWebSocket(wsUrl, { plain: false }, {
+    const useDevice = Boolean(activeDeviceCred);
+    const trimmedToken = token.trim();
+    const authKind = useDevice
+      ? 'device'
+      : (trimmedToken.startsWith('mdb_') ? 'bootstrap' : (trimmedToken.startsWith('mdd_') ? 'device' : 'static'));
+    const secretMaterial = useDevice ? activeDeviceCred.deviceSecret : trimmedToken;
+    const tokenHashHex = slSha256Hex(secretMaterial);
+    const keyId = slCredentialKeyId(tokenHashHex);
+    const effectivePin = pinArg || (useDevice ? activeDeviceCred.gatewayFingerprint : '');
+    const enrollKeypair = authKind === 'bootstrap' ? slGenerateStaticX25519() : null;
+    pendingEnrollKeypair = enrollKeypair;
+
+    connectWebSocket(wsUrl, { plain: false, tlsPin: tlsPinArg }, {
       onOpen(rawWs) {
         eph = slGenerateEphemeralX25519();
         wHello = {
           type: 'enc.hello',
           v: 1,
-          authKind: 'static',
+          authKind,
           keyId,
+          ...(useDevice && activeDeviceCred.machineId ? { machine: activeDeviceCred.machineId } : (machineArg ? { machine: machineArg } : {})),
+          ...(useDevice && activeDeviceCred.deviceId ? { deviceId: activeDeviceCred.deviceId } : {}),
           eph: eph.publicKeyB64,
           nonce: crypto.randomBytes(16).toString('base64')
         };
         rawWs.sendJson(wHello);
+      },
+      onTlsPinMismatch(errMsg) {
+        console.error(`[munder-remote-worker] ERROR: ${errMsg}`);
+        fatalExitCode = 3;
       },
       onMessage(msg, rawWs) {
         if (!msg || typeof msg !== 'object') return;
         if (hsState === 'await_hello') {
           if (msg.type === 'enc.refuse') {
             console.error(`[munder-remote-worker] gateway refused handshake: ${msg.reason || 'unknown'}`);
-            if (once) fatalExitCode = 1;
+            if (once || msg.reason === 'ticket-expired' || msg.reason === 'encryption-required') fatalExitCode = 1;
             rawWs.close();
             return;
           }
@@ -1446,9 +1630,9 @@ async function main() {
             const gwStatic = slImportX25519Pub(msg.static);
             const gwEph = slImportX25519Pub(msg.eph);
             peerFingerprint = slFormatFingerprint(gwStatic.der);
-            if (pinArg) {
-              if (!slVerifyPin(gwStatic.der, pinArg)) {
-                console.error(`[munder-remote-worker] ERROR: Gateway fingerprint mismatch (possible MITM or gateway identity reset). Expected ${slNormalizePin(pinArg)}, got ${peerFingerprint}`);
+            if (effectivePin) {
+              if (!slVerifyPin(gwStatic.der, effectivePin)) {
+                console.error(`[munder-remote-worker] ERROR: Gateway fingerprint mismatch (possible MITM or gateway identity reset). Expected ${slNormalizePin(effectivePin)}, got ${peerFingerprint}`);
                 fatalExitCode = 3;
                 rawWs.close();
                 return;
@@ -1470,7 +1654,10 @@ async function main() {
             const gHello = { type: 'enc.hello', v: 1, eph: msg.eph, static: msg.static, nonce: msg.nonce };
             const dh1 = slDh(eph.privateKey, gwStatic.publicKey);
             const dh2 = slDh(eph.privateKey, gwEph.publicKey);
-            channel = slDeriveWorkerChannel({ wHello, gHello, tokenHashHex, dh1, dh2 });
+            const dh3 = useDevice && activeDeviceCred?.privateKey
+              ? slDh(activeDeviceCred.privateKey, gwEph.publicKey)
+              : undefined;
+            channel = slDeriveWorkerChannel({ wHello, gHello, tokenHashHex, dh1, dh2, dh3 });
             hsState = 'await_ready';
           } catch (err) {
             console.error(`[munder-remote-worker] handshake key derivation failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1520,12 +1707,13 @@ async function main() {
           };
           activeWs = secureWs;
           const clis = detectInstalledClis();
-          console.log(`[munder-remote-worker] encrypted tunnel connected to ${wsUrl} (SAS: ${channel.sasCode} · ${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
+          console.log(`[munder-remote-worker] encrypted tunnel connected to ${wsUrl} (mode: ${authKind} · SAS: ${channel.sasCode} · ${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
           secureWs.sendJson({
             type: 'enc.auth',
             proto: 1,
             worker: 'md-remote-worker',
             version: WORKER_VERSION,
+            ...(enrollKeypair ? { devicePubKey: enrollKeypair.publicKeyDerB64 } : {}),
             platform: process.platform,
             arch: process.arch,
             hostname: os.hostname(),

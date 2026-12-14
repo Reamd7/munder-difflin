@@ -20,6 +20,35 @@ export type RemoteSecurityMode =
   | 'device-bound'
   | 'ssh';
 
+export type RemoteSecurityAuditKind =
+  | 'handshake.ok'
+  | 'handshake.failed'
+  | 'handshake.plaintext'
+  | 'handshake.rejected_plaintext'
+  | 'handshake.rate_limited'
+  | 'handshake.ticket_expired'
+  | 'device.enrolled'
+  | 'device.revoked'
+  | 'frame.crypto_error'
+  | 'identity.reset';
+
+export interface RemoteSecurityAuditEvent {
+  id: string;
+  ts: number;
+  kind: RemoteSecurityAuditKind;
+  machineId?: string | null;
+  remoteIp?: string | null;
+  detail: string;
+}
+
+export interface RemoteDeviceSummary {
+  deviceId: string;
+  machineId: string;
+  deviceFingerprint: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 export const KNOWN_REMOTE_CLIS = [
   'claude',
   'codex',
@@ -95,6 +124,9 @@ export interface RemoteMachineView {
   encrypted: boolean;
   securityMode: RemoteSecurityMode;
   sasCode: string | null;
+  deviceId: string | null;
+  deviceFingerprint: string | null;
+  enrolledDeviceCount: number;
   lastSeenAt: number | null;
   lastError: string | null;
   createdAt: number;
@@ -107,6 +139,7 @@ export interface RemoteGatewayConfig {
   bindHost: string;
   publicHost?: string;
   encryption?: RemoteEncryptionMode;
+  tlsEnabled?: boolean;
 }
 
 export const DEFAULT_REMOTE_GATEWAY_CONFIG: RemoteGatewayConfig = {
@@ -114,7 +147,8 @@ export const DEFAULT_REMOTE_GATEWAY_CONFIG: RemoteGatewayConfig = {
   port: 17891,
   bindHost: '0.0.0.0',
   publicHost: '',
-  encryption: 'auto'
+  encryption: 'auto',
+  tlsEnabled: false
 };
 
 export interface RemoteGatewayStatus {
@@ -131,6 +165,11 @@ export interface RemoteGatewayStatus {
   fingerprint: string;
   fingerprintHex: string;
   workerSha256: string;
+  tlsEnabled: boolean;
+  tlsFingerprint: string | null;
+  failedHandshakeCount: number;
+  rateLimitedCount: number;
+  recentAuditEvents: RemoteSecurityAuditEvent[];
   lastError: string | null;
 }
 
@@ -140,7 +179,10 @@ export interface RemoteBootstrapInfo {
   wsUrl: string;
   scriptUrl: string;
   token: string;
+  bootstrapToken: string;
+  bootstrapExpiresAt: number;
   pin: string;
+  tlsPin: string | null;
   workerSha256: string;
   powershellCommand: string;
   bashCommand: string;

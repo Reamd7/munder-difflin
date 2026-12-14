@@ -2089,6 +2089,8 @@ const api = {
     ipcRenderer.invoke('remote:saveGatewayConfig', cfg),
   remoteResetGatewayIdentity: (): Promise<{ ok: boolean; status?: RemoteGatewayStatus; error?: string }> =>
     ipcRenderer.invoke('remote:resetGatewayIdentity'),
+  remoteRevokeDevices: (id: string): Promise<{ ok: boolean; revoked?: number; error?: string }> =>
+    ipcRenderer.invoke('remote:revokeDevices', id),
   remoteListDir: (machineId: string, dirPath?: string, showHidden?: boolean): Promise<RemoteListDirResult> =>
     ipcRenderer.invoke('remote:listDir', machineId, dirPath, showHidden),
   remoteMkdir: (machineId: string, dirPath: string): Promise<RemoteMkdirResult> =>

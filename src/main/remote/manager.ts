@@ -13,6 +13,7 @@ import { isClaudeProvider, providerPreset } from '../../shared/agentProvider';
 import {
   DEFAULT_REMOTE_GATEWAY_CONFIG,
   type RemoteBootstrapInfo,
+  type RemoteDeviceSummary,
   type RemoteGatewayConfig,
   type RemoteGatewayStatus,
   type RemoteListDirResult,
@@ -39,7 +40,7 @@ import {
   runSshRepoVerify,
   type RemoteHookFile
 } from './sshDriver';
-import { RemoteWorkerGateway } from './gateway';
+import { RemoteWorkerGateway, type HandshakeRateLimitOptions } from './gateway';
 
 const GATEWAY_KV_KEY = 'remote.gateway.config';
 
@@ -57,6 +58,8 @@ export interface RemoteExecutionManagerDeps {
   resolveResourcePath?: (filename: string) => string;
   onUpdated?: () => void;
   now?: () => number;
+  handshakeTimeoutMs?: number;
+  rateLimit?: HandshakeRateLimitOptions;
 }
 
 /** Remote ESM extension for Oh My Pi (`omp -e <path>`), posting lifecycle hooks to MD_WORK_ENDPOINT/work/hook. */
@@ -209,7 +212,10 @@ export class RemoteExecutionManager {
       store: this.store,
       getWorkerScriptPath: () => this.resolveResource('md-remote-worker.cjs'),
       handleWorkRpc: deps.handleWorkRpc,
-      onChanged: () => this.deps.onUpdated?.()
+      onChanged: () => this.deps.onUpdated?.(),
+      handshakeTimeoutMs: deps.handshakeTimeoutMs,
+      rateLimit: deps.rateLimit,
+      now: deps.now
     });
   }
 
@@ -249,8 +255,26 @@ export class RemoteExecutionManager {
     return this.gateway.configure(next);
   }
 
-  resetGatewayIdentity(): RemoteGatewayStatus {
+  async resetGatewayIdentity(): Promise<RemoteGatewayStatus> {
     return this.gateway.resetIdentity();
+  }
+
+  listMachineDevices(machineId: string): RemoteDeviceSummary[] {
+    return this.store.listDevices(machineId);
+  }
+
+  revokeMachineDevices(machineId: string): number {
+    const count = this.store.revokeMachineDevices(machineId);
+    this.gateway.disconnectMachine(machineId, 'Device credentials revoked');
+    if (count > 0) {
+      this.gateway.recordAudit('device.revoked', `Revoked ${count} device credential(s) for ${machineId}`, { machineId });
+    }
+    this.deps.onUpdated?.();
+    return count;
+  }
+
+  createBootstrapTicket(machineId: string, ttlMs?: number): { ticketId: string; token: string; expiresAt: number } {
+    return this.store.createBootstrapTicket(machineId, ttlMs);
   }
 
   private toView(row: RemoteMachineRow): RemoteMachineView {
@@ -260,6 +284,9 @@ export class RemoteExecutionManager {
     let encrypted = false;
     let securityMode: RemoteMachineView['securityMode'] = 'none';
     let sasCode: string | null = null;
+    let deviceId: string | null = null;
+    let deviceFingerprint: string | null = null;
+    const enrolledDeviceCount = row.mode === 'agent' ? this.store.listDevices(row.id).length : 0;
     if (row.mode === 'agent') {
       const online = this.gateway.isMachineOnline(row.id);
       status = online ? 'online' : (row.lastError ? 'error' : 'offline');
@@ -269,6 +296,8 @@ export class RemoteExecutionManager {
       encrypted = sec.encrypted;
       securityMode = sec.securityMode;
       sasCode = sec.sasCode;
+      deviceId = sec.deviceId;
+      deviceFingerprint = sec.deviceFingerprint;
     } else {
       activeSessionCount = this.sshSessionCounts.get(row.id) ?? 0;
       latencyMs = this.sshLatency.get(row.id) ?? null;
@@ -300,6 +329,9 @@ export class RemoteExecutionManager {
       encrypted,
       securityMode,
       sasCode,
+      deviceId,
+      deviceFingerprint,
+      enrolledDeviceCount,
       lastSeenAt: row.lastSeenAt,
       lastError: row.lastError,
       createdAt: row.createdAt,
@@ -346,13 +378,18 @@ export class RemoteExecutionManager {
     const machine = this.store.get(id);
     if (!machine) throw new Error(`Remote machine not found: ${id}`);
     const token = this.store.getToken(id);
+    const ticket = this.store.createBootstrapTicket(id);
     const gw = this.gateway.status();
     const pin = gw.fingerprint;
+    const tlsPin = gw.tlsEnabled ? gw.tlsFingerprint : null;
     const workerSha256 = gw.workerSha256;
     const cwdFlag = machine.defaultCwd && machine.defaultCwd !== '~'
       ? ` --cwd "${machine.defaultCwd}"`
       : '';
     const pinFlag = pin ? ` --pin "${pin}"` : '';
+    const tlsPinFlag = tlsPin ? ` --tls-pin "${tlsPin}"` : '';
+    const curlTlsFlag = gw.tlsEnabled ? 'k' : '';
+    const psTlsFlag = gw.tlsEnabled ? ' -SkipCertificateCheck' : '';
     const bashVerify = workerSha256
       ? ` && node -e 'const c=require("crypto"),f=require("fs"),p=require("path").join(require("os").homedir(),".munder-worker.cjs");if(c.createHash("sha256").update(f.readFileSync(p)).digest("hex")!=="${workerSha256}"){console.error("worker.cjs integrity check failed");process.exit(1)}'`
       : '';
@@ -365,11 +402,14 @@ export class RemoteExecutionManager {
       wsUrl: gw.wsUrl,
       scriptUrl: gw.scriptUrl,
       token,
+      bootstrapToken: ticket.token,
+      bootstrapExpiresAt: ticket.expiresAt,
       pin,
+      tlsPin,
       workerSha256,
-      powershellCommand: `irm "${gw.scriptUrl}" -OutFile "$HOME\\.munder-worker.cjs";${psVerify} node "$HOME\\.munder-worker.cjs" --url "${gw.wsUrl}" --token "${token}"${pinFlag}${cwdFlag}`,
-      bashCommand: `curl -fsSL "${gw.scriptUrl}" -o ~/.munder-worker.cjs${bashVerify} && node ~/.munder-worker.cjs --url "${gw.wsUrl}" --token "${token}"${pinFlag}${cwdFlag}`,
-      localNodeCommand: `node md-remote-worker.cjs --url "${gw.wsUrl}" --token "${token}"${pinFlag}${cwdFlag}`
+      powershellCommand: `irm "${gw.scriptUrl}"${psTlsFlag} -OutFile "$HOME\\.munder-worker.cjs";${psVerify} node "$HOME\\.munder-worker.cjs" --url "${gw.wsUrl}" --token "${ticket.token}"${pinFlag}${tlsPinFlag}${cwdFlag}`,
+      bashCommand: `curl -fsSL${curlTlsFlag} "${gw.scriptUrl}" -o ~/.munder-worker.cjs${bashVerify} && node ~/.munder-worker.cjs --url "${gw.wsUrl}" --token "${ticket.token}"${pinFlag}${tlsPinFlag}${cwdFlag}`,
+      localNodeCommand: `node md-remote-worker.cjs --url "${gw.wsUrl}" --token "${ticket.token}"${pinFlag}${tlsPinFlag}${cwdFlag}`
     };
   }
 

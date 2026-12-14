@@ -2703,6 +2703,15 @@
     "badgeSas": "SAS {{code}}",
     "plaintextUpgradeBanner": "{{count}} online machine(s) still using legacy plaintext connection. Re-run the setup command to upgrade to E2E encryption.",
     "bootstrapSecurityNotice": "Commands include SHA-256 script integrity check and Gateway Fingerprint pin to prevent MITM tampering.",
-    "workerShaLabel": "Worker SHA-256"
+    "workerShaLabel": "Worker SHA-256",
+    "directTlsLabel": "Direct TLS (wss + self-signed cert pin)",
+    "tlsFingerprint": "TLS Cert Pin",
+    "auditSummary": "Security audit: {{failed}} failed · {{limited}} rate-limited",
+    "auditToggleShow": "View events",
+    "auditToggleHide": "Hide events",
+    "auditEmpty": "No security audit events recorded yet.",
+    "bootstrapTicketNotice": "Uses a 10-minute one-time pairing ticket that exchanges for a local 0600 device credential on first encrypted connect.",
+    "enrolledDevices": "{{count}} device(s) bound",
+    "revokeDevices": "Revoke Devices"
   }
 }

@@ -6,6 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
+  RemoteDeviceSummary,
   RemoteMachineInput,
   RemoteMachineMode,
   RemoteMachineRow,
@@ -15,15 +16,46 @@ import type {
 import type { SqliteDatabase } from '../superagent/sqliteAdapter';
 import {
   credentialKeyId,
+  formatFingerprint,
   generateGatewayIdentity,
+  generateSelfSignedTlsCert,
   hydrateGatewayIdentity,
+  hydrateGatewayTlsCert,
+  importX25519PublicKey,
   serializeGatewayIdentity,
-  type GatewayIdentityRuntime
+  type GatewayIdentityRuntime,
+  type GatewayTlsCertRecord
 } from './crypto';
 
 const TOKENS_KV_KEY = 'remote.machine.tokens';
 const GATEWAY_IDENTITY_KV_KEY = 'remote.gateway.identity';
 const GATEWAY_IDENTITY_FILE = 'remote-gateway-identity.json';
+const GATEWAY_TLS_KV_KEY = 'remote.gateway.tlsCert';
+const GATEWAY_TLS_FILE = 'remote-gateway-tls.json';
+const BOOTSTRAP_TICKETS_KV_KEY = 'remote.machine.bootstrapTickets';
+const DEVICES_KV_KEY = 'remote.machine.devices';
+
+export const DEFAULT_BOOTSTRAP_TTL_MS = 10 * 60 * 1000;
+
+export interface BootstrapTicketRecord {
+  id: string;
+  machineId: string;
+  tokenHash: string;
+  createdAt: number;
+  expiresAt: number;
+  usedAt: number | null;
+}
+
+export interface RemoteDeviceRecord {
+  deviceId: string;
+  machineId: string;
+  secretHash: string;
+  devicePubKey: string;
+  deviceFingerprint: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+  revokedAt: number | null;
+}
 
 export function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
@@ -76,6 +108,7 @@ export interface RemoteMachineStoreDeps {
 
 export class RemoteMachineStore {
   private cachedGatewayIdentity: GatewayIdentityRuntime | null = null;
+  private cachedGatewayTlsCert: GatewayTlsCertRecord | null = null;
 
   constructor(private readonly deps: RemoteMachineStoreDeps) {}
 
@@ -183,6 +216,8 @@ export class RemoteMachineStore {
     if (!db) return false;
     const res = db.prepare('DELETE FROM remote_machines WHERE id = ?').run(id);
     this.deleteToken(id);
+    this.revokeMachineDevices(id);
+    this.invalidateBootstrapTicketsForMachine(id);
     return (res.changes ?? 0) > 0;
   }
 
@@ -195,6 +230,8 @@ export class RemoteMachineStore {
     const hash = sha256Hex(token);
     db.prepare('UPDATE remote_machines SET token_hash = ?, updated_at = ? WHERE id = ?').run(hash, this.now(), id);
     this.saveToken(id, token);
+    this.revokeMachineDevices(id);
+    this.invalidateBootstrapTicketsForMachine(id);
     return token;
   }
 
@@ -255,6 +292,245 @@ export class RemoteMachineStore {
     const created = generateGatewayIdentity(this.now());
     this.persistGatewayIdentity(created);
     return created;
+  }
+
+  private tlsCertFilePath(): string | null {
+    const dir = this.deps.getDataDir?.();
+    if (!dir || typeof dir !== 'string' || !dir.trim()) return null;
+    return join(dir, GATEWAY_TLS_FILE);
+  }
+
+  private persistGatewayTlsCert(cert: GatewayTlsCertRecord): void {
+    this.deps.setKv?.(GATEWAY_TLS_KV_KEY, cert);
+    const filePath = this.tlsCertFilePath();
+    if (filePath) {
+      try {
+        const dir = this.deps.getDataDir?.();
+        if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
+        writeFileSync(filePath, JSON.stringify(cert, null, 2), { encoding: 'utf8', mode: 0o600 });
+        if (process.platform !== 'win32') {
+          try { chmodSync(filePath, 0o600); } catch { /* ignore */ }
+        }
+      } catch { /* fallback to KV */ }
+    }
+    this.cachedGatewayTlsCert = cert;
+  }
+
+  getOrCreateGatewayTlsCert(hosts: string[] = []): GatewayTlsCertRecord {
+    if (this.cachedGatewayTlsCert) return this.cachedGatewayTlsCert;
+    const fromKv = hydrateGatewayTlsCert(this.deps.getKv?.(GATEWAY_TLS_KV_KEY));
+    if (fromKv) {
+      this.cachedGatewayTlsCert = fromKv;
+      return fromKv;
+    }
+    const filePath = this.tlsCertFilePath();
+    if (filePath && existsSync(filePath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+        const fromFile = hydrateGatewayTlsCert(parsed);
+        if (fromFile) {
+          this.deps.setKv?.(GATEWAY_TLS_KV_KEY, fromFile);
+          this.cachedGatewayTlsCert = fromFile;
+          return fromFile;
+        }
+      } catch { /* regenerate below */ }
+    }
+    const created = generateSelfSignedTlsCert(hosts, this.now());
+    this.persistGatewayTlsCert(created);
+    return created;
+  }
+
+  resetGatewayTlsCert(hosts: string[] = []): GatewayTlsCertRecord {
+    const created = generateSelfSignedTlsCert(hosts, this.now());
+    this.persistGatewayTlsCert(created);
+    return created;
+  }
+
+  private readBootstrapTickets(): BootstrapTicketRecord[] {
+    const raw = this.deps.getKv?.<BootstrapTicketRecord[]>(BOOTSTRAP_TICKETS_KV_KEY);
+    return Array.isArray(raw) ? raw.filter((r) => r && typeof r.id === 'string' && typeof r.tokenHash === 'string') : [];
+  }
+
+  private writeBootstrapTickets(tickets: BootstrapTicketRecord[]): void {
+    const ts = this.now();
+    // Retain recently expired/used tickets up to 24h for explicit expired/replay rejection feedback, then prune
+    const pruned = tickets.filter((t) => ts - Math.max(t.expiresAt, t.usedAt ?? 0) < 24 * 60 * 60 * 1000);
+    this.deps.setKv?.(BOOTSTRAP_TICKETS_KV_KEY, pruned);
+  }
+
+  private invalidateBootstrapTicketsForMachine(machineId: string): void {
+    const tickets = this.readBootstrapTickets();
+    const ts = this.now();
+    let changed = false;
+    for (const t of tickets) {
+      if (t.machineId === machineId && t.usedAt === null) {
+        t.usedAt = ts;
+        changed = true;
+      }
+    }
+    if (changed) this.writeBootstrapTickets(tickets);
+  }
+
+  createBootstrapTicket(machineId: string, ttlMs = DEFAULT_BOOTSTRAP_TTL_MS): { ticketId: string; token: string; expiresAt: number } {
+    const row = this.get(machineId);
+    if (!row) throw new Error(`Remote machine not found: ${machineId}`);
+    const ts = this.now();
+    const safeTtl = Number.isFinite(ttlMs) && ttlMs > 0 ? Math.round(ttlMs) : DEFAULT_BOOTSTRAP_TTL_MS;
+    const token = `mdb_${randomBytes(24).toString('hex')}`;
+    const ticket: BootstrapTicketRecord = {
+      id: `bt_${randomBytes(8).toString('hex')}`,
+      machineId,
+      tokenHash: sha256Hex(token),
+      createdAt: ts,
+      expiresAt: ts + safeTtl,
+      usedAt: null
+    };
+    const tickets = this.readBootstrapTickets();
+    tickets.push(ticket);
+    this.writeBootstrapTickets(tickets);
+    return { ticketId: ticket.id, token, expiresAt: ticket.expiresAt };
+  }
+
+  lookupBootstrapByKeyId(
+    keyId: string,
+    machineIdHint?: string
+  ):
+    | { status: 'ok'; machine: RemoteMachineRow; ticket: BootstrapTicketRecord }
+    | { status: 'expired'; machineId: string; ticketId: string }
+    | { status: 'used'; machineId: string; ticketId: string }
+    | { status: 'not_found' } {
+    if (!keyId || typeof keyId !== 'string') return { status: 'not_found' };
+    const target = Buffer.from(keyId.trim(), 'utf8');
+    const ts = this.now();
+    for (const ticket of this.readBootstrapTickets()) {
+      if (machineIdHint && ticket.machineId !== machineIdHint) continue;
+      const derived = Buffer.from(credentialKeyId(ticket.tokenHash), 'utf8');
+      if (derived.length !== target.length || !timingSafeEqual(derived, target)) continue;
+      if (ticket.usedAt !== null) {
+        return { status: 'used', machineId: ticket.machineId, ticketId: ticket.id };
+      }
+      if (ts > ticket.expiresAt) {
+        return { status: 'expired', machineId: ticket.machineId, ticketId: ticket.id };
+      }
+      const machine = this.get(ticket.machineId);
+      if (!machine || machine.mode !== 'agent' || !machine.enabled) {
+        return { status: 'not_found' };
+      }
+      return { status: 'ok', machine, ticket };
+    }
+    return { status: 'not_found' };
+  }
+
+  private readDevices(): RemoteDeviceRecord[] {
+    const raw = this.deps.getKv?.<RemoteDeviceRecord[]>(DEVICES_KV_KEY);
+    return Array.isArray(raw) ? raw.filter((r) => r && typeof r.deviceId === 'string' && typeof r.secretHash === 'string') : [];
+  }
+
+  private writeDevices(devices: RemoteDeviceRecord[]): void {
+    this.deps.setKv?.(DEVICES_KV_KEY, devices);
+  }
+
+  consumeBootstrapAndEnrollDevice(
+    ticketId: string,
+    machineId: string,
+    devicePubKeyB64: string
+  ): { ok: true; deviceId: string; deviceSecret: string; deviceFingerprint: string } | { ok: false; reason: string } {
+    const ts = this.now();
+    const tickets = this.readBootstrapTickets();
+    const ticket = tickets.find((t) => t.id === ticketId && t.machineId === machineId);
+    if (!ticket) return { ok: false, reason: 'ticket-not-found' };
+    if (ticket.usedAt !== null) return { ok: false, reason: 'ticket-used' };
+    if (ts > ticket.expiresAt) return { ok: false, reason: 'ticket-expired' };
+
+    let pubDer: Buffer;
+    try {
+      pubDer = importX25519PublicKey(devicePubKeyB64).der;
+    } catch {
+      return { ok: false, reason: 'invalid-device-key' };
+    }
+
+    ticket.usedAt = ts;
+    this.writeBootstrapTickets(tickets);
+
+    const deviceId = `dev_${randomBytes(8).toString('hex')}`;
+    const deviceSecret = `mdd_${randomBytes(24).toString('hex')}`;
+    const deviceFingerprint = formatFingerprint(pubDer);
+    const devices = this.readDevices();
+    devices.push({
+      deviceId,
+      machineId,
+      secretHash: sha256Hex(deviceSecret),
+      devicePubKey: devicePubKeyB64,
+      deviceFingerprint,
+      createdAt: ts,
+      lastUsedAt: ts,
+      revokedAt: null
+    });
+    this.writeDevices(devices);
+    return { ok: true, deviceId, deviceSecret, deviceFingerprint };
+  }
+
+  lookupDeviceByKeyId(
+    keyId: string,
+    deviceIdHint?: string,
+    machineIdHint?: string
+  ): { machine: RemoteMachineRow; device: RemoteDeviceRecord } | null {
+    if (!keyId || typeof keyId !== 'string') return null;
+    const target = Buffer.from(keyId.trim(), 'utf8');
+    for (const device of this.readDevices()) {
+      if (device.revokedAt !== null) continue;
+      if (deviceIdHint && device.deviceId !== deviceIdHint) continue;
+      if (machineIdHint && device.machineId !== machineIdHint) continue;
+      const derived = Buffer.from(credentialKeyId(device.secretHash), 'utf8');
+      if (derived.length !== target.length || !timingSafeEqual(derived, target)) continue;
+      const machine = this.get(device.machineId);
+      if (!machine || machine.mode !== 'agent' || !machine.enabled) continue;
+      return { machine, device };
+    }
+    return null;
+  }
+
+  touchDevice(deviceId: string): void {
+    const devices = this.readDevices();
+    const item = devices.find((d) => d.deviceId === deviceId && d.revokedAt === null);
+    if (!item) return;
+    item.lastUsedAt = this.now();
+    this.writeDevices(devices);
+  }
+
+  listDevices(machineId?: string): RemoteDeviceSummary[] {
+    return this.readDevices()
+      .filter((d) => d.revokedAt === null && (!machineId || d.machineId === machineId))
+      .map((d) => ({
+        deviceId: d.deviceId,
+        machineId: d.machineId,
+        deviceFingerprint: d.deviceFingerprint,
+        createdAt: d.createdAt,
+        lastUsedAt: d.lastUsedAt
+      }));
+  }
+
+  revokeDevice(deviceId: string): boolean {
+    const devices = this.readDevices();
+    const item = devices.find((d) => d.deviceId === deviceId && d.revokedAt === null);
+    if (!item) return false;
+    item.revokedAt = this.now();
+    this.writeDevices(devices);
+    return true;
+  }
+
+  revokeMachineDevices(machineId: string): number {
+    const devices = this.readDevices();
+    const ts = this.now();
+    let count = 0;
+    for (const d of devices) {
+      if (d.machineId === machineId && d.revokedAt === null) {
+        d.revokedAt = ts;
+        count += 1;
+      }
+    }
+    if (count > 0) this.writeDevices(devices);
+    return count;
   }
 
   findMachineByStaticKeyId(keyId: string, machineIdHint?: string): RemoteMachineRow | null {
