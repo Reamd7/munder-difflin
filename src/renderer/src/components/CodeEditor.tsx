@@ -92,6 +92,7 @@ function extensionsFor(filename: string) {
 
 export interface CodeEditorProps {
   root: string;
+  remoteMachineId?: string | null;
   /** Relative file path within `root` */
   filePath: string | null;
   /** Escalate this file into the IDE. The sidebar editor is deliberately
@@ -101,7 +102,7 @@ export interface CodeEditorProps {
 }
 
 export function CodeEditor({
-  root, filePath, onOpenInIde, onCopyPath
+  root, remoteMachineId, filePath, onOpenInIde, onCopyPath
 }: CodeEditorProps) {
   const appTheme = useAppTheme();
   const [content, setContent] = useState<string>('');
@@ -121,7 +122,7 @@ export function CodeEditor({
     }
     setLoading(true);
     setError(undefined);
-    window.cth.readFile(root, filePath).then(res => {
+    window.cth.readFile(root, filePath, remoteMachineId ?? undefined).then(res => {
       if (cancelled) return;
       setLoading(false);
       if (res.ok) {
@@ -136,14 +137,14 @@ export function CodeEditor({
       }
     });
     return () => { cancelled = true; };
-  }, [root, filePath]);
+  }, [root, remoteMachineId, filePath]);
 
   const dirty = content !== originalContent;
 
   const save = useCallback(async () => {
     if (!filePath || !dirty) return;
     setSaveState('saving');
-    const res = await window.cth.writeFile(root, filePath, content);
+    const res = await window.cth.writeFile(root, filePath, content, remoteMachineId ?? undefined);
     if (res.ok) {
       setOriginalContent(content);
       setSaveState('saved');
@@ -153,7 +154,7 @@ export function CodeEditor({
       setError(res.error);
       setTimeout(() => setSaveState('idle'), 4000);
     }
-  }, [filePath, dirty, content, root]);
+  }, [filePath, dirty, content, root, remoteMachineId]);
 
   // Cmd-S to save
   useEffect(() => {

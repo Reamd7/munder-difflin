@@ -9,7 +9,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { AgentProvider } from '../../shared/agentProvider';
-import { isClaudeProvider, providerPreset } from '../../shared/agentProvider';
+import { isClaudeProvider, nonInteractiveEnvForProvider, providerPreset } from '../../shared/agentProvider';
+import type { DirEntry, FsOpResult, SearchHit, SearchOptions, SearchOutcome } from '../fs';
 import {
   DEFAULT_REMOTE_GATEWAY_CONFIG,
   type RemoteBootstrapInfo,
@@ -38,11 +39,66 @@ import {
   mkdirSshRemoteDir,
   probeSshMachine,
   runSshRepoVerify,
-  type RemoteHookFile
+  runSshWorkspaceFsOp,
+  type RemoteHookFile,
+  type RemoteWorkspaceFsOp
 } from './sshDriver';
 import { RemoteWorkerGateway, type HandshakeRateLimitOptions } from './gateway';
 
 const GATEWAY_KV_KEY = 'remote.gateway.config';
+
+/** Host-local path/socket variables that must NEVER be forwarded from the control
+ *  plane onto a remote machine (forwarding Windows host paths or empty dirs onto a
+ *  Linux remote wipes out remote configs such as `/root/.pi/agent/models.json`). */
+const HOST_LOCAL_ENV_STRIP = new Set([
+  'PI_CODING_AGENT_DIR',
+  'PI_CODING_AGENT_SESSION_DIR',
+  'CODEX_HOME',
+  'OPENCODE_CONFIG_DIR',
+  'GEMINI_CLI_SYSTEM_SETTINGS_PATH',
+  'HIVE_SOCK',
+  'HIVE_NODE',
+  'HIVE_ROOT',
+  'AGENT_DIR',
+  'HIVE_OUTBOX_DIR',
+  'MD_WORK_CLI',
+  'MD_WORK_ENDPOINT',
+  'MD_WORK_TOKEN'
+]);
+
+/** Sanitize control-plane env before sending to a remote machine and layer
+ *  provider non-interactive defaults (e.g. PI_TELEMETRY=0) underneath. */
+export function sanitizeRemoteSpawnEnv(
+  rawEnv: Record<string, string | undefined> | undefined,
+  provider: AgentProvider
+): Record<string, string> {
+  const out: Record<string, string> = { ...nonInteractiveEnvForProvider(provider) };
+  if (!rawEnv) return out;
+  for (const [k, v] of Object.entries(rawEnv)) {
+    if (typeof v !== 'string') continue;
+    if (HOST_LOCAL_ENV_STRIP.has(k.toUpperCase())) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** Strip legacy/invalid CLI flags before remote execution (e.g. `pi --approve`
+ *  from older saved rosters; `@mariozechner/pi-coding-agent` rejects `--approve`). */
+export function sanitizeRemoteCliArgs(args: readonly string[], provider: AgentProvider): string[] {
+  if (provider !== 'pi') return [...args];
+  const out: string[] = [];
+  let afterSeparator = false;
+  for (const arg of args) {
+    if (arg === '--') {
+      afterSeparator = true;
+      out.push(arg);
+      continue;
+    }
+    if (!afterSeparator && arg === '--approve') continue;
+    out.push(arg);
+  }
+  return out;
+}
 
 export interface RemoteExecutionManagerDeps {
   getDb: () => SqliteDatabase | null;
@@ -471,7 +527,8 @@ export class RemoteExecutionManager {
       : undefined;
 
     const hookFiles: RemoteHookFile[] = [];
-    const cliArgs = [...(opts.args ?? [])];
+    const cliArgs = sanitizeRemoteCliArgs(opts.args ?? [], provider);
+    const remoteEnv = sanitizeRemoteSpawnEnv(opts.env, provider);
     let seedPrompt: string | undefined;
 
     if (protocolPrompt) {
@@ -482,9 +539,12 @@ export class RemoteExecutionManager {
           argFlag: '--settings'
         });
         cliArgs.push('--append-system-prompt', protocolPrompt);
-      } else if (provider === 'omp') {
+      } else if (provider === 'omp' || provider === 'pi') {
+        // Both `omp` and `pi` (`@mariozechner/pi-coding-agent`) support `-e <ext.mjs>`
+        // and `--append-system-prompt` natively without overriding `PI_CODING_AGENT_DIR`,
+        // preserving the remote machine's `~/.pi/agent/models.json` & `settings.json`.
         hookFiles.push({
-          relPath: 'omp-http-bridge.mjs',
+          relPath: provider === 'pi' ? 'pi-http-bridge.mjs' : 'omp-http-bridge.mjs',
           content: REMOTE_OMP_HTTP_EXTENSION,
           argFlag: '-e'
         });
@@ -515,7 +575,7 @@ export class RemoteExecutionManager {
         remoteCwd,
         command: opts.command,
         args: cliArgs,
-        env: opts.env ?? {},
+        env: remoteEnv,
         localWorkPort,
         workToken: this.deps.getWorkToken(),
         mdWorkSource,
@@ -551,7 +611,7 @@ export class RemoteExecutionManager {
       remoteCwd,
       cols: grid.cols,
       rows: grid.rows,
-      env: opts.env ?? {},
+      env: remoteEnv,
       mdWorkSource,
       hookFiles
     });
@@ -639,5 +699,173 @@ export class RemoteExecutionManager {
       return this.gateway.mkdirRemoteDir(machineId, trimmed);
     }
     return mkdirSshRemoteDir(machine, trimmed);
+  }
+
+  // ─── Remote Workspace-Confined Filesystem Ops (routed from fs:* IPC) ──────
+  private async runWorkspaceFsOp(
+    machineId: string,
+    op: RemoteWorkspaceFsOp,
+    payload: Record<string, unknown>,
+    timeoutMs = 20_000
+  ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+    const machine = this.store.get(machineId);
+    if (!machine) return { ok: false, error: `Remote machine not found: ${machineId}` };
+    if (!machine.enabled) return { ok: false, error: `Remote machine "${machine.name}" is disabled` };
+    if (machine.mode === 'agent') {
+      return this.gateway.workspaceFsOp(machineId, op, payload, timeoutMs);
+    }
+    return runSshWorkspaceFsOp<Record<string, unknown>>(machine, op, payload, timeoutMs);
+  }
+
+  async workspaceFsListDir(
+    machineId: string,
+    root: string,
+    rel: string
+  ): Promise<{ ok: true; entries: DirEntry[]; path: string } | { ok: false; error: string }> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsListDir', { root, rel });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote listDir failed' };
+    const entries: DirEntry[] = Array.isArray(d.entries)
+      ? d.entries
+          .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+          .map((e) => ({
+            name: String(e.name ?? ''),
+            isDir: Boolean(e.isDir),
+            size: typeof e.size === 'number' ? e.size : 0,
+            mtime: typeof e.mtime === 'number' ? e.mtime : 0
+          }))
+          .filter((e) => e.name.length > 0)
+      : [];
+    return { ok: true, entries, path: typeof d.path === 'string' ? d.path : root };
+  }
+
+  async workspaceFsReadFile(
+    machineId: string,
+    root: string,
+    rel: string
+  ): Promise<{ ok: true; content: string; path: string; size: number } | { ok: false; error: string }> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsReadFile', { root, rel });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote readFile failed' };
+    return {
+      ok: true,
+      content: typeof d.content === 'string' ? d.content : '',
+      path: typeof d.path === 'string' ? d.path : root,
+      size: typeof d.size === 'number' ? d.size : 0
+    };
+  }
+
+  async workspaceFsReadBinary(
+    machineId: string,
+    root: string,
+    rel: string
+  ): Promise<{ ok: true; bytes: Uint8Array<ArrayBuffer>; mime: string; path: string; size: number } | { ok: false; error: string }> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsReadBinary', { root, rel }, 30_000);
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true || typeof d.base64 !== 'string') {
+      return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote readBinary failed' };
+    }
+    const buf = Buffer.from(d.base64, 'base64');
+    const bytes = new Uint8Array(buf.byteLength);
+    bytes.set(buf);
+    return {
+      ok: true,
+      bytes,
+      mime: typeof d.mime === 'string' ? d.mime : 'application/octet-stream',
+      path: typeof d.path === 'string' ? d.path : root,
+      size: typeof d.size === 'number' ? d.size : bytes.byteLength
+    };
+  }
+
+  async workspaceFsWriteFile(
+    machineId: string,
+    root: string,
+    rel: string,
+    content: string
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsWriteFile', { root, rel, content });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote writeFile failed' };
+    return { ok: true, path: typeof d.path === 'string' ? d.path : root };
+  }
+
+  async workspaceFsStatAbs(
+    machineId: string,
+    p: string
+  ): Promise<{ exists: boolean; isFile: boolean; path: string }> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsStatAbs', { path: p });
+    if (!res.ok) return { exists: false, isFile: false, path: p };
+    const d = res.data;
+    return {
+      exists: d.exists === true,
+      isFile: d.isFile === true,
+      path: typeof d.path === 'string' ? d.path : p
+    };
+  }
+
+  async workspaceFsSearch(
+    machineId: string,
+    root: string,
+    query: string,
+    opts: SearchOptions
+  ): Promise<SearchOutcome> {
+    const safeOpts = {
+      regex: opts.regex === true,
+      caseSensitive: opts.caseSensitive === true,
+      wholeWord: opts.wholeWord === true,
+      maxHits: opts.maxHits,
+      timeBudgetMs: opts.timeBudgetMs
+    };
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsSearch', { root, query, opts: safeOpts }, 35_000);
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote search failed' };
+    const hits: SearchHit[] = Array.isArray(d.hits) ? (d.hits as SearchHit[]) : [];
+    return {
+      ok: true,
+      hits,
+      truncated: d.truncated === true,
+      filesScanned: typeof d.filesScanned === 'number' ? d.filesScanned : 0
+    };
+  }
+
+  async workspaceFsMkdir(machineId: string, root: string, rel: string): Promise<FsOpResult> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsMkdir', { root, rel });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote mkdir failed' };
+    return { ok: true, path: typeof d.path === 'string' ? d.path : root, rel: typeof d.rel === 'string' ? d.rel : rel };
+  }
+
+  async workspaceFsCreateFile(machineId: string, root: string, rel: string): Promise<FsOpResult> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsCreateFile', { root, rel });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote createFile failed' };
+    return { ok: true, path: typeof d.path === 'string' ? d.path : root, rel: typeof d.rel === 'string' ? d.rel : rel };
+  }
+
+  async workspaceFsRename(machineId: string, root: string, from: string, to: string): Promise<FsOpResult> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsRename', { root, from, to });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote rename failed' };
+    return { ok: true, path: typeof d.path === 'string' ? d.path : root, rel: typeof d.rel === 'string' ? d.rel : to };
+  }
+
+  async workspaceFsDelete(
+    machineId: string,
+    root: string,
+    rel: string
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+    const res = await this.runWorkspaceFsOp(machineId, 'fs.wsDelete', { root, rel });
+    if (!res.ok) return res;
+    const d = res.data;
+    if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'Remote delete failed' };
+    return { ok: true, path: typeof d.path === 'string' ? d.path : root };
   }
 }

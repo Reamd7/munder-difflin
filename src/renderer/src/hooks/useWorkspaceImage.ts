@@ -33,7 +33,8 @@ export type WorkspaceImageState =
 
 export function useWorkspaceImage(
   root: string | null | undefined,
-  rel: string | null | undefined
+  rel: string | null | undefined,
+  remoteMachineId?: string | null
 ): WorkspaceImageState {
   const [state, setState] = useState<WorkspaceImageState>({ status: 'loading' });
 
@@ -46,7 +47,7 @@ export function useWorkspaceImage(
     let created: string | null = null;
     setState({ status: 'loading' });
 
-    void window.cth.readBinary(root, rel).then((res) => {
+    void window.cth.readBinary(root, rel, remoteMachineId ?? undefined).then((res) => {
       // Bail BEFORE creating the URL when the consumer already unmounted — a URL
       // created after cleanup has run would never be revoked by anyone.
       if (!alive) return;
@@ -61,7 +62,7 @@ export function useWorkspaceImage(
       alive = false;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [root, rel]);
+  }, [root, rel, remoteMachineId]);
 
   return state;
 }

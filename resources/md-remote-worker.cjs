@@ -1208,6 +1208,333 @@ function mkdirRemoteDir(rawPath) {
   return { path: finalPath };
 }
 
+// ─── Remote Workspace-Confined Filesystem Ops (fs.ws*) ───────────────────────
+const WS_MAX_READ_BYTES = 2 * 1024 * 1024;
+const WS_MAX_BINARY_BYTES = 10 * 1024 * 1024;
+const WS_SEARCH_MAX_FILE_BYTES = 1024 * 1024;
+const WS_SEARCH_SNIFF_BYTES = 8192;
+const WS_SEARCH_MAX_LINE_CHARS = 400;
+const WS_SEARCH_SKIP_DIRS = new Set([
+  '.git', 'node_modules', 'dist', 'out', 'build', 'coverage', '.next', '.nuxt',
+  '.cache', '.turbo', '.parcel-cache', '__pycache__', '.venv', 'venv',
+  '.mypy_cache', '.pytest_cache', 'target', 'vendor', 'Pods', '.gradle', '.dart_tool'
+]);
+const WS_IMAGE_MIMES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.avif': 'image/avif'
+};
+
+function wsBadName(rel) {
+  if (typeof rel !== 'string' || !rel || !rel.trim()) return 'name is empty';
+  if (rel.includes('\0')) return 'name contains a null byte';
+  if (rel.length > 1024) return 'name is too long';
+  const parts = rel.split(/[\\/]/).filter(Boolean);
+  if (!parts.length) return 'name is empty';
+  for (const p of parts) {
+    if (p === '.' || p === '..') return 'name contains a path segment that is not a name';
+    if (p.trim() !== p) return 'name starts or ends with a space';
+  }
+  return null;
+}
+
+function wsSafeResolve(rawRoot, rawRel) {
+  if (typeof rawRoot !== 'string' || !rawRoot.trim() || rawRoot.includes('\0')) return null;
+  if (typeof rawRel !== 'string' || rawRel.includes('\0')) return null;
+  const expandedRoot = expandTilde(rawRoot.trim());
+  const absRoot = path.resolve(expandedRoot);
+  const relClean = rawRel.replace(/\\/g, '/');
+  const absPath = path.isAbsolute(relClean) ? path.normalize(relClean) : path.resolve(absRoot, relClean);
+  const relLex = path.relative(absRoot, absPath);
+  if (relLex.startsWith('..') || path.isAbsolute(relLex)) return null;
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(absRoot);
+  } catch {
+    return null;
+  }
+  let probe = absPath;
+  const tail = [];
+  let canonical = null;
+  for (;;) {
+    try {
+      const real = fs.realpathSync(probe);
+      const full = tail.length ? path.resolve(real, ...tail) : real;
+      const r = path.relative(realRoot, full);
+      if (r.startsWith('..') || path.isAbsolute(r)) return null;
+      canonical = full;
+      break;
+    } catch (e) {
+      if (!e || e.code !== 'ENOENT') return null;
+      const parent = path.dirname(probe);
+      if (parent === probe) return null;
+      tail.unshift(path.basename(probe));
+      probe = parent;
+    }
+  }
+  if (!canonical) return null;
+  // Refuse dangling/unexpanded symlink components below realRoot
+  let cur = realRoot;
+  for (const part of path.relative(realRoot, canonical).split(path.sep).filter(Boolean)) {
+    cur = path.resolve(cur, part);
+    try {
+      if (fs.lstatSync(cur).isSymbolicLink()) return null;
+    } catch (e) {
+      if (e && e.code === 'ENOENT') break;
+      return null;
+    }
+  }
+  return { realRoot, abs: canonical };
+}
+
+function handleWorkspaceFsOp(op, p) {
+  const payload = p && typeof p === 'object' ? p : {};
+
+  if (op === 'fs.wsStatAbs') {
+    const raw = typeof payload.path === 'string' ? payload.path : '';
+    if (!raw || raw.length > 4096 || raw.includes('\0')) {
+      return { exists: false, isFile: false, path: '' };
+    }
+    const expanded = expandTilde(raw.trim());
+    if (!path.isAbsolute(expanded)) return { exists: false, isFile: false, path: raw };
+    const abs = path.resolve(expanded);
+    try {
+      const st = fs.statSync(abs);
+      return { exists: true, isFile: st.isFile(), path: abs };
+    } catch {
+      return { exists: false, isFile: false, path: abs };
+    }
+  }
+
+  const root = typeof payload.root === 'string' ? payload.root : '';
+  const rel = typeof payload.rel === 'string' ? payload.rel : '';
+
+  if (op === 'fs.wsListDir') {
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    try {
+      const names = fs.readdirSync(res.abs);
+      const entries = names.map((name) => {
+        try {
+          const s = fs.statSync(path.join(res.abs, name));
+          return { name, isDir: s.isDirectory(), size: s.size, mtime: s.mtimeMs };
+        } catch {
+          return { name, isDir: false, size: 0, mtime: 0 };
+        }
+      });
+      entries.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
+      return { ok: true, entries, path: res.abs };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsReadFile') {
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    try {
+      const s = fs.statSync(res.abs);
+      if (!s.isFile()) return { ok: false, error: 'not a regular file' };
+      if (s.size > WS_MAX_READ_BYTES) {
+        return { ok: false, error: `file too large (${(s.size / 1024 / 1024).toFixed(1)} MB)` };
+      }
+      const buf = fs.readFileSync(res.abs);
+      if (buf.includes(0)) return { ok: false, error: 'binary file (not displayable)' };
+      return { ok: true, content: buf.toString('utf8'), path: res.abs, size: s.size };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsReadBinary') {
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    try {
+      const s = fs.statSync(res.abs);
+      if (!s.isFile()) return { ok: false, error: 'not a regular file' };
+      if (s.size > WS_MAX_BINARY_BYTES) {
+        return { ok: false, error: `file too large (${(s.size / 1024 / 1024).toFixed(1)} MB)` };
+      }
+      const buf = fs.readFileSync(res.abs);
+      if (buf.byteLength > WS_MAX_BINARY_BYTES) {
+        return { ok: false, error: 'file grew past the size limit while reading' };
+      }
+      const ext = path.extname(res.abs).toLowerCase();
+      return {
+        ok: true,
+        base64: buf.toString('base64'),
+        mime: WS_IMAGE_MIMES[ext] || 'application/octet-stream',
+        path: res.abs,
+        size: s.size
+      };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsWriteFile') {
+    if (typeof payload.content !== 'string') return { ok: false, error: 'invalid content' };
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    try {
+      fs.writeFileSync(res.abs, payload.content, 'utf8');
+      return { ok: true, path: res.abs };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsMkdir') {
+    const bad = wsBadName(rel);
+    if (bad) return { ok: false, error: bad };
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    try {
+      fs.mkdirSync(res.abs, { recursive: false });
+      return { ok: true, path: res.abs, rel };
+    } catch (e) {
+      if (e && e.code === 'EEXIST') return { ok: false, error: 'already exists' };
+      if (e && e.code === 'ENOENT') return { ok: false, error: 'the folder above it does not exist' };
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsCreateFile') {
+    const bad = wsBadName(rel);
+    if (bad) return { ok: false, error: bad };
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    try {
+      const fd = fs.openSync(res.abs, 'wx');
+      fs.closeSync(fd);
+      return { ok: true, path: res.abs, rel };
+    } catch (e) {
+      if (e && e.code === 'EEXIST') return { ok: false, error: 'already exists' };
+      if (e && e.code === 'ENOENT') return { ok: false, error: 'the folder above it does not exist' };
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsRename') {
+    const fromRel = typeof payload.from === 'string' ? payload.from : '';
+    const toRel = typeof payload.to === 'string' ? payload.to : '';
+    const bad = wsBadName(fromRel) || wsBadName(toRel);
+    if (bad) return { ok: false, error: bad };
+    const fromRes = wsSafeResolve(root, fromRel);
+    const toRes = wsSafeResolve(root, toRel);
+    if (!fromRes || !toRes) return { ok: false, error: 'path escapes root' };
+    if (fromRes.abs === toRes.abs) return { ok: true, path: toRes.abs, rel: toRel };
+    try {
+      fs.statSync(toRes.abs);
+      return { ok: false, error: 'already exists' };
+    } catch { /* free */ }
+    try {
+      fs.statSync(path.dirname(toRes.abs));
+    } catch {
+      return { ok: false, error: 'the folder above it does not exist' };
+    }
+    try {
+      fs.renameSync(fromRes.abs, toRes.abs);
+      return { ok: true, path: toRes.abs, rel: toRel };
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return { ok: false, error: 'not found' };
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsDelete') {
+    if (!rel.trim() || rel.includes('\0')) return { ok: false, error: 'invalid args' };
+    const res = wsSafeResolve(root, rel);
+    if (!res) return { ok: false, error: 'path escapes root' };
+    if (res.abs === res.realRoot) return { ok: false, error: 'that is the workspace itself' };
+    try {
+      fs.rmSync(res.abs, { recursive: true, force: false });
+      return { ok: true, path: res.abs };
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+  }
+
+  if (op === 'fs.wsSearch') {
+    const query = typeof payload.query === 'string' ? payload.query : '';
+    const opts = payload.opts && typeof payload.opts === 'object' ? payload.opts : {};
+    const rootRes = wsSafeResolve(root, '');
+    if (!rootRes) return { ok: false, error: 'path escapes root' };
+    if (!query) return { ok: true, hits: [], truncated: false, filesScanned: 0 };
+    const flags = opts.caseSensitive ? 'g' : 'gi';
+    let source = opts.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (opts.wholeWord) source = `\\b(?:${source})\\b`;
+    let matcher;
+    try {
+      matcher = new RegExp(source, flags);
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : 'bad pattern' };
+    }
+    const maxHits = Math.min(Math.max(Number(opts.maxHits) || 500, 1), 5000);
+    const deadline = Date.now() + Math.min(Math.max(Number(opts.timeBudgetMs) || 5000, 250), 30_000);
+    const hits = [];
+    let filesScanned = 0;
+    let truncated = false;
+    const walk = (dirAbs, dirRel) => {
+      if (truncated) return;
+      let dirents;
+      try {
+        dirents = fs.readdirSync(dirAbs, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of dirents) {
+        if (truncated) return;
+        if (Date.now() > deadline) { truncated = true; return; }
+        const childRel = dirRel ? `${dirRel}/${e.name}` : e.name;
+        if (e.isDirectory()) {
+          if (WS_SEARCH_SKIP_DIRS.has(e.name)) continue;
+          walk(path.join(dirAbs, e.name), childRel);
+          continue;
+        }
+        if (!e.isFile()) continue;
+        let buf;
+        try {
+          const st = fs.statSync(path.join(dirAbs, e.name));
+          if (st.size > WS_SEARCH_MAX_FILE_BYTES) continue;
+          buf = fs.readFileSync(path.join(dirAbs, e.name));
+        } catch {
+          continue;
+        }
+        if (buf.subarray(0, WS_SEARCH_SNIFF_BYTES).includes(0)) continue;
+        filesScanned += 1;
+        const lines = buf.toString('utf8').split('\n');
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i];
+          matcher.lastIndex = 0;
+          let m;
+          while ((m = matcher.exec(line)) !== null) {
+            hits.push({
+              rel: childRel,
+              line: i + 1,
+              col: m.index + 1,
+              text: line.length > WS_SEARCH_MAX_LINE_CHARS ? `${line.slice(0, WS_SEARCH_MAX_LINE_CHARS)}…` : line,
+              length: m[0].length
+            });
+            if (hits.length >= maxHits) { truncated = true; return; }
+            if (m[0].length === 0) matcher.lastIndex += 1;
+          }
+        }
+      }
+    };
+    walk(rootRes.abs, '');
+    return { ok: true, hits, truncated, filesScanned };
+  }
+
+  return { ok: false, error: `unsupported workspace fs op: ${op}` };
+}
+
 // ─── Main Daemon Runtime ────────────────────────────────────────────────────
 async function main() {
   const cli = parseCliArgs(process.argv.slice(2));
@@ -1400,9 +1727,18 @@ async function main() {
         const finalArgs = [...extraArgs, ...baseArgs];
         const noProxy = [process.env.NO_PROXY || process.env.no_proxy || '', '127.0.0.1', 'localhost', '::1']
           .filter(Boolean).join(',');
+        const incomingEnv = {};
+        if (p.env && typeof p.env === 'object') {
+          for (const [k, v] of Object.entries(p.env)) {
+            if (typeof v !== 'string') continue;
+            // Never allow an empty or control-plane host path to clobber remote ~/.pi/agent
+            if (k === 'PI_CODING_AGENT_DIR' && (!v.trim() || /^[A-Za-z]:[\\/]/.test(v))) continue;
+            incomingEnv[k] = v;
+          }
+        }
         const childEnv = {
           ...process.env,
-          ...(p.env && typeof p.env === 'object' ? p.env : {}),
+          ...incomingEnv,
           MD_WORK_ENDPOINT: localEndpoint,
           MD_WORK_TOKEN: localToken,
           MD_WORK_CLI: mdWorkPath,
@@ -1519,6 +1855,16 @@ async function main() {
       const p = msg.payload || {};
       try {
         const data = mkdirRemoteDir(p.path);
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
+      } catch (err) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (typeof msg.type === 'string' && msg.type.startsWith('fs.ws')) {
+      try {
+        const data = handleWorkspaceFsOp(msg.type, msg.payload || {});
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
       } catch (err) {
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });

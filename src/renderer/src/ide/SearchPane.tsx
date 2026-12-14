@@ -21,6 +21,7 @@ import { useWorkspaceSearch, type SearchOptions, type TextHit } from './useWorks
 
 export interface SearchPaneProps {
   root: string;
+  remoteMachineId?: string | null;
   /** Bumped when the IDE changed the tree: the file index is read again. */
   indexNonce?: number;
   /** Bumped by the panel when ⇧⌘F asks for this pane, so the box takes focus
@@ -35,14 +36,14 @@ export interface SearchPaneProps {
 
 interface FileGroup { rel: string; hits: TextHit[] }
 
-export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen, onOpenHit }: SearchPaneProps) {
+export function SearchPane({ root, remoteMachineId, indexNonce, focusNonce, query: handed, onOpen, onOpenHit }: SearchPaneProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState(handed ?? '');
   const [opts, setOpts] = useState<SearchOptions>({ caseSensitive: false, wholeWord: false, regex: false });
   const [run, setRun] = useState(0);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const search = useWorkspaceSearch(root, query, opts, run, undefined, indexNonce);
+  const search = useWorkspaceSearch(root, query, opts, run, undefined, indexNonce, remoteMachineId);
 
   useEffect(() => { if (handed !== undefined) setQuery(handed); }, [handed]);
 

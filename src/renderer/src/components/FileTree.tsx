@@ -45,6 +45,10 @@ export interface FileTreeOps {
 
 export interface FileTreeProps {
   root: string;
+  /** Remote machine id when browsing a remote workspace (routes fs:listDir via remoteManager). */
+  remoteMachineId?: string | null;
+  /** Human-readable remote machine name for offline error hints. */
+  remoteMachineName?: string | null;
   /** Active file (relative path, no leading slash) */
   activeRel?: string;
   onOpenFile: (rel: string) => void;
@@ -106,7 +110,7 @@ const collapseAll = (node: NodeState): NodeState => ({
   children: node.children?.map(collapseAll)
 });
 
-export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, badges, collapseNonce, refreshNonce, showTimes }: FileTreeProps) {
+export function FileTree({ root, remoteMachineId, remoteMachineName, activeRel, onOpenFile, onCopyPath, ops, dense, badges, collapseNonce, refreshNonce, showTimes }: FileTreeProps) {
   const { t } = useTranslation();
   const [tree, setTree] = useState<NodeState>({
     rel: '', name: 'root', isDir: true, expanded: true
@@ -138,7 +142,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
   }, [badges]);
 
   const loadDir = useCallback(async (rel: string) => {
-    const res = await window.cth.listDir(root, rel);
+    const res = await window.cth.listDir(root, rel, remoteMachineId ?? undefined);
     if (!res.ok) return { error: res.error };
     const filtered = res.entries.filter(e => !HIDE_PATTERNS.some(re => re.test(e.name)));
     return { children: filtered.map((e: DirEntry): NodeState => ({
@@ -148,15 +152,16 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
       mtime: e.mtime,
       expanded: false
     })) };
-  }, [root]);
+  }, [root, remoteMachineId]);
 
-  // Initial root load
+  // Initial root load (resets stale children immediately when switching root or remote machine)
   useEffect(() => {
     let cancelled = false;
+    setTree({ rel: '', name: 'root', isDir: true, expanded: true, loading: true });
     (async () => {
       const res = await loadDir('');
       if (cancelled) return;
-      setTree(prev => ({ ...prev, ...res }));
+      setTree({ rel: '', name: 'root', isDir: true, expanded: true, loading: false, ...res });
     })();
     return () => { cancelled = true; };
   }, [loadDir]);
@@ -304,10 +309,11 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
   const noteStyle = (depth: number): React.CSSProperties => (dense
     ? { padding: '2px 8px', paddingLeft: indent(depth) + 20, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }
     : { padding: '2px 6px', paddingLeft: 24 + depth * 14, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' });
-  const errStyle = (depth: number): React.CSSProperties => ({ ...noteStyle(depth), color: 'var(--cth-coral)', fontSize: dense ? 11 : 12 });
+  const errStyle = (depth: number): React.CSSProperties => ({ ...noteStyle(depth), color: 'var(--cth-coral)', fontSize: dense ? 'var(--cth-text-sm)' : 'var(--cth-text-base)' });
 
   const renderNode = (node: NodeState, depth: number): React.ReactNode => {
     if (node.rel === '' && depth === 0) {
+      const isRemoteOffline = Boolean(remoteMachineId && node.error && /offline|disconnected|refused|timed out|not found/i.test(node.error));
       // Render children of root only
       return (
         <div>
@@ -316,7 +322,38 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
           )}
           {node.children?.map(c => renderNode(c, 0))}
           {node.loading && <div style={{ padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('fileTree.loading')}</div>}
-          {node.error && <div style={{ padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{node.error}</div>}
+          {node.error && (
+            <div data-tree-error style={{
+              margin: 8, padding: 10, borderRadius: 6,
+              border: '1px solid var(--cth-coral)', background: 'var(--cth-paper-100)',
+              display: 'flex', flexDirection: 'column', gap: 6,
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)'
+            }}>
+              {isRemoteOffline && (
+                <div style={{ fontWeight: 600 }}>{t('idePanel.remoteOfflineTitle')}</div>
+              )}
+              {isRemoteOffline && (
+                <div style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-700)', lineHeight: 1.4 }}>
+                  {t('idePanel.remoteOfflineHint', { machine: remoteMachineName || remoteMachineId })}
+                </div>
+              )}
+              <div style={{ fontSize: 'var(--cth-text-sm)', fontFamily: 'var(--cth-font-mono)', wordBreak: 'break-word' }}>{node.error}</div>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => { void reloadDir(''); }}
+                  style={{
+                    height: 24, padding: '0 8px', borderRadius: 5,
+                    border: '1px solid var(--cth-ink-300)', background: 'var(--cth-cream-50)',
+                    color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-ui)',
+                    fontSize: 'var(--cth-text-sm)', cursor: 'pointer'
+                  }}
+                >
+                  {t('idePanel.refresh')}
+                </button>
+              </div>
+            </div>
+          )}
           {opError?.rel === '' && <div style={{ padding: 8, fontSize: 'var(--cth-text-base)', color: 'var(--cth-coral)' }}>{opError.message}</div>}
         </div>
       );

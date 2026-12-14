@@ -81,7 +81,8 @@ export function useWorkspaceSearch(
   nameLimit: number = DEFAULT_NAME_LIMIT,
   /** Bumped by the panel when the IDE makes, renames or deletes a file, so a
    *  file made a moment ago is found (founder, 15 Oct 2026). */
-  indexNonce = 0
+  indexNonce = 0,
+  remoteMachineId?: string | null
 ): WorkspaceSearch {
   const [index, setIndex] = useState<IndexState>({ kind: 'building' });
   /** What the name list is actually filtered by. Lags `query` by the debounce. */
@@ -99,14 +100,15 @@ export function useWorkspaceSearch(
   // new one is in, so the results do not blink.
   useEffect(() => {
     let alive = true;
-    if (indexedRoot.current !== root) setIndex({ kind: 'building' });
-    indexedRoot.current = root;
+    const scopeKey = remoteMachineId ? `remote:${remoteMachineId}:${root}` : `local:${root}`;
+    if (indexedRoot.current !== scopeKey) setIndex({ kind: 'building' });
+    indexedRoot.current = scopeKey;
     void collectFiles(async (rel) => {
-      const res = await window.cth.listDir(root, rel);
+      const res = await window.cth.listDir(root, rel, remoteMachineId ?? undefined);
       return res.ok ? { ok: true, entries: res.entries } : { ok: false, error: res.error };
     }).then((ix) => { if (alive) setIndex({ kind: 'ready', index: ix }); });
     return () => { alive = false; };
-  }, [root, rebuild, indexNonce]);
+  }, [root, remoteMachineId, rebuild, indexNonce]);
   const reindex = useCallback(() => setRebuild((n) => n + 1), []);
 
   useEffect(() => {
@@ -130,14 +132,14 @@ export function useWorkspaceSearch(
     const id = window.setTimeout(() => {
       const mine = ++runId.current;
       setText({ kind: 'searching' });
-      void window.cth.searchFiles(root, q, { caseSensitive, wholeWord, regex }).then((res) => {
+      void window.cth.searchFiles(root, q, { caseSensitive, wholeWord, regex }, remoteMachineId ?? undefined).then((res) => {
         if (mine !== runId.current) return;
         if (!res.ok) { setText({ kind: 'error', message: res.error }); return; }
         setText({ kind: 'done', hits: res.hits, truncated: res.truncated, filesScanned: res.filesScanned });
       });
     }, delay);
     return () => window.clearTimeout(id);
-  }, [root, query, caseSensitive, wholeWord, regex, run]);
+  }, [root, remoteMachineId, query, caseSensitive, wholeWord, regex, run]);
 
   return useMemo<WorkspaceSearch>(() => {
     const hits = text.kind === 'done' ? text.hits : [];

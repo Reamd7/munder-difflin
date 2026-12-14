@@ -66,6 +66,7 @@ import { HandoffJob } from './handoffJob';
 import { PersistStore } from './db';
 import { SuperAgentRuntime } from './superagent/runtime';
 import { RemoteExecutionManager } from './remote/manager';
+import { createWorkspaceFsRouter } from './remote/workspaceFsRouter';
 import { SlackChannelAdapter } from './superagent/channels';
 import type { RemoteGatewayConfig, RemoteMachineInput } from '../shared/remoteMachines';
 import { resolveRoutingPolicy } from '../shared/responder';
@@ -5977,7 +5978,10 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
  *
  *  Directory packages such as macOS .app bundles can execute through
  *  openPath too. Every kind of path is selected in its parent instead. */
-ipcMain.handle('fs:revealPath', async (_evt, p: unknown) => {
+ipcMain.handle('fs:revealPath', async (_evt, p: unknown, remoteMachineId?: unknown) => {
+  if (typeof remoteMachineId === 'string' && remoteMachineId.trim()) {
+    return { ok: false, error: 'Cannot reveal remote path in local file explorer' };
+  }
   if (typeof p !== 'string' || !p.length || p.length > 4096 || p.includes('\0')) {
     return { ok: false, error: 'bad request' };
   }
@@ -5998,19 +6002,10 @@ ipcMain.handle('fs:revealPath', async (_evt, p: unknown) => {
  * click in a tree — and the tree is one row tall, so the click that deletes
  * the file is one pixel from the click that opens it.
  */
-ipcMain.handle('fs:trash', async (_evt, root: unknown, rel: unknown) => {
+ipcMain.handle('fs:trash', async (_evt, root: unknown, rel: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
   if (!rel.trim() || rel.includes('\0')) return { ok: false, error: 'invalid args' };
-  const abs = await safeResolve(root, rel);
-  if (!abs) return { ok: false, error: 'path escapes root' };
-  // Trashing the root itself would take the workspace with it.
-  if (abs === await safeResolve(root, '')) return { ok: false, error: 'that is the workspace itself' };
-  try {
-    await shell.trashItem(abs);
-    return { ok: true as const, path: abs };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
+  return workspaceFs.trash(root, rel, remoteMachineId);
 });
 
 // ─── IPC: roster mirror (shared between dev and a packaged build) ───────────
@@ -6732,41 +6727,67 @@ ipcMain.handle('missions:save', (_evt, missions: unknown) => {
 });
 ipcMain.handle('workers:history', () => listWorkerHistory());
 
-ipcMain.handle('fs:listDir', (_evt, root: unknown, rel: unknown) => {
+const workspaceFs = createWorkspaceFsRouter(
+  {
+    listDir,
+    readFile: readFileText,
+    readBinary: readFileBinary,
+    writeFile: writeFileText,
+    statAbs,
+    search: searchInRoot,
+    mkdir: makeDirIn,
+    createFile: createFileIn,
+    rename: renameIn,
+    trash: async (root, rel) => {
+      const abs = await safeResolve(root, rel);
+      if (!abs) return { ok: false, error: 'path escapes root' };
+      if (abs === await safeResolve(root, '')) return { ok: false, error: 'that is the workspace itself' };
+      try {
+        await shell.trashItem(abs);
+        return { ok: true as const, path: abs };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    }
+  },
+  remoteManager
+);
+
+ipcMain.handle('fs:listDir', (_evt, root: unknown, rel: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
-  return listDir(root, rel);
+  return workspaceFs.listDir(root, rel, remoteMachineId);
 });
-ipcMain.handle('fs:readFile', (_evt, root: unknown, rel: unknown) => {
+ipcMain.handle('fs:readFile', (_evt, root: unknown, rel: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
-  return readFileText(root, rel);
+  return workspaceFs.readFile(root, rel, remoteMachineId);
 });
-ipcMain.handle('fs:readBinary', (_evt, root: unknown, rel: unknown) => {
+ipcMain.handle('fs:readBinary', (_evt, root: unknown, rel: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
-  return readFileBinary(root, rel);
+  return workspaceFs.readBinary(root, rel, remoteMachineId);
 });
-ipcMain.handle('fs:writeFile', (_evt, root: unknown, rel: unknown, content: unknown) => {
+ipcMain.handle('fs:writeFile', (_evt, root: unknown, rel: unknown, content: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string' || typeof content !== 'string') return { ok: false, error: 'invalid args' };
-  return writeFileText(root, rel, content);
+  return workspaceFs.writeFile(root, rel, content, remoteMachineId);
 });
-ipcMain.handle('fs:statAbs', (_evt, p: unknown) => {
+ipcMain.handle('fs:statAbs', (_evt, p: unknown, remoteMachineId?: unknown) => {
   if (typeof p !== 'string' || p.length > 4096 || p.includes('\0')) return { exists: false, isFile: false, path: '' };
-  return statAbs(p);
+  return workspaceFs.statAbs(p, remoteMachineId);
 });
-ipcMain.handle('fs:search', (_evt, root: unknown, query: unknown, opts: unknown) => {
+ipcMain.handle('fs:search', (_evt, root: unknown, query: unknown, opts: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof query !== 'string') return { ok: false, error: 'invalid args' };
-  return searchInRoot(root, query, opts && typeof opts === 'object' ? (opts as SearchOptions) : {});
+  return workspaceFs.search(root, query, opts && typeof opts === 'object' ? (opts as SearchOptions) : {}, remoteMachineId);
 });
-ipcMain.handle('fs:mkdir', (_evt, root: unknown, rel: unknown) => {
+ipcMain.handle('fs:mkdir', (_evt, root: unknown, rel: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
-  return makeDirIn(root, rel);
+  return workspaceFs.mkdir(root, rel, remoteMachineId);
 });
-ipcMain.handle('fs:createFile', (_evt, root: unknown, rel: unknown) => {
+ipcMain.handle('fs:createFile', (_evt, root: unknown, rel: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof rel !== 'string') return { ok: false, error: 'invalid args' };
-  return createFileIn(root, rel);
+  return workspaceFs.createFile(root, rel, remoteMachineId);
 });
-ipcMain.handle('fs:rename', (_evt, root: unknown, from: unknown, to: unknown) => {
+ipcMain.handle('fs:rename', (_evt, root: unknown, from: unknown, to: unknown, remoteMachineId?: unknown) => {
   if (typeof root !== 'string' || typeof from !== 'string' || typeof to !== 'string') return { ok: false, error: 'invalid args' };
-  return renameIn(root, from, to);
+  return workspaceFs.rename(root, from, to, remoteMachineId);
 });
 
 ipcMain.handle('git:isRepo', (_evt, cwd: unknown) => (typeof cwd === 'string' ? isRepo(cwd) : false));

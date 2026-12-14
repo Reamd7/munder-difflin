@@ -498,3 +498,60 @@ export async function mkdirSshRemoteDir(
   if (out.data.ok === false) return { ok: false, error: out.data.error ?? 'SSH mkdir failed' };
   return { ok: true, path: typeof out.data.path === 'string' ? out.data.path : trimmed };
 }
+
+export type RemoteWorkspaceFsOp =
+  | 'fs.wsListDir'
+  | 'fs.wsReadFile'
+  | 'fs.wsReadBinary'
+  | 'fs.wsWriteFile'
+  | 'fs.wsMkdir'
+  | 'fs.wsCreateFile'
+  | 'fs.wsRename'
+  | 'fs.wsDelete'
+  | 'fs.wsSearch'
+  | 'fs.wsStatAbs';
+
+export const REMOTE_SSH_WS_FS_SCRIPT = [
+  '(()=>{',
+  'const fs=require("fs"),os=require("os"),path=require("path");',
+  'const cfg=JSON.parse(Buffer.from(process.argv[1],"base64").toString("utf8"));',
+  'const op=cfg.op,p=cfg.payload||{};',
+  'const expand=(x)=>{if(typeof x!=="string")return "";const t=x.trim();if(t==="~")return os.homedir();if(t.startsWith("~/")||t.startsWith("~\\\\"))return path.join(os.homedir(),t.slice(2));return t;};',
+  'const out=(obj)=>console.log("__MD_WS_FS__"+JSON.stringify(obj));',
+  'const badName=(r)=>{if(typeof r!=="string"||!r||!r.trim())return"name is empty";if(r.includes("\\0"))return"name contains a null byte";if(r.length>1024)return"name is too long";const ps=r.split(/[\\\\/]/).filter(Boolean);if(!ps.length)return"name is empty";for(const x of ps){if(x==="."||x==="..")return"name contains a path segment that is not a name";if(x.trim()!==x)return"name starts or ends with a space";}return null;};',
+  'const safeResolve=(root,rel)=>{if(typeof root!=="string"||!root.trim()||root.includes("\\0")||typeof rel!=="string"||rel.includes("\\0"))return null;const absRoot=path.resolve(expand(root));const rc=rel.replace(/\\\\/g,"/");const absPath=path.isAbsolute(rc)?path.normalize(rc):path.resolve(absRoot,rc);const rl=path.relative(absRoot,absPath);if(rl.startsWith("..")||path.isAbsolute(rl))return null;let realRoot;try{realRoot=fs.realpathSync(absRoot);}catch{return null;}let probe=absPath,tail=[],can=null;for(;;){try{const r=fs.realpathSync(probe);const f=tail.length?path.resolve(r,...tail):r;const d=path.relative(realRoot,f);if(d.startsWith("..")||path.isAbsolute(d))return null;can=f;break;}catch(e){if(!e||e.code!=="ENOENT")return null;const par=path.dirname(probe);if(par===probe)return null;tail.unshift(path.basename(probe));probe=par;}}if(!can)return null;let cur=realRoot;for(const part of path.relative(realRoot,can).split(path.sep).filter(Boolean)){cur=path.resolve(cur,part);try{if(fs.lstatSync(cur).isSymbolicLink())return null;}catch(e){if(e&&e.code==="ENOENT")break;return null;}}return{realRoot,abs:can};};',
+  'const mimes={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".svg":"image/svg+xml",".bmp":"image/bmp",".ico":"image/x-icon",".avif":"image/avif"};',
+  'const skip=new Set([".git","node_modules","dist","out","build","coverage",".next",".nuxt",".cache",".turbo",".parcel-cache","__pycache__",".venv","venv",".mypy_cache",".pytest_cache","target","vendor","Pods",".gradle",".dart_tool"]);',
+  'try{',
+  'if(op==="fs.wsStatAbs"){const raw=typeof p.path==="string"?p.path:"";if(!raw||raw.length>4096||raw.includes("\\0"))return out({exists:false,isFile:false,path:""});const ex=expand(raw);if(!path.isAbsolute(ex))return out({exists:false,isFile:false,path:raw});const abs=path.resolve(ex);try{const s=fs.statSync(abs);return out({exists:true,isFile:s.isFile(),path:abs});}catch{return out({exists:false,isFile:false,path:abs});}}',
+  'const root=typeof p.root==="string"?p.root:"",rel=typeof p.rel==="string"?p.rel:"";',
+  'if(op==="fs.wsListDir"){const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});const names=fs.readdirSync(r.abs);const entries=names.map((n)=>{try{const s=fs.statSync(path.join(r.abs,n));return{name:n,isDir:s.isDirectory(),size:s.size,mtime:s.mtimeMs};}catch{return{name:n,isDir:false,size:0,mtime:0};}}).sort((a,b)=>a.isDir!==b.isDir?(a.isDir?-1:1):a.name.localeCompare(b.name));return out({ok:true,entries,path:r.abs});}',
+  'if(op==="fs.wsReadFile"){const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});const s=fs.statSync(r.abs);if(!s.isFile())return out({ok:false,error:"not a regular file"});if(s.size>2*1024*1024)return out({ok:false,error:"file too large ("+(s.size/1048576).toFixed(1)+" MB)"});const b=fs.readFileSync(r.abs);if(b.includes(0))return out({ok:false,error:"binary file (not displayable)"});return out({ok:true,content:b.toString("utf8"),path:r.abs,size:s.size});}',
+  'if(op==="fs.wsReadBinary"){const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});const s=fs.statSync(r.abs);if(!s.isFile())return out({ok:false,error:"not a regular file"});if(s.size>10*1024*1024)return out({ok:false,error:"file too large ("+(s.size/1048576).toFixed(1)+" MB)"});const b=fs.readFileSync(r.abs);return out({ok:true,base64:b.toString("base64"),mime:mimes[path.extname(r.abs).toLowerCase()]||"application/octet-stream",path:r.abs,size:s.size});}',
+  'if(op==="fs.wsWriteFile"){if(typeof p.content!=="string")return out({ok:false,error:"invalid content"});const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});fs.writeFileSync(r.abs,p.content,"utf8");return out({ok:true,path:r.abs});}',
+  'if(op==="fs.wsMkdir"){const b=badName(rel);if(b)return out({ok:false,error:b});const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});fs.mkdirSync(r.abs,{recursive:false});return out({ok:true,path:r.abs,rel});}',
+  'if(op==="fs.wsCreateFile"){const b=badName(rel);if(b)return out({ok:false,error:b});const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});const fd=fs.openSync(r.abs,"wx");fs.closeSync(fd);return out({ok:true,path:r.abs,rel});}',
+  'if(op==="fs.wsRename"){const f=typeof p.from==="string"?p.from:"",t=typeof p.to==="string"?p.to:"";const b=badName(f)||badName(t);if(b)return out({ok:false,error:b});const fr=safeResolve(root,f),tr=safeResolve(root,t);if(!fr||!tr)return out({ok:false,error:"path escapes root"});if(fr.abs===tr.abs)return out({ok:true,path:tr.abs,rel:t});try{fs.statSync(tr.abs);return out({ok:false,error:"already exists"});}catch{}try{fs.statSync(path.dirname(tr.abs));}catch{return out({ok:false,error:"the folder above it does not exist"});}fs.renameSync(fr.abs,tr.abs);return out({ok:true,path:tr.abs,rel:t});}',
+  'if(op==="fs.wsDelete"){if(!rel.trim()||rel.includes("\\0"))return out({ok:false,error:"invalid args"});const r=safeResolve(root,rel);if(!r)return out({ok:false,error:"path escapes root"});if(r.abs===r.realRoot)return out({ok:false,error:"that is the workspace itself"});fs.rmSync(r.abs,{recursive:true,force:false});return out({ok:true,path:r.abs});}',
+  'if(op==="fs.wsSearch"){const q=typeof p.query==="string"?p.query:"",o=p.opts||{};const rr=safeResolve(root,"");if(!rr)return out({ok:false,error:"path escapes root"});if(!q)return out({ok:true,hits:[],truncated:false,filesScanned:0});let src=o.regex?q:q.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&");if(o.wholeWord)src="\\\\b(?:"+src+")\\\\b";let rx;try{rx=new RegExp(src,o.caseSensitive?"g":"gi");}catch(e){return out({ok:false,error:e&&e.message?e.message:"bad pattern"});}const maxH=Math.min(Math.max(Number(o.maxHits)||500,1),5000),dl=Date.now()+Math.min(Math.max(Number(o.timeBudgetMs)||5000,250),30000);const hits=[];let filesScanned=0,truncated=false;const walk=(da,dr)=>{if(truncated)return;let ents;try{ents=fs.readdirSync(da,{withFileTypes:true});}catch{return;}for(const e of ents){if(truncated)return;if(Date.now()>dl){truncated=true;return;}const cr=dr?dr+"/"+e.name:e.name;if(e.isDirectory()){if(skip.has(e.name))continue;walk(path.join(da,e.name),cr);continue;}if(!e.isFile())continue;let buf;try{const st=fs.statSync(path.join(da,e.name));if(st.size>1048576)continue;buf=fs.readFileSync(path.join(da,e.name));}catch{continue;}if(buf.subarray(0,8192).includes(0))continue;filesScanned++;const ls=buf.toString("utf8").split("\\n");for(let i=0;i<ls.length;i++){const ln=ls[i];rx.lastIndex=0;let m;while((m=rx.exec(ln))!==null){hits.push({rel:cr,line:i+1,col:m.index+1,text:ln.length>400?ln.slice(0,400)+"…":ln,length:m[0].length});if(hits.length>=maxH){truncated=true;return;}if(m[0].length===0)rx.lastIndex++;}}}};walk(rr.abs,"");return out({ok:true,hits,truncated,filesScanned});}',
+  'out({ok:false,error:"unsupported workspace fs op: "+op});',
+  '}catch(e){if(e&&e.code==="EEXIST")return out({ok:false,error:"already exists"});if(e&&e.code==="ENOENT")return out({ok:false,error:"not found"});out({ok:false,error:e&&e.message?e.message:String(e)});}',
+  '})();'
+].join('');
+
+export async function runSshWorkspaceFsOp<T extends Record<string, unknown>>(
+  machine: RemoteMachineRow,
+  op: RemoteWorkspaceFsOp,
+  payload: Record<string, unknown>,
+  timeoutMs = 20_000
+): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  const out = await runSshNodeScript<T>(
+    machine,
+    REMOTE_SSH_WS_FS_SCRIPT,
+    { op, payload },
+    '__MD_WS_FS__',
+    timeoutMs
+  );
+  if (!out.ok || !out.data) return { ok: false, error: out.error ?? `SSH ${op} failed` };
+  return { ok: true, data: out.data };
+}

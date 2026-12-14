@@ -1223,4 +1223,19 @@ export class RemoteWorkerGateway {
       path: typeof res.data?.path === 'string' ? res.data.path : trimmed
     };
   }
+
+  async workspaceFsOp(
+    machineId: string,
+    op: string,
+    payload: Record<string, unknown>,
+    timeoutMs = 20_000
+  ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+    const node = this.nodes.get(machineId);
+    if (!node || node.ws.readyState !== 1) {
+      return { ok: false, error: 'Remote worker agent is offline. Start md-remote-worker.cjs on that machine first.' };
+    }
+    const res = await this.sendRpc(node, op, payload, timeoutMs);
+    if (!res.ok) return { ok: false, error: res.error ?? `Remote ${op} failed` };
+    return { ok: true, data: res.data ?? {} };
+  }
 }

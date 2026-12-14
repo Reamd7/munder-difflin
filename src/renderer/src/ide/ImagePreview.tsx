@@ -26,6 +26,8 @@ export interface ImagePreviewProps {
   root: string;
   /** Workspace-relative path of the image. */
   rel: string;
+  /** Remote machine id when browsing a remote workspace. */
+  remoteMachineId?: string | null;
   /** Copy the absolute path (same affordance as the editor bar). */
   onCopyPath: () => void;
   /** Open this file in Monaco instead. Present for SVG, whose source is
@@ -33,9 +35,9 @@ export interface ImagePreviewProps {
   onViewSource?: () => void;
 }
 
-export function ImagePreview({ root, rel, onCopyPath, onViewSource }: ImagePreviewProps) {
+export function ImagePreview({ root, rel, remoteMachineId, onCopyPath, onViewSource }: ImagePreviewProps) {
   const { t } = useTranslation();
-  const img = useWorkspaceImage(root, rel);
+  const img = useWorkspaceImage(root, rel, remoteMachineId);
   // Fit is the default because the common case is a full-screen screenshot that
   // is far wider than the pane; showing it at 1:1 first would open every tab
   // scrolled into the top-left corner of a picture nobody can see the shape of.

@@ -35,6 +35,7 @@ import { ideTextBtn as textBtn } from './chrome';
 
 export interface NewFileDialogProps {
   root: string;
+  remoteMachineId?: string | null;
   /** Folder the file lands in, relative to the root. `''` is the root. */
   folderRel: string;
   /** Called with the created path, relative to the root. */
@@ -44,7 +45,7 @@ export interface NewFileDialogProps {
 
 type Busy = { kind: 'idle' } | { kind: 'creating' } | { kind: 'failed'; message: string };
 
-export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDialogProps) {
+export function NewFileDialog({ root, remoteMachineId, folderRel, onCreated, onClose }: NewFileDialogProps) {
   const { t } = useTranslation();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState<Busy>({ kind: 'idle' });
@@ -64,12 +65,12 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
   useEffect(() => {
     let alive = true;
     setSiblings(null);
-    void window.cth.listDir(root, targetFolder).then((res) => {
+    void window.cth.listDir(root, targetFolder, remoteMachineId ?? undefined).then((res) => {
       if (!alive) return;
       setSiblings(res.ok ? new Set(res.entries.map((e) => e.name)) : new Set());
     });
     return () => { alive = false; };
-  }, [root, targetFolder]);
+  }, [root, remoteMachineId, targetFolder]);
 
   const taken = check.ok && siblings !== null && siblings.has(check.name);
 
@@ -80,13 +81,13 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
     // An "already exists" here is not a failure: the person typed a path
     // through folders that are partly already there, which is normal.
     for (const dir of check.newDirs) {
-      const made = await window.cth.makeDir(root, dir);
+      const made = await window.cth.makeDir(root, dir, remoteMachineId ?? undefined);
       if (!made.ok && explainCreateError(made.error) !== 'exists') {
         setBusy({ kind: 'failed', message: message(made.error) });
         return;
       }
     }
-    const res = await window.cth.createFile(root, check.rel);
+    const res = await window.cth.createFile(root, check.rel, remoteMachineId ?? undefined);
     if (!res.ok) { setBusy({ kind: 'failed', message: message(res.error) }); return; }
     onCreated(check.rel);
   };

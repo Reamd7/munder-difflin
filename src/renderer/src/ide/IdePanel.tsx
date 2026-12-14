@@ -134,7 +134,13 @@ interface DiffData {
 }
 
 const tabKey = (mode: TabMode, rel: string) => `${mode}::${rel}`;
-const basename = (rel: string) => rel.split('/').pop() || rel;
+const basename = (rel: string) => {
+  const trimmed = rel.replace(/\/+$/, '');
+  if (!trimmed) return rel.startsWith('/') ? '/' : rel;
+  return trimmed.split('/').pop() || trimmed;
+};
+const workspaceScopeKey = (root: string, remoteMachineId?: string | null) =>
+  remoteMachineId ? `remote:${remoteMachineId}:${root}` : root;
 let homeSerial = 0;
 const newHomeTab = (): Tab => ({ key: `home::${++homeSerial}`, rel: '', mode: 'home' });
 
@@ -142,6 +148,10 @@ const newHomeTab = (): Tab => ({ key: `home::${++homeSerial}`, rel: '', mode: 'h
 interface IdeTarget {
   agent: Agent | null;
   root: string | null;
+  /** Remote machine id when the target agent runs on a remote SSH/Agent machine. */
+  remoteMachineId: string | null;
+  /** Human-readable remote machine name (fallback resolved from remoteListMachines). */
+  remoteMachineName: string | null;
   /** True when NOBODY told us which agent this is and we had to guess. The
    *  guess is usually right, but the title says so rather than asserting a name
    *  it cannot stand behind. */
@@ -163,13 +173,33 @@ interface IdeTarget {
 function pickIdeTarget(): IdeTarget {
   const s = useStore.getState();
   // A project click: its own folder, no agent, nothing guessed.
-  if (s.ideProjectRoot) return { agent: null, root: s.ideProjectRoot, inferred: false, project: s.ideProjectRoot };
+  if (s.ideProjectRoot) {
+    return { agent: null, root: s.ideProjectRoot, remoteMachineId: null, remoteMachineName: null, inferred: false, project: s.ideProjectRoot };
+  }
   const byId = (id: string | null): Agent | null => (id ? s.agents.find((a) => a.id === id) ?? null : null);
   const named = byId(s.ideAgentId);
-  if (named?.cwd) return { agent: named, root: named.cwd, inferred: false, project: null };
+  if (named?.cwd) {
+    return {
+      agent: named,
+      root: named.cwd,
+      remoteMachineId: named.remoteMachineId ?? null,
+      remoteMachineName: named.remoteMachineName ?? null,
+      inferred: false,
+      project: null
+    };
+  }
   const guess = byId(s.selectedId) ?? s.agents.find((a) => a.isGod) ?? s.agents[0] ?? null;
-  if (guess?.cwd) return { agent: guess, root: guess.cwd, inferred: true, project: null };
-  return { agent: null, root: null, inferred: false, project: null };
+  if (guess?.cwd) {
+    return {
+      agent: guess,
+      root: guess.cwd,
+      remoteMachineId: guess.remoteMachineId ?? null,
+      remoteMachineName: guess.remoteMachineName ?? null,
+      inferred: true,
+      project: null
+    };
+  }
+  return { agent: null, root: null, remoteMachineId: null, remoteMachineName: null, inferred: false, project: null };
 }
 
 /* ─── shared styles (tokens with Classic fallbacks) ───────────────────────── */
@@ -203,6 +233,24 @@ export function IdePanel() {
    */
   const [target, setTarget] = useState<IdeTarget>(pickIdeTarget);
   const root = target.root;
+  const remoteMachineId = target.remoteMachineId;
+  const scopeKey = root ? workspaceScopeKey(root, remoteMachineId) : null;
+  const [remoteNames, setRemoteNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let alive = true;
+    void window.cth.remoteListMachines?.().then((machines) => {
+      if (!alive || !Array.isArray(machines)) return;
+      const map: Record<string, string> = {};
+      for (const m of machines) {
+        if (m && typeof m.id === 'string' && typeof m.name === 'string') map[m.id] = m.name;
+      }
+      setRemoteNames(map);
+    }).catch(() => { /* best-effort */ });
+    return () => { alive = false; };
+  }, []);
+  const remoteMachineLabel = remoteMachineId
+    ? (remoteNames[remoteMachineId] || target.remoteMachineName || remoteMachineId)
+    : null;
   const [sideTab, setSideTab] = useState<SideTab>('explorer');
   /** Bumped to hand the keyboard to the search box (⇧⌘F) or the quick open (⌘P). */
   const [searchFocus, setSearchFocus] = useState(0);
@@ -235,7 +283,7 @@ export function IdePanel() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [editBuffers, setEditBuffers] = useState<Record<string, EditBuffer>>({});
   const [diffData, setDiffData] = useState<Record<string, DiffData>>({});
-  const [recent, setRecent] = useState<string[]>(() => (root ? readRecent(root) : []));
+  const [recent, setRecent] = useState<string[]>(() => (scopeKey ? readRecent(scopeKey) : []));
 
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
   const [status, setStatus] = useState<GitStatusT | null>(null);
@@ -245,11 +293,11 @@ export function IdePanel() {
   });
   const [gitRoot, setGitRoot] = useState<string | null>(null);
   useEffect(() => {
-    if (!root) return;
+    if (!root || remoteMachineId) { setGitRoot(null); return; }
     let alive = true;
     void window.cth.gitMainRepo(root).then((r) => { if (alive) setGitRoot(r ?? root); });
     return () => { alive = false; };
-  }, [root]);
+  }, [root, remoteMachineId]);
   // Per-markdown-tab view mode (code | split | preview); changing it also
   // updates the sticky default for the next markdown file.
   const [mdViews, setMdViews] = useState<Record<string, MdView>>({});
@@ -270,6 +318,7 @@ export function IdePanel() {
   const activeKeyRef = useRef(activeKey); activeKeyRef.current = activeKey;
   const editBuffersRef = useRef(editBuffers); editBuffersRef.current = editBuffers;
   const rootRef = useRef(root); rootRef.current = root;
+  const scopeKeyRef = useRef(scopeKey); scopeKeyRef.current = scopeKey;
   const diffDataRef = useRef(diffData); diffDataRef.current = diffData;
 
   // The first tab stands in when nothing is active (the home tab, on open).
@@ -282,13 +331,13 @@ export function IdePanel() {
 
   // ─── Buffer / diff loaders ────────────────────────────────────────────────
   const ensureEdit = useCallback((rel: string) => {
-    if (!root || editBuffersRef.current[rel]) return;
+    if (!root || !scopeKey || editBuffersRef.current[rel]) return;
     setEditBuffers((p) => ({ ...p, [rel]: { content: '', original: '', status: 'loading', saveState: 'idle' } }));
-    const askedUnder = root;
-    void window.cth.readFile(askedUnder, rel).then((res) => {
-      // The project may have changed while this was in flight, and agent
-      // worktrees of one repo share every relative path (review finding 13).
-      if (!readStillWanted(askedUnder, rootRef.current)) return;
+    const askedScope = scopeKey;
+    void window.cth.readFile(root, rel, remoteMachineId ?? undefined).then((res) => {
+      // The project or remote machine may have changed while this was in flight, and
+      // worktrees/machines can share relative paths (review finding 13).
+      if (!readStillWanted(askedScope, scopeKeyRef.current)) return;
       setEditBuffers((p) => ({
         ...p,
         [rel]: res.ok
@@ -296,10 +345,10 @@ export function IdePanel() {
           : { content: '', original: '', status: 'error', error: res.error, saveState: 'idle' }
       }));
     });
-  }, [root]);
+  }, [root, remoteMachineId, scopeKey]);
 
   const ensureDiff = useCallback((rel: string, force = false) => {
-    if (!root) return;
+    if (!root || remoteMachineId) return;
     const cur = diffDataRef.current[rel];
     if (!force && cur && cur.status !== 'error') return;
     setDiffData((p) => ({ ...p, [rel]: { status: 'loading', head: '', working: '' } }));
@@ -333,13 +382,13 @@ export function IdePanel() {
   }, []);
 
   const touchRecent = useCallback((rel: string) => {
-    if (!root) return;
+    if (!scopeKey) return;
     setRecent((prev) => {
       const next = [rel, ...prev.filter((r) => r !== rel)].slice(0, RECENT_MAX);
-      writeRecent(root, next);
+      writeRecent(scopeKey, next);
       return next;
     });
-  }, [root]);
+  }, [scopeKey]);
 
   /** Force a file into Monaco regardless of type — the "view source" escape
    *  hatch behind the image preview. */
@@ -415,7 +464,7 @@ export function IdePanel() {
     }
   }, [ensureEdit, ensureDiff]);
   // ─── end restoreSession
-  useIdeSession(root, { tabs, activeKey, sideTab, mdViews }, restoreSession);
+  useIdeSession(scopeKey, { tabs, activeKey, sideTab, mdViews }, restoreSession);
 
   // Entry point from elsewhere in the app ("open in IDE" on the file overlay):
   // consume the queued absolute path once the root is known, open it (preview
@@ -505,14 +554,14 @@ export function IdePanel() {
 
   // ─── Git status (changed files) ───────────────────────────────────────────
   const refreshStatus = useCallback(async () => {
-    if (!root) { setIsRepo(false); return; }
+    if (!root || remoteMachineId) { setIsRepo(false); setStatus(null); setBranch(null); return; }
     const repo = await window.cth.gitIsRepo(root);
     setIsRepo(repo);
     if (!repo) { setStatus(null); setBranch(null); return; }
     const [s, b] = await Promise.all([window.cth.gitStatus(root), window.cth.gitBranch(root)]);
     if (!('error' in s)) setStatus(s as GitStatusT);
     if (!('error' in b)) setBranch(b.current ?? (b.detached ? t('gitTab.detachedHead') : null));
-  }, [root, t]);
+  }, [root, remoteMachineId, t]);
 
   /** True once what is on screen is on disk: written now, or nothing to write. */
   const save = useCallback(async (rel: string): Promise<boolean> => {
@@ -521,7 +570,7 @@ export function IdePanel() {
     if (!buf || buf.status !== 'ready' || buf.content === buf.original) return true;
     if (buf.saveState === 'saving') return false;
     setEditBuffers((p) => ({ ...p, [rel]: { ...p[rel], saveState: 'saving' } }));
-    const res = await window.cth.writeFile(root, rel, buf.content);
+    const res = await window.cth.writeFile(root, rel, buf.content, remoteMachineId ?? undefined);
     if (res.ok) {
       // original ← the exact snapshot written (buf.content captured at save-start), NOT p[rel].content:
       // if the user typed during the in-flight write, those keystrokes stay in content and remain dirty
@@ -533,7 +582,7 @@ export function IdePanel() {
     }
     setEditBuffers((p) => ({ ...p, [rel]: { ...p[rel], saveState: 'error', error: res.error } }));
     return false;
-  }, [root, refreshStatus]);
+  }, [root, remoteMachineId, refreshStatus]);
 
   useEffect(() => {
     void refreshStatus();
@@ -622,14 +671,16 @@ export function IdePanel() {
   /* ─── Phase 9: switching workspace, searching it, editing its tree ───────── */
 
   /** Every workspace the IDE can reach, newest agent first, deduped by
-   *  directory: two agents in one worktree are one place to go, not two. */
+   *  (remoteMachineId, cwd) so local `/` and remote `kiri-node-e2e:/` never collide. */
   const workspaces = useMemo(() => {
     const seen = new Set<string>();
-    const out: { agent: Agent; cwd: string }[] = [];
+    const out: { agent: Agent; cwd: string; key: string }[] = [];
     for (const a of agents) {
-      if (!a.cwd || seen.has(a.cwd)) continue;
-      seen.add(a.cwd);
-      out.push({ agent: a, cwd: a.cwd });
+      if (!a.cwd) continue;
+      const key = workspaceScopeKey(a.cwd, a.remoteMachineId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ agent: a, cwd: a.cwd, key });
     }
     return out;
   }, [agents]);
@@ -642,7 +693,14 @@ export function IdePanel() {
    */
   const switchTo = useCallback((next: { agent: Agent | null; cwd: string; project?: string | null }) => {
     setSwitcherOpen(false);
-    if (anyDirtyRef.current || (next.cwd === root && (next.project ?? null) === targetRef.current.project)) return;
+    const nextRemoteId = next.agent?.remoteMachineId ?? null;
+    const nextRemoteName = next.agent?.remoteMachineName ?? null;
+    if (
+      anyDirtyRef.current ||
+      (next.cwd === root &&
+        nextRemoteId === targetRef.current.remoteMachineId &&
+        (next.project ?? null) === targetRef.current.project)
+    ) return;
     setTabs([newHomeTab()]);
     setActiveKey(null);
     setEditBuffers({});
@@ -658,9 +716,16 @@ export function IdePanel() {
     setCaret(undefined);
     setJump(null);
     setActiveHeading(-1);
-    setRecent(readRecent(next.cwd));
+    setRecent(readRecent(workspaceScopeKey(next.cwd, nextRemoteId)));
     // The switcher leaves a project; the project's own cards keep it.
-    setTarget({ agent: next.agent, root: next.cwd, inferred: false, project: next.project ?? null });
+    setTarget({
+      agent: next.agent,
+      root: next.cwd,
+      remoteMachineId: nextRemoteId,
+      remoteMachineName: nextRemoteName,
+      inferred: false,
+      project: next.project ?? null
+    });
   }, [root]);
 
   // ─── An open while the IDE is already open ────────────────────────────────
@@ -697,7 +762,7 @@ export function IdePanel() {
       switchTo({ agent: null, cwd: project, project });
       return;
     }
-    const plan = planIdeOpen({ root, anyDirty: anyDirtyRef.current, agents: s.agents, req: { path: s.ideInitialFile, agentId: s.ideAgentId } });
+    const plan = planIdeOpen({ root, remoteMachineId, anyDirty: anyDirtyRef.current, agents: s.agents, req: { path: s.ideInitialFile, agentId: s.ideAgentId } });
     if (plan.kind === 'switch') {
       // The root effect opens the file once the new root is in.
       const agent = s.agents.find((a) => a.id === plan.agent.id);
@@ -742,14 +807,14 @@ export function IdePanel() {
       return null;
     };
     return {
-      newFile: async (parent, name) => err(await window.cth.createFile(root, at(parent, name))),
-      newFolder: async (parent, name) => err(await window.cth.makeDir(root, at(parent, name))),
+      newFile: async (parent, name) => err(await window.cth.createFile(root, at(parent, name), remoteMachineId ?? undefined)),
+      newFolder: async (parent, name) => err(await window.cth.makeDir(root, at(parent, name), remoteMachineId ?? undefined)),
       rename: async (rel, nextName) => {
         const i = rel.lastIndexOf('/');
-        return err(await window.cth.renamePath(root, rel, at(i === -1 ? '' : rel.slice(0, i), nextName)));
+        return err(await window.cth.renamePath(root, rel, at(i === -1 ? '' : rel.slice(0, i), nextName), remoteMachineId ?? undefined));
       },
       remove: async (rel) => {
-        const r = await window.cth.trashPath(root, rel);
+        const r = await window.cth.trashPath(root, rel, remoteMachineId ?? undefined);
         if (!r.ok) return r.error;
         setIndexNonce((n) => n + 1);
         // Its unsaved text goes with it: the person deleted the file, and a buffer
@@ -764,7 +829,7 @@ export function IdePanel() {
         return null;
       }
     };
-  }, [root, closeTab]);
+  }, [root, remoteMachineId, closeTab]);
 
   /** Where a new file goes by default: the folder of whatever is open, or the
    *  workspace root when nothing is. A breadcrumb click overrides it. */
@@ -784,7 +849,9 @@ export function IdePanel() {
   }, [openEdit]);
 
   const copyAbs = useCallback((rel: string) => {
-    if (root) navigator.clipboard.writeText(rel ? `${root}/${rel}` : root).catch(() => { /* noop */ });
+    if (!root) return;
+    const joined = !rel ? root : (root === '/' ? `/${rel}` : `${root.replace(/\/+$/, '')}/${rel}`);
+    navigator.clipboard.writeText(joined).catch(() => { /* noop */ });
   }, [root]);
 
   /** Reveal in Explorer: the tree's active row follows the active tab, so
@@ -900,7 +967,9 @@ export function IdePanel() {
 
   const folderName = root ? basename(root) : '';
   const homeSubtitle = root
-    ? (branch ? t('ide.frame.homeSubtitle', { folder: folderName, branch, count: changedFiles.length }) : folderName)
+    ? (remoteMachineLabel
+        ? `[${remoteMachineLabel}] ${root}`
+        : (branch ? t('ide.frame.homeSubtitle', { folder: folderName, branch, count: changedFiles.length }) : folderName))
     : '';
 
   return (
@@ -941,12 +1010,27 @@ export function IdePanel() {
           >
             {target.agent ? <SpritePortrait character={target.agent.character} size={22} /> : <IdeIcon name="folder" size={16} style={{ color: 'var(--cth-ink-500)' }} />}
             <span style={{ minWidth: 0, display: 'grid', lineHeight: 1.2 }}>
-              <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {target.agent ? t('idePanel.workspace', { name: target.agent.name }) : target.project ? basename(target.project) : t('idePanel.noAgent')}
-                {target.inferred ? <span style={{ fontWeight: 400, color: 'var(--cth-ink-500)' }}> ({t('idePanel.assumed')})</span> : null}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {target.agent ? t('idePanel.workspace', { name: target.agent.name }) : target.project ? basename(target.project) : t('idePanel.noAgent')}
+                  {target.inferred ? <span style={{ fontWeight: 400, color: 'var(--cth-ink-500)' }}> ({t('idePanel.assumed')})</span> : null}
+                </span>
+                {remoteMachineLabel && (
+                  <span
+                    data-remote-workspace-badge={remoteMachineLabel}
+                    style={{
+                      flexShrink: 0, padding: '1px 5px', borderRadius: 4,
+                      border: '1px solid var(--cth-ink-300)', background: 'var(--cth-sky-light)',
+                      color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-mono)',
+                      fontSize: 'var(--cth-text-xs)', fontWeight: 600, lineHeight: 1.3
+                    }}
+                  >
+                    [{remoteMachineLabel}]
+                  </span>
+                )}
               </span>
               <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--cth-font-mono)' }}>
-                {root ? basename(root) : t('idePanel.noWorkspace')}
+                {root ? (remoteMachineId ? root : basename(root)) : t('idePanel.noWorkspace')}
               </span>
             </span>
             {workspaces.length > 1 && <IdeIcon name="chevron" size={12} style={{ color: 'var(--cth-ink-500)', transform: 'rotate(90deg)' }} />}
@@ -956,21 +1040,24 @@ export function IdePanel() {
               <div onClick={() => setSwitcherOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 399 }} />
               <div role="menu" style={{
                 position: 'absolute', top: '100%', insetInlineStart: 0, marginTop: 4, zIndex: 400,
-                minWidth: 280, maxHeight: '52vh', overflowY: 'auto', padding: 6,
+                minWidth: 300, maxHeight: '52vh', overflowY: 'auto', padding: 6,
                 background: 'var(--cth-cream-50)', border: LINE,
                 borderRadius: 10, boxShadow: 'var(--cth-shadow-hard)',
                 display: 'flex', flexDirection: 'column', gap: 1
               }}>
                 {workspaces.map((w) => {
-                  const here = w.cwd === root;
+                  const here = w.key === scopeKey;
+                  const wRemoteLabel = w.agent.remoteMachineId
+                    ? (remoteNames[w.agent.remoteMachineId] || w.agent.remoteMachineName || w.agent.remoteMachineId)
+                    : null;
                   return (
                     <button
-                      key={w.cwd}
+                      key={w.key}
                       type="button"
                       role="menuitem"
                       onClick={() => switchTo(w)}
                       disabled={here}
-                      title={w.cwd}
+                      title={wRemoteLabel ? `[${wRemoteLabel}] ${w.cwd}` : w.cwd}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '5px 8px',
                         border: 'none', borderRadius: 6, textAlign: 'start', font: 'inherit', color: 'inherit',
@@ -978,6 +1065,16 @@ export function IdePanel() {
                       }}>
                       <SpritePortrait character={w.agent.character} size={20} />
                       <span style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{w.agent.name}{here ? ` · ${t('idePanel.here')}` : ''}</span>
+                      {wRemoteLabel && (
+                        <span style={{
+                          flexShrink: 0, padding: '1px 5px', borderRadius: 4,
+                          border: '1px solid var(--cth-ink-300)', background: 'var(--cth-sky-light)',
+                          color: 'var(--cth-ink-900)', fontFamily: 'var(--cth-font-mono)',
+                          fontSize: 'var(--cth-text-xs)', fontWeight: 600, lineHeight: 1.3
+                        }}>
+                          [{wRemoteLabel}]
+                        </span>
+                      )}
                       <span style={{
                         flex: 1, minWidth: 0, fontSize: 'var(--cth-text-sm)', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-500)',
                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'start'
@@ -994,6 +1091,7 @@ export function IdePanel() {
           <div className="cth-titlebar-nodrag" style={{ width: 'min(520px, 44vw)' }}>
             <QuickOpen
               root={root}
+              remoteMachineId={remoteMachineId}
               indexNonce={indexNonce}
               focusNonce={quickFocus}
               onOpen={openEdit}
@@ -1066,7 +1164,7 @@ export function IdePanel() {
                 like it had forgotten the question. */}
             <section data-side-pane="explorer" className={IDE_PANE_CLASS} style={{ flex: 1, minHeight: 0, display: sideTab === 'explorer' ? 'flex' : 'none', flexDirection: 'column' }}>
               <PaneHeader
-                title={folderName}
+                title={remoteMachineLabel ? `[${remoteMachineLabel}] ${folderName}` : folderName}
                 actions={(
                   <>
                     <button type="button" onClick={() => setCreatingIn(defaultNewFolder())} title={t('ide.create.title')} aria-label={t('ide.create.title')} style={{ ...iconBtn, width: 20, height: 20 }}><IdeIcon name="newFile" size={13} /></button>
@@ -1078,6 +1176,8 @@ export function IdePanel() {
               <div style={{ flex: 1, minHeight: 0 }}>
                 <FileTree
                   root={root}
+                  remoteMachineId={remoteMachineId}
+                  remoteMachineName={remoteMachineLabel}
                   activeRel={activeEditRel}
                   onOpenFile={openEdit}
                   onCopyPath={copyAbs}
@@ -1091,7 +1191,7 @@ export function IdePanel() {
               </div>
             </section>
             <section data-side-pane="search" style={{ flex: 1, minHeight: 0, display: sideTab === 'search' ? 'flex' : 'none', flexDirection: 'column' }}>
-              <SearchPane key={root} root={root} indexNonce={indexNonce} focusNonce={searchFocus} query={searchQuery} onOpen={openEdit} onOpenHit={openHit} />
+              <SearchPane key={scopeKey ?? root} root={root} remoteMachineId={remoteMachineId} indexNonce={indexNonce} focusNonce={searchFocus} query={searchQuery} onOpen={openEdit} onOpenHit={openHit} />
             </section>
             <section data-side-pane="git" className={IDE_PANE_CLASS} style={{ flex: 1, minHeight: 0, display: sideTab === 'git' ? 'flex' : 'none', flexDirection: 'column' }}>
               <SourceControlPane
@@ -1129,6 +1229,7 @@ export function IdePanel() {
               {activeTab?.mode === 'home' && (
                 <HomeTab
                   root={root}
+                  remoteMachineId={remoteMachineId}
                   indexNonce={indexNonce}
                   title={target.agent ? t('idePanel.workspace', { name: target.agent.name }) : folderName}
                   subtitle={homeSubtitle}
@@ -1152,9 +1253,10 @@ export function IdePanel() {
                   <ImagePreview
                     // Keyed by path so switching image tabs tears the previous
                     // preview down — that unmount is what revokes its blob URL.
-                    key={activeTab.key}
+                    key={`${scopeKey ?? root}::${activeTab.key}`}
                     root={root}
                     rel={activeTab.rel}
+                    remoteMachineId={remoteMachineId}
                     onCopyPath={() => copyAbs(activeTab.rel)}
                     onViewSource={isSvgPath(activeTab.rel) ? () => openSource(activeTab.rel) : undefined}
                   />
@@ -1320,9 +1422,14 @@ export function IdePanel() {
                 borderTop: LINE, background: 'var(--cth-cream-50)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
                 fontFamily: 'var(--cth-font-mono)', fontVariantNumeric: 'tabular-nums'
               }}>
-                {branch && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontFamily: 'var(--cth-font-ui)' }}><IdeIcon name="git" size={12} />{branch}</span>}
-                {isRepo === false && <span style={{ fontFamily: 'var(--cth-font-ui)' }}>{t('gitTab.notARepo')}</span>}
-                {changedFiles.length > 0 && <span style={{ fontFamily: 'var(--cth-font-ui)' }}>{t('ide.frame.changedCount', { count: changedFiles.length })}</span>}
+                {remoteMachineLabel && (
+                  <span style={{ fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-700)', fontWeight: 500 }}>
+                    {t('idePanel.remoteStatusLabel', { machine: remoteMachineLabel })}
+                  </span>
+                )}
+                {!remoteMachineId && branch && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontFamily: 'var(--cth-font-ui)' }}><IdeIcon name="git" size={12} />{branch}</span>}
+                {!remoteMachineId && isRepo === false && <span style={{ fontFamily: 'var(--cth-font-ui)' }}>{t('gitTab.notARepo')}</span>}
+                {!remoteMachineId && changedFiles.length > 0 && <span style={{ fontFamily: 'var(--cth-font-ui)' }}>{t('ide.frame.changedCount', { count: changedFiles.length })}</span>}
                 <span style={{ flex: 1 }} />
                 <button type="button" onClick={() => setKeysOpen(true)} title={t('ide.keys.title')} aria-label={t('ide.keys.title')} style={{ ...iconBtn, width: 22, height: 22 }}><IdeIcon name="keys" size={13} /></button>
               </div>
@@ -1345,6 +1452,7 @@ export function IdePanel() {
       {creatingIn !== null && root && (
         <NewFileDialog
           root={root}
+          remoteMachineId={remoteMachineId}
           folderRel={creatingIn}
           onCreated={onCreated}
           onClose={() => setCreatingIn(null)}

@@ -23,19 +23,21 @@ export type IdeOpenPlan =
  * switcher's own rule, which refuses while anything is unsaved, and then the
  * person is told why the file did not open.
  */
-export function planIdeOpen<A extends { id: string; name: string; cwd?: string }>(opts: {
+export function planIdeOpen<A extends { id: string; name: string; cwd?: string; remoteMachineId?: string }>(opts: {
   root: string | null;
+  remoteMachineId?: string | null;
   anyDirty: boolean;
   agents: ReadonlyArray<A>;
   req: IdeOpenRequest;
 }): IdeOpenPlan {
-  const { root, anyDirty, agents, req } = opts;
+  const { root, remoteMachineId = null, anyDirty, agents, req } = opts;
   const named = req.agentId ? agents.find((a) => a.id === req.agentId) ?? null : null;
   const owner = req.path ? ownerOfPath(agents, req.path) : null;
   const who = owner ?? named;
   const cwd = who?.cwd || null;
+  const whoRemote = who?.remoteMachineId ?? null;
   const file = req.path ? req.path.split('/').pop() ?? req.path : null;
-  if (who && cwd && cwd !== root) {
+  if (who && cwd && (cwd !== root || whoRemote !== remoteMachineId)) {
     if (anyDirty) return { kind: 'blocked', name: who.name, file };
     return { kind: 'switch', agent: { id: who.id, name: who.name, cwd }, cwd };
   }

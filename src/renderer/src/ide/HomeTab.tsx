@@ -20,6 +20,7 @@ import { useWorkspaceSearch } from './useWorkspaceSearch';
 
 export interface HomeTabProps {
   root: string;
+  remoteMachineId?: string | null;
   /** Bumped when the IDE changed the tree: the file index is read again. */
   indexNonce?: number;
   /** The workspace's name, the agent's ("Kevin's workspace"). */
@@ -42,11 +43,11 @@ export interface HomeTabProps {
 /** How many of each the home tab shows before it points at the Search tab. */
 export const HOME_CAP = 6;
 
-export function HomeTab({ root, indexNonce, title, subtitle, recent, changed, focusNonce, onOpen, onOpenHit, onOpenDiff, onNewFile, onQuickOpen, onFindInFiles }: HomeTabProps) {
+export function HomeTab({ root, remoteMachineId, indexNonce, title, subtitle, recent, changed, focusNonce, onOpen, onOpenHit, onOpenDiff, onNewFile, onQuickOpen, onFindInFiles }: HomeTabProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const search = useWorkspaceSearch(root, query, undefined, undefined, undefined, indexNonce);
+  const search = useWorkspaceSearch(root, query, undefined, undefined, undefined, indexNonce, remoteMachineId);
   const rows = useMemo(() => quickRows(search, HOME_CAP, false), [search]);
   const showing = query.trim().length > 0;
   const mod = IS_MAC ? '⌘' : 'Ctrl+';

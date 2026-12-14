@@ -523,12 +523,11 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     label: 'Pi',
     defaultCommand: 'pi',
     commandGroups: [],
-    // pi has NO yolo flag. `--approve` is per-run PROJECT trust (accept the cwd so pi
-    // doesn't prompt to trust the folder); the actual tool auto-allow lives INSIDE the
-    // bridge extension's tool_call handler, which respects the floor auto-state via
-    // HIVE_AUTO_APPROVE env (Pam guardrail #5). Gated by config.autoMode like the rest.
-    autoModeFlag: '--approve',
-    autoFlag: '--approve',
+    // `@mariozechner/pi-coding-agent` (`pi` 0.73+) has NO `--approve` flag (passing
+    // `--approve` exits 1 with `Error: unknown option '--approve'`). Built-in tools
+    // run directly and the local bridge extension handles floor auto-mode via HIVE_AUTO_APPROVE.
+    autoModeFlag: '',
+    autoFlag: undefined,
     // Suppress first-run version-check / telemetry chatter in the PTY. // humanQA exact names
     nonInteractiveEnv: { PI_SKIP_VERSION_CHECK: '1', PI_TELEMETRY: '0' },
     supportsModel: true,
@@ -815,11 +814,24 @@ export function autoModeFlagForProvider(provider: AgentProvider): string {
  *  renderer step, so without this it got neither the flag nor any equivalent,
  *  leaving it in an ask-first posture no one could ever answer. */
 export function argsWithAutoModeFlag(args: string[], autoMode: boolean, provider: AgentProvider): string[] {
-  if (!autoMode) return args;
+  // Defensively strip legacy `--approve` from saved `pi` commands so existing rosters
+  // created before the fix recover cleanly instead of crashing with unknown option.
+  let cleaned = args;
+  if (provider === 'pi' && args.includes('--approve')) {
+    const next: string[] = [];
+    let afterSep = false;
+    for (const a of args) {
+      if (a === '--') { afterSep = true; next.push(a); continue; }
+      if (!afterSep && a === '--approve') continue;
+      next.push(a);
+    }
+    cleaned = next;
+  }
+  if (!autoMode) return cleaned;
   const flag = autoModeFlagForProvider(provider);
-  if (!flag) return args;
-  if (hasAutoModeStance(args, provider)) return args;
-  return [...args, ...flag.trim().split(/\s+/)];
+  if (!flag) return cleaned;
+  if (hasAutoModeStance(cleaned, provider)) return cleaned;
+  return [...cleaned, ...flag.trim().split(/\s+/)];
 }
 
 /** A CLI option's identity (`--approval-mode=plan` → `--approval-mode`);

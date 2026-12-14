@@ -20,6 +20,7 @@ import { keycap, settle, useKitOn } from '../components/season/Kit';
 
 export interface QuickOpenProps {
   root: string;
+  remoteMachineId?: string | null;
   /** Bumped when the IDE changed the tree: the file index is read again. */
   indexNonce?: number;
   /** Bumped by the panel when ⌘P asks for the box, so it takes focus even when
@@ -54,14 +55,14 @@ export function quickRows(search: WorkspaceSearch, cap: number, commands: boolea
   return rows;
 }
 
-export function QuickOpen({ root, indexNonce, focusNonce, onOpen, onOpenHit, onNewFile, onShowAll }: QuickOpenProps) {
+export function QuickOpen({ root, remoteMachineId, indexNonce, focusNonce, onOpen, onOpenHit, onNewFile, onShowAll }: QuickOpenProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const search = useWorkspaceSearch(root, query, undefined, undefined, undefined, indexNonce);
+  const search = useWorkspaceSearch(root, query, undefined, undefined, undefined, indexNonce, remoteMachineId);
   const rows = useMemo(() => quickRows(search, QUICK_CAP, true), [search]);
   const showing = open && query.trim().length > 0;
   // W4b, row 24: the keycap presses and the popover settles as it opens.

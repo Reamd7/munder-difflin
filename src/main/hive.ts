@@ -1780,7 +1780,11 @@ export class HiveManager {
       //               LLM traffic and SYNTHESIZES the same HIVE_SOCK payloads.
       const desc = bridgeOf(meta.provider);
       const sock = this.sockPath();
-      if (desc && sock) {
+      // Remote agents run on a separate machine and receive their remote hooks/tunnel
+      // via RemoteExecutionManager. Never install host-local hook dirs (e.g. Windows
+      // PI_CODING_AGENT_DIR / CODEX_HOME) for remote agents, which would leak host paths
+      // or clobber remote configs like `/root/.pi/agent/models.json`.
+      if (!isRemote && desc && sock) {
         env.HIVE_SOCK = sock;
         try {
           if (desc.kind === 'hooks') {
