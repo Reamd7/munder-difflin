@@ -133,7 +133,7 @@ function clampBody(body: string): { text: string; clipped: boolean } {
 /* ───────────────────────────────── styles ────────────────────────────────── */
 
 const tinyCaps: CSSProperties = {
-  fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '12px',
+  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
   color: 'var(--cth-ink-500)'
 };
 const uiText: CSSProperties = {
@@ -169,7 +169,7 @@ const linkButton: CSSProperties = {
 
 function badgeStyle(fill: string, line: string): CSSProperties {
   return {
-    fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '12px',
+    fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
     padding: '3px 5px 2px', background: fill, boxShadow: `inset 0 0 0 1px ${line}`,
     color: 'var(--cth-ink-900)', flexShrink: 0
   };
@@ -545,8 +545,8 @@ export function TriggerHistoryTab() {
                       border: 'none',
                       cursor: 'pointer',
                       padding: '2px 6px',
-                      fontFamily: 'var(--cth-font-display)',
-                      fontSize: 8,
+                      fontFamily: 'var(--cth-font-label)',
+                      fontSize: 'var(--cth-text-xs)',
                       background: active ? 'var(--cth-ink-900)' : 'var(--cth-cream-200)',
                       color: active ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                       boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'

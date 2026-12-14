@@ -77,7 +77,7 @@ export function UpdateBadge() {
           width: 300, padding: '10px 12px',
           background: 'var(--cth-paper-100)', color: INK,
           border: `2px solid ${INK}`, boxShadow: `4px 4px 0 ${INK}`,
-          fontFamily: 'var(--cth-font-ui)', fontSize: 12.5, lineHeight: 1.5, textAlign: 'left'
+          fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)', lineHeight: 1.5, textAlign: 'left'
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--cth-font-mono, monospace)', fontWeight: 700, fontSize: 13 }}>

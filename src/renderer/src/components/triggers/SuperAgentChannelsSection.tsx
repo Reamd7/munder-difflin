@@ -105,7 +105,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontFamily: 'var(--cth-font-ui)', fontSize: 12 }}>
       {/* Universal CLI Network Proxy (agy / claude / codex) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 6, borderBottom: '1px solid var(--cth-ink-200)' }}>
-        <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-700)' }}>
+        <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
           CLI PROXY (AGY / CLAUDE / CODEX)
         </div>
         <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)' }}>
@@ -127,7 +127,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
 
       {/* Verify-on-Stop Delivery Gate */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingBottom: 6, borderBottom: '1px solid var(--cth-ink-200)' }}>
-        <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-700)' }}>
+        <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
           {t('superagent.verifyConfig.title')}
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -182,7 +182,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
 
       {/* Per-channel Routing Policy (ADR-002) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-700)' }}>
+        <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
           {t('superagent.routing.label')}
         </div>
         {POLICY_CHANNELS.map((ch) => {
@@ -225,7 +225,7 @@ export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary:
 
       {/* Feishu (ADR-009) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid var(--cth-ink-200)' }}>
-        <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-700)' }}>
+        <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
           {t('superagent.routing.feishu')}
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

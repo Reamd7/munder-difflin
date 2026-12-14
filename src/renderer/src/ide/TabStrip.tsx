@@ -175,7 +175,7 @@ export function TabStrip({
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{tab.label}</span>
             {chip && (
               <span style={{
-                fontSize: 9.5, letterSpacing: '0.05em', fontWeight: 600, padding: '0 4px', borderRadius: 4,
+                fontSize: 'var(--cth-text-xs)', letterSpacing: '0.05em', fontWeight: 600, padding: '0 4px', borderRadius: 4,
                 lineHeight: '14px', background: chip.bg, color: 'var(--cth-ink-900)', flexShrink: 0
               }}>{chip.text}</span>
             )}

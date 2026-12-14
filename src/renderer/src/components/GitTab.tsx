@@ -115,7 +115,7 @@ export function GitTab({ cwd }: GitTabProps) {
         borderBottom: '1px solid var(--cth-ink-700)'
       }}>
         <span style={{
-          fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
+          fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px',
           padding: '2px 6px',
           background: 'var(--cth-sky-light)',
           boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -206,7 +206,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <div style={{ marginBottom: 4 }}>
       <div style={{
-        fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+        fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
         textTransform: 'uppercase',
         color: 'var(--cth-ink-700)',
         padding: '8px 10px 4px',

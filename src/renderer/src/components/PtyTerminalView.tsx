@@ -489,7 +489,7 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
         {starting && heldAgentName && !cliMissing && !login && (
           <div data-terminal-starting style={{
             position: 'absolute', top: embedded ? 6 : 2, insetInlineStart: embedded ? 12 : 4, pointerEvents: 'none',
-            fontFamily: 'var(--cth-font-mono)', fontSize: 12.5, lineHeight: '18px', color: 'var(--cth-ink-500)'
+            fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-500)'
           }}>{t('terminal.starting', { name: heldAgentName })}</div>
         )}
         {cliMissing && <CliMissingCard ptyId={ptyId} state={cliMissing} />}

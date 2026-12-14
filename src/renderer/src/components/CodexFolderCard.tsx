@@ -33,7 +33,7 @@ const box: CSSProperties = {
 const code: CSSProperties = { fontFamily: 'var(--cth-font-mono)', fontSize: 12, color: 'var(--cth-ink-900)', overflowWrap: 'anywhere' };
 // The pixel tag, as the dialog's own boxes.
 const classicTag: CSSProperties = {
-  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '14px', padding: '0 5px', fontWeight: 400,
+  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 5px', fontWeight: 400,
   color: 'var(--cth-ink-900)', background: 'var(--cth-peach-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', whiteSpace: 'nowrap',
 };
 
@@ -168,20 +168,20 @@ export function CodexFolderCard({ ptyId, agentName, state, placement = 'pane', o
           </span>
           <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{t('codexLayer.title', { agent: agentName })}</span>
         </div>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{t('codexLayer.body', { agent: agentName })}</span>
+        <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{t('codexLayer.body', { agent: agentName })}</span>
         {/* In a dialog only the file list scrolls when it is long; the words and buttons always show. */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, ...(dialog ? { maxHeight: 'min(240px, 32vh)', overflowY: 'auto' } : {}) }}>
           {state.folders.map((g) => (
             // One box per .codex folder Codex loads from: in a linked worktree, the worktree's and the main checkout's.
             <div key={g.folder} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 10px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)' }}>
-              <span dir="ltr" style={{ ...code, fontSize: 11.5 }}>{g.folder}</span>
-              <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12.5, lineHeight: 1.5, color: 'var(--cth-ink-900)' }}>
+              <span dir="ltr" style={{ ...code, fontSize: 'var(--cth-text-base)' }}>{g.folder}</span>
+              <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 2, fontSize: 'var(--cth-text-md)', lineHeight: 1.5, color: 'var(--cth-ink-900)' }}>
                 <EntryRows entry={g} />
               </ul>
             </div>
           ))}
         </div>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{t('codexLayer.trust')}</span>
+        <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{t('codexLayer.trust')}</span>
         {refused && <span style={{ fontSize: 12 }}>{refused}</span>}
         <div ref={buttonsRef} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void allow()} dataAttrs={{ 'data-codex-allow': 'true' }}>{t(state.folders.length > 1 ? 'codexLayer.allowAll' : 'codexLayer.allow')}</PixelButton>

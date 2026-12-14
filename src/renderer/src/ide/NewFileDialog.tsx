@@ -122,7 +122,7 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
         }}
       >
         <div style={{
-          fontFamily: 'var(--cth-font-display)', fontSize: 8, textTransform: 'uppercase',
+          fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', textTransform: 'uppercase',
           letterSpacing: 1, color: 'var(--cth-ink-700)'
         }}>{t('ide.create.title')}</div>
 
@@ -148,7 +148,7 @@ export function NewFileDialog({ root, folderRel, onCreated, onClose }: NewFileDi
         {/* What this will actually make, spelled out. A person typing
             `docs/notes.md` should not have to guess where it lands. */}
         <div style={{
-          fontFamily: 'var(--cth-font-mono)', fontSize: 11.5, color: 'var(--cth-ink-500)',
+          fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)',
           wordBreak: 'break-all', minHeight: 16
         }}>
           {check.ok ? t('ide.create.willCreate', { path: check.rel }) : ''}

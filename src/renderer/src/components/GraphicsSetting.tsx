@@ -100,7 +100,7 @@ export function GraphicsSetting() {
       )}
       {failed && (
         <div role="alert" style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 12, color: 'var(--cth-ink-900)' }}>
-          <span style={{ fontSize: 10.5, fontWeight: 600, lineHeight: '18px', padding: '0 7px', background: 'var(--cth-peach-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
+          <span style={{ fontSize: 'var(--cth-text-sm)', fontWeight: 600, lineHeight: '18px', padding: '0 7px', background: 'var(--cth-peach-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
             {t('settings.general.graphics')}
           </span>
           <span>{t('graphics.saveFailed')}</span>

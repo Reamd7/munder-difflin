@@ -206,7 +206,7 @@ export function AgentStrip({ config }: AgentStripProps) {
             fontFamily: 'var(--cth-font-ui)'
           }}>
             <span style={{
-              fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+              fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
               color: 'var(--cth-ink-500)', textTransform: 'uppercase'
             }}>
               {t('agentStrip.previousSession')}
@@ -408,7 +408,7 @@ const StripEntry = memo(function StripEntry({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={{
-                  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
                   color: 'var(--cth-ink-500)'
                 }}>{t('agentStrip.privateNote', { name: agent.name.toUpperCase() })}</span>
                 <button

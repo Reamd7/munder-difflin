@@ -16,7 +16,7 @@ import { composeAnswer, normalizeHumanQA, picksKey, splitHeadline, togglePick } 
 import { fmtWhen } from './fmtWhen';
 
 function tagStyle(background: string): CSSProperties {
-  const face: CSSProperties = { fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '14px', padding: '0 5px' };
+  const face: CSSProperties = { fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 5px' };
   return { ...face, display: 'inline-block', whiteSpace: 'nowrap', color: 'var(--cth-ink-900)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background };
 }
 
@@ -296,12 +296,12 @@ export function AskNotSentRow({ state }: { state: AskNotSent | undefined }) {
   if (!state) return null;
   return (
     <>
-      <div role="status" style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 12.5, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
+      <div role="status" style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 'var(--cth-text-md)', lineHeight: '18px', color: 'var(--cth-ink-900)' }}>
         <span style={tagStyle('var(--cth-lemon-light)')}>{t('askMe.notSent')}</span>
         <span>{t(state.why === 'gone' ? 'askMe.gone' : 'askMe.failed')}</span>
       </div>
       {state.why === 'gone' && state.kept && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12.5 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 'var(--cth-text-md)' }}>
           <span style={{ color: 'var(--cth-ink-700)' }}>{t('askMe.goneKept')}</span>
           <div dir={rtl ? 'auto' : undefined} style={{ padding: '6px 8px', background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', whiteSpace: 'pre-wrap', userSelect: 'text', color: 'var(--cth-ink-900)' }}>{state.kept}</div>
         </div>

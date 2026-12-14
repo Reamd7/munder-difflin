@@ -52,7 +52,7 @@ export function UnsavedDialog({ scope, files, saving, failed, onSave, onDiscard,
         }}
       >
         <div style={{ fontSize: 14, fontWeight: 600 }}>{t('idePanel.unsaved.title')}</div>
-        <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--cth-ink-700)' }}>
+        <div style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.5, color: 'var(--cth-ink-700)' }}>
           {scope === 'tab' ? t('idePanel.unsaved.tabBody', { file: files[0] ?? '' }) : t('idePanel.unsaved.ideBody')}
         </div>
         {scope === 'ide' && (

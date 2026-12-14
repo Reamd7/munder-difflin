@@ -124,7 +124,7 @@ export function SaveChip({ dirty, saveState, error, onSave }: {
   const chip: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0,
     padding: '0 6px', height: 18, borderRadius: 5,
-    fontFamily: 'var(--cth-font-ui)', fontSize: 10.5, fontWeight: 500, lineHeight: '18px', whiteSpace: 'nowrap'
+    fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', fontWeight: 500, lineHeight: '18px', whiteSpace: 'nowrap'
   };
   if (saveState === 'saving') {
     return <span style={{ ...chip, background: 'var(--cth-sky-light)', color: 'var(--cth-ink-900)' }}>{t('ide.status.saving')}</span>;
@@ -147,7 +147,7 @@ export function SaveChip({ dirty, saveState, error, onSave }: {
         title={t('ide.status.unsaved')}
         aria-label={`${t('ide.status.save')}: ${t('ide.status.unsaved')}`}
         style={{
-          ...chip, height: 22, padding: '0 8px', border: 'none', cursor: 'pointer', fontSize: 11.5,
+          ...chip, height: 22, padding: '0 8px', border: 'none', cursor: 'pointer', fontSize: 'var(--cth-text-base)',
           background: ACCENT, color: ACCENT_INK, borderRadius: 6
         }}
       >
@@ -304,7 +304,7 @@ function ShortcutRow({ keys, label }: { keys: string; label: string }) {
     <>
       <span style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-700)' }}>{label}</span>
       <span style={{
-        fontFamily: 'var(--cth-font-mono)', fontSize: 10.5, color: 'var(--cth-ink-500)',
+        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)',
         background: 'var(--cth-cream-200)', border: '1px solid var(--cth-ink-300)',
         padding: '0 4px', borderRadius: 4, lineHeight: '15px', justifySelf: 'end', whiteSpace: 'nowrap'
       }}>{keys}</span>

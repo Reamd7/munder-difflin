@@ -38,7 +38,7 @@ export function SleepOverlay({ ptyId }: { ptyId: string }) {
         boxShadow: 'inset 0 0 0 1px var(--cth-ink-500), var(--cth-shadow-hard)'
       }}
     >
-      <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px', textTransform: 'uppercase', color: 'var(--cth-ink-900)' }}>
+      <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)', textTransform: 'uppercase', color: 'var(--cth-ink-900)' }}>
         {waking ? t('pro.agentSleep.waking', 'Waking up') : t('pro.status.sleeping', 'Sleeping')}
       </span>
       <span style={{ fontSize: 12, lineHeight: '16px' }}>

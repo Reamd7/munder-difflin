@@ -76,8 +76,8 @@ function VerificationRunCard({ run, defaultOpen }: { run: TicketVerificationRow;
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <span style={{
-          fontFamily: 'var(--cth-font-display)',
-          fontSize: 8,
+          fontFamily: 'var(--cth-font-label)',
+          fontSize: 'var(--cth-text-xs)',
           padding: '2px 5px',
           background: run.passed ? 'var(--cth-mint-light, #d9eed9)' : 'var(--cth-coral-light, #f7d9d4)',
           color: 'var(--cth-ink-900)'
@@ -268,7 +268,7 @@ export function TicketDeliverySection({
     }}>
       {/* Section Header + One-Click Acceptance Action Bar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+        <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>
           {t('superagent.delivery.title')}
         </span>
         {delivery?.branch && (
@@ -285,8 +285,8 @@ export function TicketDeliverySection({
         )}
         {delivery?.isWorktree && (
           <span style={{
-            fontFamily: 'var(--cth-font-display)',
-            fontSize: 7,
+            fontFamily: 'var(--cth-font-label)',
+            fontSize: 'var(--cth-text-xs)',
             padding: '2px 4px',
             background: 'var(--cth-lilac-light, #ece2f5)',
             color: 'var(--cth-ink-900)'
@@ -296,8 +296,8 @@ export function TicketDeliverySection({
         )}
         {delivery?.mergedAt && (
           <span style={{
-            fontFamily: 'var(--cth-font-display)',
-            fontSize: 7,
+            fontFamily: 'var(--cth-font-label)',
+            fontSize: 'var(--cth-text-xs)',
             padding: '2px 5px',
             background: 'var(--cth-mint-light, #d9eed9)',
             color: 'var(--cth-ink-900)'
@@ -443,8 +443,8 @@ export function TicketDeliverySection({
                 background: 'transparent',
                 padding: 0,
                 cursor: 'pointer',
-                fontFamily: 'var(--cth-font-display)',
-                fontSize: 8,
+                fontFamily: 'var(--cth-font-label)',
+                fontSize: 'var(--cth-text-xs)',
                 color: 'var(--cth-ink-500)',
                 textDecoration: 'underline'
               }}
@@ -468,7 +468,7 @@ export function TicketDeliverySection({
       {delivery && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+            <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
               {t('superagent.delivery.diffTitle', { count: delivery.files.length })}
             </span>
             <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: '#1a7f37' }}>
@@ -520,8 +520,8 @@ export function TicketDeliverySection({
                       }}
                     >
                       <span style={{
-                        fontFamily: 'var(--cth-font-display)',
-                        fontSize: 8,
+                        fontFamily: 'var(--cth-font-label)',
+                        fontSize: 'var(--cth-text-xs)',
                         padding: '1px 4px',
                         background: tag.bg,
                         color: 'var(--cth-ink-900)'

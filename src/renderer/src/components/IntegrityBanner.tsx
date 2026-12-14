@@ -33,14 +33,14 @@ export function IntegrityBanner() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700 }}>
               <span style={{
-                fontFamily: 'var(--cth-font-display)', fontSize: 8, fontWeight: 400, lineHeight: '14px', padding: '0 5px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', fontWeight: 400, lineHeight: '14px', padding: '0 5px',
                 display: 'inline-block', whiteSpace: 'nowrap', background: 'var(--cth-lemon-light)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
               }}>{t('integrity.paused')}</span>
               <span>{t('integrity.title', { file: name })}</span>
             </div>
             <p style={{ margin: 0, fontSize: 12, lineHeight: '17px', color: 'var(--cth-ink-700)' }}>
               {issue.copy
-                ? <>{before}<code dir="ltr" style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11.5, overflowWrap: 'anywhere' }}>{issue.copy.split(/[\\/]/).pop()}</code>{after}</>
+                ? <>{before}<code dir="ltr" style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', overflowWrap: 'anywhere' }}>{issue.copy.split(/[\\/]/).pop()}</code>{after}</>
                 : null}
               {base === 'config.json' ? `${issue.copy ? ' ' : ''}${t('integrity.defaults')}` : null}
             </p>

@@ -30,12 +30,12 @@ const WINDOWS = typeof navigator !== 'undefined' && /Win/i.test(navigator.platfo
 const WORKING_STATES: ReadonlySet<string> = new Set(['thinking', 'working', 'compacting', 'looping']);
 
 const chip = (on: boolean): CSSProperties => ({
-  display: 'inline-flex', alignItems: 'center', height: 18, padding: '0 7px', borderRadius: 999, fontSize: 10.5, fontWeight: 600,
+  display: 'inline-flex', alignItems: 'center', height: 18, padding: '0 7px', borderRadius: 999, fontSize: 'var(--cth-text-sm)', fontWeight: 600,
   border: LINE, background: on ? 'var(--cth-accent-soft, var(--cth-lemon-light))' : 'transparent', color: 'var(--cth-ink-700)', whiteSpace: 'nowrap'
 });
 const btn: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 5, height: 24, padding: '0 8px', borderRadius: 6, border: LINE,
-  background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', font: 'inherit', fontSize: 11.5, cursor: 'pointer'
+  background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', font: 'inherit', fontSize: 'var(--cth-text-base)', cursor: 'pointer'
 };
 
 export interface CompareOpen { cwd: string; rev: string; rel: string; label: string }
@@ -151,15 +151,15 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
       <section data-project-card="root" style={{ margin: '0 10px 8px', padding: 10, border: LINE, borderRadius: 8, background: atRoot ? 'var(--cth-surface-active, var(--cth-cream-200))' : 'transparent' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <IdeIcon name="folder" size={13} style={{ color: 'var(--cth-ink-500)' }} />
-          <span style={{ fontWeight: 600, fontSize: 12.5, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folderName(project)}</span>
+          <span style={{ fontWeight: 600, fontSize: 'var(--cth-text-md)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folderName(project)}</span>
           {rootBranch ? <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)' }}>{rootBranch}</span> : null}
         </div>
-        {isRepo && rootChanged !== null ? <div style={{ fontSize: 11.5, color: 'var(--cth-ink-700)', marginTop: 4 }}>{t('projectIde.uncommitted', { count: rootChanged })}</div> : null}
+        {isRepo && rootChanged !== null ? <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginTop: 4 }}>{t('projectIde.uncommitted', { count: rootChanged })}</div> : null}
         {!atRoot ? <button type="button" data-project-back onClick={() => onOpenFiles({ agent: null, cwd: project })} style={{ ...btn, marginTop: 8 }}>{t('projectIde.backToProject')}</button> : null}
       </section>
 
       {isRepo === false ? (
-        <div data-project-nogit style={{ margin: '0 10px 8px', fontSize: 11.5, color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
+        <div data-project-nogit style={{ margin: '0 10px 8px', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', lineHeight: 1.45 }}>
           <p style={{ margin: '0 0 6px' }}>{t('projectIde.noGit')}</p>
           {godThere ? (asked
             ? <span>{t('projectIde.askedGit', { name: godName })}</span>
@@ -167,7 +167,7 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
         </div>
       ) : null}
 
-      {cards.length === 0 && isRepo !== null ? <p style={{ margin: '0 12px', fontSize: 11.5, color: 'var(--cth-ink-500)' }}>{t('projectIde.noAgents')}</p> : null}
+      {cards.length === 0 && isRepo !== null ? <p style={{ margin: '0 12px', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{t('projectIde.noAgents')}</p> : null}
 
       {cards.map((c) => {
         const w = c.ownWorktree ? work[c.path] : undefined;
@@ -177,15 +177,15 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
         return (
           <section key={c.key} data-project-card={c.agentId ?? c.name} style={{ margin: '0 10px 8px', padding: 10, border: LINE, borderRadius: 8, background: here ? 'var(--cth-surface-active, var(--cth-cream-200))' : 'transparent' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 600, fontSize: 12.5, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+              <span style={{ fontWeight: 600, fontSize: 'var(--cth-text-md)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
               {c.temp ? <span data-chip="temp" style={chip(false)}>{t('projectIde.temp')}</span> : null}
               <span style={{ flex: 1 }} />
               <span data-chip="state" style={chip(c.working)}>{c.working ? t('projectIde.working') : t('projectIde.idle')}</span>
             </div>
             {c.branch ? <div style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', marginTop: 3 }}>{c.branch}</div> : null}
-            {isRepo === false ? <div style={{ fontSize: 11.5, color: 'var(--cth-ink-700)', marginTop: 3 }}>{c.folderRel ? t('projectIde.worksIn', { folder: c.folderRel }) : t('projectIde.wholeFolder')}</div> : null}
+            {isRepo === false ? <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginTop: 3 }}>{c.folderRel ? t('projectIde.worksIn', { folder: c.folderRel }) : t('projectIde.wholeFolder')}</div> : null}
             {w ? (
-              <div style={{ fontSize: 11.5, color: 'var(--cth-ink-700)', marginTop: 4, display: 'grid', gap: 1 }}>
+              <div style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', marginTop: 4, display: 'grid', gap: 1 }}>
                 {w.known ? <>
                   <span>{t('projectIde.uncommitted', { count: w.uncommitted })}</span>
                   <span>{t('projectIde.unmerged', { count: w.unmerged, base: w.base ?? rootBranch ?? '' })}</span>
@@ -199,7 +199,7 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
               </div>
             ) : null}
             {cmp ? (
-              <div data-project-compare-list style={{ marginTop: 8, fontSize: 11.5 }}>
+              <div data-project-compare-list style={{ marginTop: 8, fontSize: 'var(--cth-text-base)' }}>
                 {cmp.status === 'loading' ? <span style={{ color: 'var(--cth-ink-500)' }}>{t('projectIde.comparing')}</span> : null}
                 {cmp.status === 'error' ? <span style={{ color: 'var(--cth-coral)' }}>{cmp.error}</span> : null}
                 {cmp.status === 'ready' ? <>
@@ -207,9 +207,9 @@ export function ProjectAgentsPanel({ project, root, onOpenFiles, onCompareFile }
                   {cmp.files.map((f) => (
                     <button key={f.rel} type="button" data-compare-file={f.rel}
                       onClick={() => onCompareFile({ cwd: c.path, rev: cmp.rev, rel: f.rel, label: t('projectIde.compareLabel', { name: c.name, base: cmp.base }) })}
-                      style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '3px 4px', border: 'none', background: 'transparent', font: 'inherit', fontSize: 11.5, textAlign: 'start', cursor: 'pointer', borderRadius: 4, color: 'var(--cth-ink-900)' }}>
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '3px 4px', border: 'none', background: 'transparent', font: 'inherit', fontSize: 'var(--cth-text-base)', textAlign: 'start', cursor: 'pointer', borderRadius: 4, color: 'var(--cth-ink-900)' }}>
                       <span style={{ fontFamily: 'var(--cth-font-mono)', minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.rel}</span>
-                      {!f.committed ? <span style={{ fontSize: 10.5, color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{t('projectIde.notCommitted')}</span> : null}
+                      {!f.committed ? <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', whiteSpace: 'nowrap' }}>{t('projectIde.notCommitted')}</span> : null}
                     </button>
                   ))}
                 </> : null}

@@ -81,7 +81,7 @@ export function CliMissingCard({ ptyId, state }: { ptyId: string; state: CliMiss
         <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>
           {custom ? t('terminal.cliMissing.customTitle', { bin: state.bin }) : t('terminal.cliMissing.title', { label: state.label })}
         </span>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{what}</span>
+        <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{what}</span>
         {shown && <pre data-cli-missing-command="true" style={{ ...codeBox, fontSize: 12 }}>{shown}</pre>}
         {state.failed && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

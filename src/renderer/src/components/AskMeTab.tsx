@@ -215,7 +215,7 @@ export function AskMeTab() {
       {/* Super-Agent Attention Queue: Observe approvals, Watchdog failures, Outbox dead letters */}
       {attention.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-700)' }}>
+          <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
             {translate('superagent.attention.title')} ({attention.length})
           </div>
           {attention.map((item) => (
@@ -228,14 +228,14 @@ export function AskMeTab() {
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span style={{
-                  fontFamily: 'var(--cth-font-display)', fontSize: 8, padding: '2px 5px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', padding: '2px 5px',
                   background: item.kind === 'watchdog_failed' || item.kind === 'verify_failed' || item.kind === 'outbox_dead_letter' ? 'var(--cth-coral-light)' : 'var(--cth-lemon-light)',
                   color: 'var(--cth-ink-900)'
                 }}>
                   {translate(`superagent.attention.${item.kind}`, item.kind)}
                 </span>
                 {item.channel && (
-                  <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)' }}>
+                  <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
                     {item.channel.toUpperCase()}
                   </span>
                 )}
@@ -396,7 +396,7 @@ export function AskMeTab() {
                     title={translate('askMe.viewAnswersHistory')}
                     style={{
                       border: 'none', background: 'transparent', cursor: 'pointer', padding: 0,
-                      fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-display)',
+                      fontSize: 10, color: 'var(--cth-ink-700)', fontFamily: 'var(--cth-font-label)',
                       textDecoration: 'underline'
                     }}
                   >
@@ -414,7 +414,7 @@ export function AskMeTab() {
               {/* the cascade: what's stuck behind this answer */}
               {stuck.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-coral)' }}>
+                  <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-coral)' }}>
                     {stuck.length === 1
                       ? translate('askMe.blockingDownstream', { count: stuck.length })
                       : translate('askMe.blockingDownstreamPlural', { count: stuck.length })}

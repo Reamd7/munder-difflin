@@ -100,7 +100,7 @@ export function PaneHeader({ title, actions }: { title: string; actions?: ReactN
   return (
     <div className={PANE_HEADER_CLASS} style={{
       display: 'flex', alignItems: 'center', gap: 4, height: 30, padding: '0 6px 0 12px', flexShrink: 0,
-      fontFamily: 'var(--cth-font-ui)', fontSize: 10.5, letterSpacing: '0.07em', textTransform: 'uppercase',
+      fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-sm)', letterSpacing: '0.07em', textTransform: 'uppercase',
       fontWeight: 600, color: 'var(--cth-ink-500)'
     }}>
       <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>

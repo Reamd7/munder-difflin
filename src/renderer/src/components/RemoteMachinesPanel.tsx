@@ -32,8 +32,8 @@ const inputStyle: React.CSSProperties = {
 };
 
 const labelStyle: React.CSSProperties = {
-  fontFamily: 'var(--cth-font-display)',
-  fontSize: 8,
+  fontFamily: 'var(--cth-font-label)',
+  fontSize: 'var(--cth-text-xs)',
   color: 'var(--cth-ink-600)',
   textTransform: 'uppercase',
   marginBottom: 3,
@@ -236,7 +236,7 @@ export function RemoteMachinesPanel() {
       {/* Header & quick add */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
+          <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 10, color: 'var(--cth-ink-900)' }}>
             {t('remoteMachines.title')}
           </div>
           <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-600)', marginTop: 2 }}>
@@ -261,7 +261,7 @@ export function RemoteMachinesPanel() {
               width: 8, height: 8, borderRadius: '50%', display: 'inline-block',
               background: gateway?.running ? '#2f8f4e' : '#9c968b'
             }} />
-            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8.5, color: 'var(--cth-ink-900)' }}>
+            <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>
               {t('remoteMachines.gatewayTitle')}
             </span>
             <span style={chipStyle}>
@@ -330,7 +330,7 @@ export function RemoteMachinesPanel() {
       {formOpen && (
         <div style={{ ...cardStyle, background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+            <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>
               {editingId ? t('remoteMachines.editMachine') : t('remoteMachines.newMachine')}
             </span>
             <div style={{ display: 'flex', gap: 4 }}>
@@ -341,7 +341,7 @@ export function RemoteMachinesPanel() {
                   onClick={() => setMode(m)}
                   style={{
                     border: 'none', cursor: 'pointer', padding: '3px 8px',
-                    fontFamily: 'var(--cth-font-display)', fontSize: 8,
+                    fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)',
                     background: mode === m ? 'var(--cth-ink-900)' : 'var(--cth-paper-100)',
                     color: mode === m ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -423,7 +423,7 @@ export function RemoteMachinesPanel() {
       {bootstrap && (
         <div style={{ ...cardStyle, background: 'var(--cth-sky-light)', boxShadow: 'inset 0 0 0 1.5px var(--cth-ink-500)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8.5, color: 'var(--cth-ink-900)' }}>
+            <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>
               {t('remoteMachines.bootstrapTitle', { name: bootstrap.machineName })}
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -480,7 +480,7 @@ export function RemoteMachinesPanel() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ width: 8, height: 8, borderRadius: '50%', background: tone.dot, display: 'inline-block' }} />
-                    <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, color: 'var(--cth-ink-900)' }}>
+                    <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>
                       {m.name}
                     </span>
                     <span style={{ ...chipStyle, background: tone.bg }}>

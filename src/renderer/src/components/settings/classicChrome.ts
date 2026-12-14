@@ -145,7 +145,7 @@ export const settingsKit: SettingsChrome = {
     border: 'none', borderRadius: 'var(--cth-radius-pill, 999px)',
     background: open ? 'var(--cth-ink-700)' : 'var(--cth-ink-300)',
     color: open ? 'var(--cth-paper-100)' : 'var(--cth-ink-900)',
-    fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '16px'
+    fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '16px'
   }),
   codeBox: {
     margin: 0, padding: 10, whiteSpace: 'pre-wrap',

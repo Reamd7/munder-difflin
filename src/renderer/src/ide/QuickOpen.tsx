@@ -117,7 +117,7 @@ export function QuickOpen({ root, indexNonce, focusNonce, onOpen, onOpenHit, onN
           aria-label={t('ide.quick.placeholder')}
           aria-expanded={showing}
           spellCheck={false}
-          style={{ flex: 1, minWidth: 0, border: 'none', background: 'none', outline: 'none', font: 'inherit', fontSize: 12.5, color: 'var(--cth-ink-900)' }}
+          style={{ flex: 1, minWidth: 0, border: 'none', background: 'none', outline: 'none', font: 'inherit', fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}
         />
         <Kbd key={showing ? 'open' : 'shut'} {...keycap(kit, showing)}>{IS_MAC ? '⌘P' : 'Ctrl+P'}</Kbd>
       </label>
@@ -165,7 +165,7 @@ export function SearchResults({ search, query, rows, activeId, onPick }: {
           <FileIcon rel={r.hit.rel} size={14} />
           <span style={{ whiteSpace: 'nowrap' }}>{r.hit.rel.split('/').pop()}</span>
           <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, flexShrink: 0 }}>:{r.hit.line}</span>
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontFamily: 'var(--cth-font-mono)', fontSize: 11.5, color: 'var(--cth-ink-700)' }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
             <Marked text={r.hit.text.trimStart()} start={r.hit.col - 1 - (r.hit.text.length - r.hit.text.trimStart().length)} length={r.hit.length} />
           </span>
         </Row>
@@ -212,7 +212,7 @@ export function Marked({ text, start, length }: { text: string; start: number; l
 
 export function Section({ children }: { children: ReactNode }) {
   return (
-    <div style={{ fontSize: 10.5, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--cth-ink-500)', fontWeight: 600, padding: '6px 8px 3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+    <div style={{ fontSize: 'var(--cth-text-sm)', letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--cth-ink-500)', fontWeight: 600, padding: '6px 8px 3px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
       {children}
     </div>
   );
@@ -226,7 +226,7 @@ function Row({ on, onClick, title, children }: { on?: boolean; onClick: () => vo
       onClick={onClick}
       style={{
         display: 'flex', alignItems: 'center', gap: 8, width: '100%', minWidth: 0, padding: '5px 8px',
-        border: 'none', borderRadius: 'var(--cth-radius-sm, 6px)', textAlign: 'start', font: 'inherit', fontSize: 12.5,
+        border: 'none', borderRadius: 'var(--cth-radius-sm, 6px)', textAlign: 'start', font: 'inherit', fontSize: 'var(--cth-text-md)',
         cursor: 'pointer', color: 'var(--cth-ink-900)',
         background: on ? 'var(--cth-surface-active, var(--cth-cream-200))' : 'transparent'
       }}

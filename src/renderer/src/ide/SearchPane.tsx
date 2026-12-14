@@ -80,7 +80,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
           placeholder={t('ide.search.placeholder')}
           aria-label={t('ide.search.placeholder')}
           spellCheck={false}
-          style={{ flex: 1, minWidth: 0, border: 'none', background: 'none', outline: 'none', font: 'inherit', fontSize: 12.5, color: 'var(--cth-ink-900)' }}
+          style={{ flex: 1, minWidth: 0, border: 'none', background: 'none', outline: 'none', font: 'inherit', fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)' }}
         />
         <Opt on={opts.caseSensitive} title={t('ide.search.caseTitle')} onClick={() => toggle('caseSensitive')}>Aa</Opt>
         <Opt on={opts.wholeWord} title={t('ide.search.wordTitle')} onClick={() => toggle('wholeWord')}>ab</Opt>
@@ -88,7 +88,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
       </label>
 
       {/* The summary, and every ceiling, said in words. */}
-      <div style={{ padding: '2px 12px 6px', fontSize: 11.5, lineHeight: 1.45, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
+      <div style={{ padding: '2px 12px 6px', fontSize: 'var(--cth-text-base)', lineHeight: 1.45, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
         {!hasQuery && <div>{t('ide.search.hint')}</div>}
         {hasQuery && search.status === 'indexing' && <div>{t('ide.find.indexing')}</div>}
         {hasQuery && search.status === 'searching' && <div>{t('ide.search.working')}</div>}
@@ -130,7 +130,7 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
               <FileIcon rel={g.rel} size={14} />
               <span style={{ whiteSpace: 'nowrap' }}>{g.rel.split('/').pop()}</span>
               <span style={{ color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1, fontWeight: 400 }}>{g.rel.includes('/') ? g.rel.slice(0, g.rel.lastIndexOf('/')) : ''}</span>
-              <span style={{ fontSize: 10.5, color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)', borderRadius: 8, padding: '0 6px', lineHeight: '16px', fontFamily: 'var(--cth-font-mono)', flexShrink: 0 }}>{g.hits.length}</span>
+              <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', background: 'var(--cth-cream-200)', borderRadius: 8, padding: '0 6px', lineHeight: '16px', fontFamily: 'var(--cth-font-mono)', flexShrink: 0 }}>{g.hits.length}</span>
             </Row>
             {!collapsed[g.rel] && g.hits.map((h, i) => (
               <button
@@ -141,12 +141,12 @@ export function SearchPane({ root, indexNonce, focusNonce, query: handed, onOpen
                 style={{
                   display: 'flex', gap: 8, width: '100%', alignItems: 'baseline', minWidth: 0,
                   padding: '2px 10px 2px 30px', border: 'none', background: 'transparent',
-                  font: 'inherit', fontSize: 11.5, color: 'var(--cth-ink-700)', cursor: 'pointer', textAlign: 'start'
+                  font: 'inherit', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)', cursor: 'pointer', textAlign: 'start'
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--cth-surface-active, var(--cth-cream-200))'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
               >
-                <span style={{ color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', fontSize: 10.5, flexShrink: 0, width: 26, textAlign: 'end', fontVariantNumeric: 'tabular-nums' }}>{h.line}</span>
+                <span style={{ color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', flexShrink: 0, width: 26, textAlign: 'end', fontVariantNumeric: 'tabular-nums' }}>{h.line}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'pre', fontFamily: 'var(--cth-font-mono)', fontSize: 11 }}>
                   <Marked text={h.text} start={h.col - 1} length={h.length} />
                 </span>
@@ -167,7 +167,7 @@ function Opt({ on, title, onClick, children }: { on: boolean; title: string; onC
       type="button" title={title} aria-pressed={on} onClick={onClick}
       style={{
         width: 20, height: 20, borderRadius: 4, border: 'none', cursor: 'pointer', flexShrink: 0,
-        fontFamily: 'var(--cth-font-mono)', fontSize: 10.5, fontWeight: 600, display: 'grid', placeItems: 'center',
+        fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', fontWeight: 600, display: 'grid', placeItems: 'center',
         background: on ? 'var(--cth-accent-soft, var(--cth-lemon-light))' : 'transparent',
         color: on ? 'var(--cth-accent-text, var(--cth-lemon))' : 'var(--cth-ink-500)'
       }}
@@ -179,7 +179,7 @@ function Opt({ on, title, onClick, children }: { on: boolean; title: string; onC
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div style={{ height: 24, display: 'flex', alignItems: 'center', padding: '0 12px', fontSize: 10.5, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--cth-ink-500)', fontWeight: 600 }}>
+    <div style={{ height: 24, display: 'flex', alignItems: 'center', padding: '0 12px', fontSize: 'var(--cth-text-sm)', letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--cth-ink-500)', fontWeight: 600 }}>
       {children}
     </div>
   );

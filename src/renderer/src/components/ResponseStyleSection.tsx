@@ -129,7 +129,7 @@ export function ResponseStyleSection({ config }: ResponseStyleSectionProps) {
           aria-label={t('responseStyle.claudeStyleLabel')}
           value={currentStyle}
           onChange={(e) => stageOutputStyle(e.target.value)}
-          style={{ alignSelf: 'flex-start', height: 28, padding: '0 8px', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', font: 'inherit', fontSize: 12.5 }}
+          style={{ alignSelf: 'flex-start', height: 28, padding: '0 8px', border: 'none', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', font: 'inherit', fontSize: 'var(--cth-text-md)' }}
         >
           {styleOptions.map((s) => <option key={s} value={s}>{s === 'default' ? t('responseStyle.claudeStyleOff') : s}</option>)}
         </select>

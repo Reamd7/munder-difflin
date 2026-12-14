@@ -69,7 +69,7 @@ export function HistoryRow({ item }: { item: HistoryItem }) {
     );
   }
   const prompt = item.kind === 'user';
-  const tag: CSSProperties = { fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '14px', padding: '1px 5px 0', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' };
+  const tag: CSSProperties = { fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '1px 5px 0', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' };
   return (
     <div data-kind={item.kind} style={{
       margin: '6px 8px', padding: '6px 10px 8px',

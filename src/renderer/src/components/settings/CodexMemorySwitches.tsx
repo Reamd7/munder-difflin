@@ -51,7 +51,7 @@ export function CodexMemorySwitches({ config }: { config: HarnessConfig }) {
           >
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--cth-ink-900)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</span>
-              <span style={{ fontSize: 11.5, color: 'var(--cth-ink-500)' }}>{isOn ? t('settings.memory.codex.on') : t('settings.memory.codex.off')}</span>
+              <span style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }}>{isOn ? t('settings.memory.codex.on') : t('settings.memory.codex.off')}</span>
             </span>
             <span style={{ opacity: busy === a.id ? 0.5 : 1 }}>
               <PixelButton

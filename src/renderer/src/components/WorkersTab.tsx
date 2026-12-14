@@ -166,7 +166,7 @@ export function WorkersTab() {
                       {a.ticketId} · {t('superagent.ticketDetail.attempt', { n: a.attempt })}
                     </button>
                     {a.channel && (
-                      <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, padding: '1px 4px', background: 'var(--cth-cream-200)', color: 'var(--cth-ink-700)' }}>
+                      <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', padding: '1px 4px', background: 'var(--cth-cream-200)', color: 'var(--cth-ink-700)' }}>
                         {a.channel.toUpperCase()}
                       </span>
                     )}

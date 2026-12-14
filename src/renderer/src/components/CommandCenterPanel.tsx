@@ -164,7 +164,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             wide buttons — everything here is single-line by construction. */}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{
-            fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
+            fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px', color: 'var(--cth-ink-900)',
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
           }}>{t('commandCenter.title')}</div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 1, minWidth: 0 }}>
@@ -327,7 +327,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
                   onClick={() => setTriggersSub(k)}
                   style={{
                     border: 'none', cursor: 'pointer', padding: '3px 7px',
-                    fontFamily: 'var(--cth-font-display)', fontSize: 8,
+                    fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)',
                     background: triggersSub === k ? 'var(--cth-ink-900)' : 'var(--cth-cream-200)',
                     color: triggersSub === k ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -358,7 +358,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
                   onClick={() => setWorkersSub(k)}
                   style={{
                     border: 'none', cursor: 'pointer', padding: '3px 7px',
-                    fontFamily: 'var(--cth-font-display)', fontSize: 8,
+                    fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)',
                     background: workersSub === k ? 'var(--cth-ink-900)' : 'var(--cth-cream-200)',
                     color: workersSub === k ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                     boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -714,7 +714,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
     <Scroll>
       <Section title={t('commandCenter.dispatchViaMichael', { godName: godName.toUpperCase() })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-          <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-500)', flexShrink: 0 }}>
+          <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', flexShrink: 0 }}>
             {t('commandCenter.suggestedOwner')}
           </span>
           <Select value={dispatchTo} onChange={setDispatchTo}>
@@ -1616,7 +1616,7 @@ function Scroll({ children }: { children: React.ReactNode }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <div style={{ fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '12px', color: 'var(--cth-ink-500)', marginBottom: 6 }}>{title}</div>
+      <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)', color: 'var(--cth-ink-500)', marginBottom: 6 }}>{title}</div>
       {children}
     </div>
   );

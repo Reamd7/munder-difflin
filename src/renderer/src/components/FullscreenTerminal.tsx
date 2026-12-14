@@ -354,7 +354,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
         }}
       >
         <span style={{
-          fontFamily: 'var(--cth-font-display)', fontSize: 12, lineHeight: '20px',
+          fontFamily: 'var(--cth-font-brand)', fontSize: 'var(--cth-text-base)', lineHeight: '20px',
           color: 'var(--cth-ink-900)'
         }}>MUNDER DIFFLIN · FOCUS MODE</span>
         {/* Same top-right controls as the main title bar — fullscreen covers
@@ -497,7 +497,7 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                   style={{
                     display: 'flex', alignItems: 'center', gap: 6,
                     padding: '0 10px 6px',
-                    fontFamily: 'var(--cth-font-display)',
+                    fontFamily: 'var(--cth-font-label)',
                     fontSize: scale.group, lineHeight: 1.5,
                     color: 'var(--cth-ink-500)'
                   }}
@@ -983,7 +983,7 @@ export const SidebarRow = memo(function SidebarRow({
         >
           <div style={{
             marginBottom: 6,
-            fontFamily: 'var(--cth-font-display)',
+            fontFamily: 'var(--cth-font-label)',
             fontSize: noteLabelSize,
             lineHeight: `${Math.round(noteLabelSize * 1.5)}px`,
             color: 'var(--cth-ink-700)'
@@ -1073,7 +1073,7 @@ function Header({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
       boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)'
     }}>
       <span style={{
-        fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '16px',
+        fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '16px',
         color: 'var(--cth-ink-900)'
       }}>{agent.name.toUpperCase()}</span>
       {/* Edit belongs with the NAME, not with the action cluster on the right:

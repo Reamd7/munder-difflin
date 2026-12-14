@@ -908,7 +908,7 @@ export function IdePanel() {
       outline: 'none',
       position: 'fixed', inset: 0, zIndex: IDE_Z_INDEX,
       background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
-      display: 'flex', flexDirection: 'column', fontFamily: 'var(--cth-font-ui)', fontSize: 12.5,
+      display: 'flex', flexDirection: 'column', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)',
       paddingTop: 40
     }}>
       {/* ── Top bar: the workspace, the one search, the few actions ── */}
@@ -1030,7 +1030,7 @@ export function IdePanel() {
           position: 'absolute', top: 48, left: '50%', transform: 'translateX(-50%)', zIndex: 450,
           display: 'flex', alignItems: 'center', gap: 10, maxWidth: 'min(640px, 90vw)', padding: '8px 10px 8px 14px',
           background: 'var(--cth-cream-50)', border: LINE, borderRadius: RADIUS, boxShadow: 'var(--cth-shadow-hard)',
-          fontSize: 12.5, color: 'var(--cth-ink-900)'
+          fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)'
         }}>
           <span style={{ minWidth: 0 }}>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} aria-label={t('ide.frame.close')} style={iconBtn}><IdeIcon name="x" size={13} /></button>
@@ -1182,7 +1182,7 @@ export function IdePanel() {
                                   onClick={() => setMdView(activeTab.rel, v)}
                                   title={v === 'code' ? t('idePanel.mdSourceOnly') : v === 'split' ? t('idePanel.mdSplit') : t('idePanel.mdPreview')}
                                   style={{
-                                    height: 20, padding: '0 8px', border: 'none', borderRadius: 5, font: 'inherit', fontSize: 11.5, cursor: 'pointer',
+                                    height: 20, padding: '0 8px', border: 'none', borderRadius: 5, font: 'inherit', fontSize: 'var(--cth-text-base)', cursor: 'pointer',
                                     background: view === v ? 'var(--cth-cream-50)' : 'transparent', color: view === v ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)',
                                     fontWeight: view === v ? 500 : 400, boxShadow: view === v ? '0 1px 2px rgba(0,0,0,0.08)' : undefined
                                   }}

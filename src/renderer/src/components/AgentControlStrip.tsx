@@ -105,7 +105,7 @@ export function AgentControlStrip({ agentId }: { agentId: string }) {
           >
             {assignment.ticketId} · #{assignment.attempt}
           </button>
-          <span style={{ fontFamily: 'var(--cth-font-display)', fontSize: 8, color: 'var(--cth-ink-700)' }}>
+          <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
             {assignment.health === 'stalled'
               ? `⚠ ${assignment.stallNudges}/${assignment.maxNudges}`
               : assignment.health.toUpperCase()}

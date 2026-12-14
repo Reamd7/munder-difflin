@@ -68,7 +68,7 @@ export function HomeTab({ root, indexNonce, title, subtitle, recent, changed, fo
     <div style={{ height: '100%', overflowY: 'auto', display: 'flex', justifyContent: 'center', padding: '52px 24px 24px', fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink-900)' }}>
       <div style={{ width: 'min(680px, 100%)' }}>
         <h1 style={{ margin: 0, fontSize: 20, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</h1>
-        <div style={{ color: 'var(--cth-ink-500)', margin: '4px 0 18px', fontSize: 12.5 }}>{subtitle}</div>
+        <div style={{ color: 'var(--cth-ink-500)', margin: '4px 0 18px', fontSize: 'var(--cth-text-md)' }}>{subtitle}</div>
 
         <label style={{
           display: 'flex', alignItems: 'center', gap: 10, height: 44, padding: '0 10px 0 14px',
@@ -122,7 +122,7 @@ export function HomeTab({ root, indexNonce, title, subtitle, recent, changed, fo
               <ListRow key={c.path} onClick={() => onOpenDiff(c.path)} title={c.path}>
                 <span style={{
                   width: 20, height: 18, borderRadius: 5, display: 'inline-grid', placeItems: 'center', flexShrink: 0,
-                  fontFamily: 'var(--cth-font-mono)', fontSize: 10.5, fontWeight: 600,
+                  fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-sm)', fontWeight: 600,
                   background: 'var(--cth-cream-200)', color: gitCodeColor(c.code)
                 }}>{c.code === ' ' ? '·' : c.code}</span>
                 <span style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{c.path.split('/').pop()}</span>
@@ -157,7 +157,7 @@ function Door({ icon, label, hint, keys, onClick }: { icon: IdeIconName; label: 
         <IdeIcon name={icon} size={16} />
       </span>
       <span style={{ minWidth: 0, flex: 1 }}>
-        <span style={{ display: 'block', fontWeight: 500, fontSize: 12.5 }}>{label}</span>
+        <span style={{ display: 'block', fontWeight: 500, fontSize: 'var(--cth-text-md)' }}>{label}</span>
         <span style={{ display: 'block', color: 'var(--cth-ink-500)', fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hint}</span>
       </span>
       <Kbd>{keys}</Kbd>
@@ -167,7 +167,7 @@ function Door({ icon, label, hint, keys, onClick }: { icon: IdeIconName; label: 
 
 function ListHeading({ count, children }: { count: number; children: ReactNode }) {
   return (
-    <h3 style={{ margin: '0 0 6px', fontSize: 10.5, letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--cth-ink-500)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+    <h3 style={{ margin: '0 0 6px', fontSize: 'var(--cth-text-sm)', letterSpacing: '0.07em', textTransform: 'uppercase', color: 'var(--cth-ink-500)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
       {children}
       <span style={{ fontWeight: 500, letterSpacing: 0, textTransform: 'none', fontFamily: 'var(--cth-font-mono)' }}>{count}</span>
     </h3>
@@ -181,7 +181,7 @@ function ListRow({ onClick, title, children }: { onClick: () => void; title: str
       style={{
         display: 'flex', alignItems: 'center', gap: 8, width: '100%', minWidth: 0, padding: '5px 8px',
         border: 'none', borderRadius: 'var(--cth-radius-sm, 6px)', background: 'transparent', textAlign: 'start',
-        font: 'inherit', fontSize: 12.5, color: 'var(--cth-ink-900)', cursor: 'pointer'
+        font: 'inherit', fontSize: 'var(--cth-text-md)', color: 'var(--cth-ink-900)', cursor: 'pointer'
       }}
       onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--cth-surface-active, var(--cth-cream-200))'; }}
       onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}

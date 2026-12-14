@@ -17,7 +17,7 @@ import { PixelButton } from './PixelButton';
 
 const POLL_MS = 5000;
 
-const heading: CSSProperties = { fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px', color: 'var(--cth-ink-500)', textTransform: 'uppercase' };
+const heading: CSSProperties = { fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)', color: 'var(--cth-ink-500)', textTransform: 'uppercase' };
 const desc: CSSProperties = { fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' };
 const row: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 10px',
@@ -78,7 +78,7 @@ export function CodexFoldersSection() {
                     {!(w.loads.length === 1 && e.folder === w.folder) && (
                       <span dir="ltr" style={{ ...mono, fontSize: 11, color: 'var(--cth-ink-500)', marginTop: 2 }}>{e.folder}</span>
                     )}
-                    <span dir="ltr" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 11.5, color: 'var(--cth-ink-700)' }}>
+                    <span dir="ltr" style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-700)' }}>
                       {e.files.length
                         ? e.files.map((f) => <span key={f} style={{ fontFamily: 'var(--cth-font-mono)', overflowWrap: 'anywhere' }}>{f}</span>)
                         : <span dir="auto">{t('codexLayer.unreadable')}</span>}

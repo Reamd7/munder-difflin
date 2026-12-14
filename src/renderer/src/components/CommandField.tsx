@@ -41,7 +41,7 @@ export function CommandField({ value, resolved, onChange, ariaLabel, placeholder
           <PixelButton size="sm" variant="ghost" disabled={disabled} onClick={() => onChange(resolved)}>{t('pro.sheet.useResolved', 'Use the resolved command')}</PixelButton>
         )}
       </div>
-      {error && <div role="alert" data-command-error={testId} style={{ fontSize: 11.5, color: 'var(--cth-status-blocked)' }}>{error}</div>}
+      {error && <div role="alert" data-command-error={testId} style={{ fontSize: 'var(--cth-text-base)', color: 'var(--cth-status-blocked)' }}>{error}</div>}
     </div>
   );
 }

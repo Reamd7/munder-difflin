@@ -486,7 +486,7 @@ export function App() {
                 border: 'none', cursor: 'pointer', padding: '3px 7px',
                 background: saStatus.paused ? 'var(--cth-lemon-light)' : 'var(--cth-mint-light)',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
                 color: 'var(--cth-ink-900)', display: 'inline-flex', alignItems: 'center', gap: 6
               }}
             >
@@ -503,7 +503,7 @@ export function App() {
                 border: 'none', cursor: 'pointer', padding: '3px 6px',
                 background: 'var(--cth-cream-100)',
                 boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
-                fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
                 color: 'var(--cth-ink-900)'
               }}
             >
@@ -615,7 +615,7 @@ export function App() {
                 onClick={() => setRightDockMode('control')}
                 style={{
                   flex: 1, border: 'none', cursor: 'pointer', padding: '4px 6px',
-                  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
                   background: rightDockMode === 'control' ? 'var(--cth-ink-900)' : 'var(--cth-cream-50)',
                   color: rightDockMode === 'control' ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
@@ -628,7 +628,7 @@ export function App() {
                 onClick={() => setRightDockMode('agent')}
                 style={{
                   flex: 1, border: 'none', cursor: 'pointer', padding: '4px 6px',
-                  fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px',
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
                   background: rightDockMode === 'agent' ? 'var(--cth-ink-900)' : 'var(--cth-cream-50)',
                   color: rightDockMode === 'agent' ? 'var(--cth-cream-50)' : 'var(--cth-ink-700)',
                   boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
@@ -651,7 +651,7 @@ export function App() {
               justifyContent: 'center', alignItems: 'center', gap: 12
             }}>
               <div style={{
-                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px',
                 color: 'var(--cth-ink-500)'
               }}>WAKING THE FLOOR</div>
               <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>
@@ -666,7 +666,7 @@ export function App() {
               justifyContent: 'center', alignItems: 'center', gap: 12
             }}>
               <div style={{
-                fontFamily: 'var(--cth-font-display)', fontSize: 10, lineHeight: '14px',
+                fontFamily: 'var(--cth-font-label)', fontSize: 10, lineHeight: '14px',
                 color: 'var(--cth-ink-500)'
               }}>NO AGENT SELECTED</div>
               <p style={{ margin: 0, fontSize: 13, textAlign: 'center', color: 'var(--cth-ink-700)' }}>

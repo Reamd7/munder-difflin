@@ -72,7 +72,7 @@ export function ImagePreview({ root, rel, onCopyPath, onViewSource }: ImagePrevi
               onClick={() => setFit(v)}
               title={v ? t('imagePreview.fitTitle') : t('imagePreview.oneToOneTitle')}
               style={{
-                height: 20, padding: '0 8px', border: 'none', borderRadius: 5, font: 'inherit', fontSize: 11.5, cursor: 'pointer',
+                height: 20, padding: '0 8px', border: 'none', borderRadius: 5, font: 'inherit', fontSize: 'var(--cth-text-base)', cursor: 'pointer',
                 background: fit === v ? 'var(--cth-cream-50)' : 'transparent', color: fit === v ? 'var(--cth-ink-900)' : 'var(--cth-ink-500)',
                 fontWeight: fit === v ? 500 : 400, boxShadow: fit === v ? '0 1px 2px rgba(0,0,0,0.08)' : undefined
               }}

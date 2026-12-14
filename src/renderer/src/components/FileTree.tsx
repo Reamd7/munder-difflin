@@ -302,7 +302,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
   // Row geometry differs by mode; the indent per level does not.
   const indent = (depth: number) => (dense ? 8 : 6) + depth * 14;
   const noteStyle = (depth: number): React.CSSProperties => (dense
-    ? { padding: '2px 8px', paddingLeft: indent(depth) + 20, fontFamily: 'var(--cth-font-ui)', fontSize: 11.5, color: 'var(--cth-ink-500)' }
+    ? { padding: '2px 8px', paddingLeft: indent(depth) + 20, fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)' }
     : { padding: '2px 6px', paddingLeft: 24 + depth * 14, fontSize: 12, color: 'var(--cth-ink-500)' });
   const errStyle = (depth: number): React.CSSProperties => ({ ...noteStyle(depth), color: 'var(--cth-coral)', fontSize: dense ? 11 : 12 });
 
@@ -365,7 +365,7 @@ export function FileTree({ root, activeRel, onOpenFile, onCopyPath, ops, dense, 
             )}
             {holdsChanges && <i aria-hidden style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--cth-ink-500)', flexShrink: 0 }} />}
             {showTimes && !badge && !node.isDir && node.mtime ? (
-              <span data-mtime style={{ flexShrink: 0, fontSize: 10.5, color: 'var(--cth-ink-500)', fontVariantNumeric: 'tabular-nums' }}>{fmtWhen(node.mtime)}</span>
+              <span data-mtime style={{ flexShrink: 0, fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-500)', fontVariantNumeric: 'tabular-nums' }}>{fmtWhen(node.mtime)}</span>
             ) : null}
           </div>
         ) : (

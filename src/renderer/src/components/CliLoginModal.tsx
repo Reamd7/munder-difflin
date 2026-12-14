@@ -46,7 +46,7 @@ const field: CSSProperties = { ...monoInputStyle, minWidth: 0, flex: 1 };
 /** The link, once, at most two lines and an ellipsis (founder 25 Sep: an oauth
  *  link is 400 characters); the whole link is in the title and on Copy link. */
 const linkText: CSSProperties = {
-  fontSize: 11.5, color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', wordBreak: 'break-all',
+  fontSize: 'var(--cth-text-base)', color: 'var(--cth-ink-500)', fontFamily: 'var(--cth-font-mono)', wordBreak: 'break-all',
   display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', minWidth: 0
 };
 /** One line, clipped: the CLI's own words under the buttons. */
@@ -95,7 +95,7 @@ export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginP
     <div style={scrim} data-cli-login={prompt.kind} data-cli-login-recipe={prompt.recipe} role="dialog" aria-label={title}>
       <div style={box}>
         <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--cth-ink-900)' }}>{title}</span>
-        <span style={{ fontSize: 12.5, lineHeight: 1.45 }}>{what}</span>
+        <span style={{ fontSize: 'var(--cth-text-md)', lineHeight: 1.45 }}>{what}</span>
         {prompt.code && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 26, letterSpacing: 2, fontWeight: 600, color: 'var(--cth-ink-900)' }} data-cli-login-code>{prompt.code}</span>
@@ -114,7 +114,7 @@ export function CliLoginModal({ ptyId, prompt }: { ptyId: string; prompt: LoginP
               )}
               <PixelButton variant="secondary" size="sm" onClick={() => { void window.cth.copyToClipboard(prompt.url as string); showToast(t('terminal.cliLogin.linkCopied')); }} dataAttrs={{ 'data-cli-login-copy': 'true' }}>{t('terminal.cliLogin.copyLink')}</PixelButton>
             </div>
-            {!prompt.trusted && <span style={{ fontSize: 11.5 }} data-cli-login-unvouched>{t('terminal.cliLogin.linkFromTerminal')}</span>}
+            {!prompt.trusted && <span style={{ fontSize: 'var(--cth-text-base)' }} data-cli-login-unvouched>{t('terminal.cliLogin.linkFromTerminal')}</span>}
           </div>
         )}
         {(prompt.kind === 'paste-code') && (

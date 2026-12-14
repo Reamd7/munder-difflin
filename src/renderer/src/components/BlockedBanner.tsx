@@ -21,8 +21,8 @@ export function BlockedBanner({ reason, onAction }: BlockedBannerProps) {
     }}>
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8,
-        fontFamily: 'var(--cth-font-display)',
-        fontSize: 8, lineHeight: '12px',
+        fontFamily: 'var(--cth-font-label)',
+        fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
         color: 'var(--cth-ink-900)',
         textTransform: 'uppercase'
       }}>

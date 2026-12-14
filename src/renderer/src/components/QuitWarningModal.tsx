@@ -60,7 +60,7 @@ export function QuitWarningModal({ ptyCount, onCancel, onConfirm }: QuitWarningM
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{
-                  fontFamily: 'var(--cth-font-display)',
+                  fontFamily: 'var(--cth-font-label)',
                   fontSize: 12, lineHeight: '20px',
                   color: 'var(--cth-ink-900)',
                   marginBottom: 4

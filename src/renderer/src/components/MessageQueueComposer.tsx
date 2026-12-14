@@ -212,7 +212,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       <SeasonCorner agent={agent} crowded={queue.length > 0} />
       {dragOver && (
         <span style={{
-          fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '12px',
+          fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
           color: 'var(--cth-ink-700)', textAlign: 'center'
         }}>{t('queueComposer.dropToAttach')}</span>
       )}
@@ -236,8 +236,8 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       {/* Header: label, count, status, clear-all */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{
-          fontFamily: 'var(--cth-font-display)',
-          fontSize: 9, lineHeight: '12px',
+          fontFamily: 'var(--cth-font-label)',
+          fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)',
           color: 'var(--cth-ink-700)'
         }}>{t('queueComposer.queue')}</span>
         {queue.length > 0 && (

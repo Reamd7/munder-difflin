@@ -121,5 +121,5 @@ export function SourceControlPane({ root, gitRoot, isRepo, changed, activeRel, o
 }
 
 const noteStyle: React.CSSProperties = {
-  padding: '4px 12px 6px', fontFamily: 'var(--cth-font-ui)', fontSize: 11.5, lineHeight: 1.45, color: 'var(--cth-ink-500)'
+  padding: '4px 12px 6px', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: 1.45, color: 'var(--cth-ink-500)'
 };

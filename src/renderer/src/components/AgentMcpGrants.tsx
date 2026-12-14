@@ -12,8 +12,8 @@ import { MCP_CATALOG } from '@shared/mcpCatalog';
 import { hasOwnMcpRow, mcpEnabledFor, withAgentMcp } from '@shared/agentMcp';
 
 const labelStyle: React.CSSProperties = {
-  fontFamily: 'var(--cth-font-display)',
-  fontSize: 8,
+  fontFamily: 'var(--cth-font-label)',
+  fontSize: 'var(--cth-text-xs)',
   lineHeight: '12px',
   color: 'var(--cth-ink-500)',
   textTransform: 'uppercase'

@@ -49,7 +49,7 @@ export function OutlinePane({ entries, source, activeIndex, onJump }: {
     }}>
       <div style={{
         display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px 4px', flexShrink: 0,
-        fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '12px', textTransform: 'uppercase',
+        fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)', textTransform: 'uppercase',
         color: 'var(--cth-ink-700)', borderBottom: '1px solid var(--cth-ink-100)'
       }}>
         <span style={{ flex: 1 }}>{t('ide.md.outline')}</span>
@@ -59,7 +59,7 @@ export function OutlinePane({ entries, source, activeIndex, onJump }: {
         {entries.length === 0 ? (
           // An empty outline is a real answer about the document, so it says
           // which document fact produced it rather than showing a blank rail.
-          <div style={{ padding: '6px 10px', fontFamily: 'var(--cth-font-ui)', fontSize: 11.5, lineHeight: 1.45, color: 'var(--cth-ink-500)' }}>
+          <div style={{ padding: '6px 10px', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: 1.45, color: 'var(--cth-ink-500)' }}>
             {t('ide.md.noHeadings')}
           </div>
         ) : entries.map((e) => {

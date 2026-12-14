@@ -2012,7 +2012,7 @@ export function OfficeFloor() {
                   border: 'none', cursor: 'pointer', padding: '5px 9px',
                   background: 'var(--cth-lemon)', color: 'var(--cth-ink-900)',
                   boxShadow: '0 0 0 2px var(--cth-ink-900)',
-                  fontFamily: 'var(--cth-font-display)', fontSize: 9, lineHeight: '13px'
+                  fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: 'var(--cth-lh-xs)'
                 }}
               >
                 ⚠ WATCHDOG: {watchdogAlerts.map((w) => `${w.workerId} (${w.nudges}/${w.maxNudges})`).join(' · ')}

@@ -57,7 +57,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
 function ErrorBox({ where, reload, error, onRecover, button }: { where?: string; reload: boolean; error: Error; onRecover: () => void; button?: ActionButton }) {
   const { t } = useTranslation();
   const label = reload ? t('error.reload') : t('error.tryAgain');
-  const tag = { fontFamily: 'var(--cth-font-display)', fontSize: 8, lineHeight: '14px', padding: '0 5px' };
+  const tag = { fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', lineHeight: '14px', padding: '0 5px' };
   return (
     <div role="alert" data-error-boundary={where ?? 'app'} style={{
       display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: 16,

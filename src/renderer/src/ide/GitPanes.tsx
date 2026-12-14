@@ -25,12 +25,12 @@ interface GitCommitRow {
 interface GitFileChange { path: string; status: string; oldPath?: string }
 
 const noteStyle: React.CSSProperties = {
-  padding: '4px 12px 6px', fontFamily: 'var(--cth-font-ui)', fontSize: 11.5, lineHeight: 1.45, color: 'var(--cth-ink-500)'
+  padding: '4px 12px 6px', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', lineHeight: 1.45, color: 'var(--cth-ink-500)'
 };
 const smallBtn: React.CSSProperties = {
   height: 24, padding: '0 8px', borderRadius: 6, border: '1px solid var(--cth-ink-300)',
   background: 'var(--cth-cream-50)', color: 'var(--cth-ink-900)', cursor: 'pointer',
-  font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 11.5, fontWeight: 500,
+  font: 'inherit', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-base)', fontWeight: 500,
   display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, whiteSpace: 'nowrap'
 };
 
