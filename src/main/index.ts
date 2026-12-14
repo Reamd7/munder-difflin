@@ -49,8 +49,18 @@ import { chooseHookTransport, claudeVersionOnce, httpHookAllowlistReason, type H
 import { removeTreeFully } from './removeTree';
 import { PtySubmitter, TerminalProbes, nextNudgeAction, type NudgeState, type SubmitSource } from './ptySubmit';
 import { initialWindowVisibility, nextWindowVisibility, windowHidden, type WindowVisibility, type WindowVisibilityEvent } from './windowVisibility';
-import { acquireFloorAtBoot, openFloorPicker, registerFloorIpc, setFloorSpawner, type FloorGateDeps } from './floorGate';
+import { acquireFloorAtBoot, openFloorPicker, registerFloorIpc, releaseCurrentFloorLock, setFloorSpawner, type FloorGateDeps } from './floorGate';
 import { parseFloorArgs, floorDataDirFor, floorSpawnPlan, floorSpawnEnv, seedFloorConfig } from './floorArgs';
+import {
+  FLOOR_READY_TIMEOUT_MS,
+  WINDOW_SHOW_TIMEOUT_MS,
+  closeFdQuietly,
+  createFloorLaunchToken,
+  installWindowShowGuard,
+  openFloorBootLog,
+  waitForFloorReady,
+  writeFloorReadySignal
+} from './floorHandshake';
 import { setSharedDataDir, sharedDataDir, isFloorProcess } from './sharedData';
 import { claimFloorNumber, releaseFloorNumber, liveOfficeCount, officeLabel, windowTitle } from './floorNumber';
 import { pidAlive } from './floorLock';
@@ -251,8 +261,21 @@ setGitPrivateRoot(() => join(app.getPath('userData'), 'git-private'));
 // data folder is moved, so `userData` here is still this install's own.
 const floorCheck = floorArgs && app.isPackaged ? floorFoldersAllowed(floorArgs, app.getPath('userData'), (p) => realpathSync(p)) : null;
 if (floorCheck && !floorCheck.ok) {
+  const refusedMsg = floorRefusedWords(floorCheck.why);
   console.error(`[floor] refused: ${floorCheck.why}`);
-  dialog.showErrorBox(FLOOR_REFUSED_TITLE, floorRefusedWords(floorCheck.why));
+  if (floorArgs?.launchToken) {
+    // Spawned from `floor:open`: signal the parent picker immediately instead of
+    // blocking headless on a windowless native error box.
+    writeFloorReadySignal(floorArgs.dataDir, {
+      token: floorArgs.launchToken,
+      state: 'failed',
+      pid: process.pid,
+      reason: 'folder-refused',
+      detail: refusedMsg
+    });
+  } else {
+    dialog.showErrorBox(FLOOR_REFUSED_TITLE, refusedMsg);
+  }
   process.exit(1);
 }
 if (floorArgs) {
@@ -4479,6 +4502,17 @@ if (isFloorProcess()) {
 // over the same hive, which was previously possible but never useful.
 const gotInstanceLock = app.requestSingleInstanceLock();
 if (!gotInstanceLock) {
+  if (floorArgs?.launchToken) {
+    // Another process already holds this floor's userData and its `second-instance`
+    // handler just focused that existing window: tell the parent picker so it
+    // doesn't wait 15s or report a false failure.
+    writeFloorReadySignal(floorArgs.dataDir, {
+      token: floorArgs.launchToken,
+      state: 'focused-existing',
+      pid: process.pid,
+      source: 'second-instance'
+    });
+  }
   allowQuit = true;
   app.quit();
   // app.quit() only REQUESTS teardown. If 'ready' still fires for this losing
@@ -4723,7 +4757,25 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   }
 
 
-  win.once('ready-to-show', () => win.show());
+  installWindowShowGuard(win, {
+    timeoutMs: WINDOW_SHOW_TIMEOUT_MS,
+    onShown: (source, detail) => {
+      if (source !== 'ready-to-show') {
+        console.warn(`[window] forced show via ${source}${detail ? ` (${detail})` : ''}`);
+      }
+      if (floorArgs?.launchToken) {
+        writeFloorReadySignal(floorArgs.dataDir, {
+          token: floorArgs.launchToken,
+          state: 'ready',
+          pid: process.pid,
+          source
+        });
+      }
+    },
+    onLoadFailed: (code, desc, url) => {
+      console.error(`[window] did-fail-load (${code} ${desc}) url=${url}`);
+    }
+  });
 
   // A link that opens a new window (target=_blank, which the markdown renderer emits) goes to the
   // person's browser and never becomes a window of this app: navigationGuard.ts, on every contents.
@@ -5843,6 +5895,7 @@ ipcMain.handle('graphics:setMode', (_evt, mode: unknown) => {
 ipcMain.handle('graphics:restart', () => {
   allowQuit = true;
   try { ptyManager.killAll(); } catch (e) { console.error('[graphics] killAll:', e); }
+  releaseCurrentFloorLock(floorGateDeps());
   app.relaunch();
   app.exit(0);
 });
@@ -6054,6 +6107,7 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
   allowQuit = true;
   writeConfig({ harnessHome: newHome });
   try { ptyManager.killAll(); } catch (e) { console.error('[changeHome] killAll:', e); }
+  releaseCurrentFloorLock(floorGateDeps());
   app.relaunch();
   app.exit(0);
   return { ok: true as const }; // unreachable (process exits) — typed for the renderer
@@ -7240,6 +7294,7 @@ ipcMain.handle('app:resetAll', async () => {
   // Back to first-run defaults, then relaunch clean so all in-memory services
   // re-bootstrap from scratch and the renderer lands on onboarding.
   resetConfig();
+  releaseCurrentFloorLock(floorGateDeps());
   app.relaunch();
   app.exit(0);
 });
@@ -9004,39 +9059,76 @@ const floorGateDeps = (): FloorGateDeps => ({
   currentHome: () => readConfig().harnessHome ?? null,
   hiveRootOf: (home) => join(home, 'hive'),
   ensureHome: ensureHarnessHome,
-  writeHome: (home) => { writeConfig({ harnessHome: home }); }
+  writeHome: (home) => { writeConfig({ harnessHome: home }); },
+  isFloorChild: () => Boolean(floorArgs),
+  signalBootFailure: (reason, detail) => {
+    if (floorArgs?.launchToken) {
+      writeFloorReadySignal(floorArgs.dataDir, {
+        token: floorArgs.launchToken,
+        state: 'failed',
+        pid: process.pid,
+        reason,
+        detail
+      });
+    }
+  }
 });
 registerFloorIpc(floorGateDeps());
 
-// B23 part 2: the spawn behind the picker. The same binary, its own data
-// folder under the main install's `floors/`, the main install's folder as the
-// shared one (a floor spawning a floor still hands over the main folder, not
-// its own), detached so closing this floor never takes the new one with it.
-// Resolved on the child's `spawn` event, rejected on `error` (a missing
-// executable), so the picker's "could not start" is real, not a guess.
-setFloorSpawner(({ harnessHome }) => {
+// B23 part 2 + HAG-25: spawn a detached child Electron process for the new floor,
+// persist its boot stdout/stderr into `<dataDir>/boot.log`, and wait for its real
+// window-shown handshake (15s timeout) rather than returning `ok: true` on bare
+// OS `spawn`. Early exit, boot refusal, or timeout returns a concrete error.
+setFloorSpawner(async ({ harnessHome }) => {
   const sharedDir = sharedDataDir();
   const dataDir = floorDataDirFor(sharedDir, harnessHome);
-  const plan = floorSpawnPlan({ execPath: process.execPath, appPath: app.getAppPath(), packaged: app.isPackaged, dataDir, sharedDir, home: harnessHome });
-  return new Promise((done) => {
-    try {
-      mkdirSync(dataDir, { recursive: true });
-      const child = spawn(plan.command, plan.args, { detached: true, stdio: 'ignore', env: floorSpawnEnv(process.env) });
-      child.once('spawn', () => { child.unref(); console.log(`[floor] spawned pid ${child.pid} on ${harnessHome} (data ${dataDir})`); done({ ok: true }); });
-      child.once('error', (e) => done({ ok: false, error: e.message }));
-    } catch (e) {
-      done({ ok: false, error: e instanceof Error ? e.message : String(e) });
-    }
+  const launchToken = createFloorLaunchToken();
+  const plan = floorSpawnPlan({
+    execPath: process.execPath,
+    appPath: app.getAppPath(),
+    packaged: app.isPackaged,
+    dataDir,
+    sharedDir,
+    home: harnessHome,
+    launchToken
   });
+  let bootLog: { fd: number; logPath: string } | null = null;
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    bootLog = openFloorBootLog(dataDir, `spawn floor token=${launchToken} home=${harnessHome}`);
+    const child = spawn(plan.command, plan.args, {
+      detached: true,
+      stdio: bootLog ? ['ignore', bootLog.fd, bootLog.fd] : 'ignore',
+      env: floorSpawnEnv(process.env)
+    });
+    // Close the parent's copy of the log fd immediately; the child retains its own.
+    closeFdQuietly(bootLog?.fd);
+    console.log(`[floor] spawning pid ${child.pid ?? '?'} on ${harnessHome} (data ${dataDir}, token ${launchToken})`);
+    const result = await waitForFloorReady({
+      child,
+      dataDir,
+      launchToken,
+      logPath: bootLog?.logPath ?? null,
+      timeoutMs: FLOOR_READY_TIMEOUT_MS
+    });
+    if (result.ok) {
+      console.log(`[floor] ready (${result.state}, pid ${result.pid}) on ${harnessHome}`);
+      return { ok: true };
+    }
+    console.error(`[floor] launch failed (${result.reason}) on ${harnessHome}: ${result.error}`);
+    return { ok: false, error: result.error };
+  } catch (e) {
+    closeFdQuietly(bootLog?.fd);
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 });
 
-function bootstrapHiveServices(): void {
-  if (!hive.enabled()) return;
+function bootstrapHiveServices(): boolean {
+  if (!hive.enabled()) return true;
   // 0.5.3, B23: one floor per hive. A hive another live floor holds is refused
-  // here with a dialog, and the process relaunches on another folder or quits;
-  // nothing below may start against it (the hook server would steal that
-  // floor's agents, see floorLock.ts).
-  if (!acquireFloorAtBoot(floorGateDeps())) return;
+  // here without blocking on a windowless sync dialog; nothing below may start
+  // against it (the hook server would steal that floor's agents, see floorLock.ts).
+  if (!acquireFloorAtBoot(floorGateDeps())) return false;
   hive.ensureHive();
   // PROTOCOL.md and COMMANDS.md are refreshed here, once per start (#474);
   // ensureHive on its own only creates them when missing.
@@ -9194,6 +9286,7 @@ function bootstrapHiveServices(): void {
   handoffJob.start(); // trim each handoff.md past its limits on a timer (0.5.6)
 
   armAlwaysOnBeats();
+  return true;
 }
 
 /** Cadence of the worker inbox-wake watchdog (#151). Well under the renderer's
@@ -9540,7 +9633,8 @@ app.whenReady().then(() => {
   // installed. A floor never checks: the app that opened it already does.
   if (!isFloorProcess()) initUpdateNotice(() => liveWebContents());
   // Bootstrap the hive (if harnessHome is configured) and start the message router.
-  bootstrapHiveServices();
+  // If acquireFloorAtBoot declined (held hive), do NOT create the main workspace window.
+  if (!bootstrapHiveServices()) return;
   // The Graphics mode this run started with, and what Chromium made of it.
   logGraphicsWhenKnown(app, graphicsAtStartup, (row) => hive.appendLog(row));
   // Survive sleep/lock. macOS freezes libuv timers during true system sleep, so a
@@ -9652,7 +9746,10 @@ app.on('will-quit', (e) => {
   if (analyticsFlushed) return;
   analyticsFlushed = true;
   e.preventDefault();
-  const finish = (): void => app.exit(0);
+  const finish = (): void => {
+    releaseCurrentFloorLock(floorGateDeps());
+    app.exit(0);
+  };
   // The hive commit queue (0.5.5): a last whole scan, waiting at most 5 s,
   // then an app-quit line in log.jsonl so a clean quit can be told from a
   // crash. Anything the scan did not reach is on disk, and the scan at the

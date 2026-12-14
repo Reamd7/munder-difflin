@@ -24,9 +24,10 @@
  *
  * Pure node: no electron import, so the lock is tested with a fake pid.
  */
+import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 
 export const FLOOR_LOCK_FILE = '.floor-lock';
 
@@ -38,12 +39,16 @@ export interface FloorLock {
   since: string;
   /** App version of the holder, for the log and the refusal message. */
   version?: string;
+  /** Lowercased executable basename of the lock holder (e.g. `munder difflin.exe`, `electron.exe`)
+   *  used to detect recycled OS PIDs held by unrelated processes. */
+  exeName?: string;
 }
 
 export interface FloorIdentity {
   pid: number;
   userData: string;
   version?: string;
+  exeName?: string;
 }
 
 export type FloorLockState =
@@ -56,6 +61,9 @@ export type FloorLockState =
 export interface FloorLockOptions {
   /** Injected for tests; the default asks the OS with signal 0. */
   isAlive?: (pid: number) => boolean;
+  /** Optional process image name resolver for PID-reuse verification. Returns
+   *  the live process basename (or null when unavailable/undeterminable). */
+  inspectProcessName?: (pid: number) => string | null;
   /** Called after the hive read as free and before the exclusive create; the
    *  race test lands another floor's file in that gap. */
   onFree?: () => void;
@@ -90,6 +98,53 @@ export function samePath(a: string, b: string): boolean {
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
+/** Best-effort lookup of the live OS process image name for `pid`, used to catch
+ *  recycled PIDs (e.g. Windows/POSIX handing an old floor's PID to an unrelated
+ *  app after a hard kill or `app.exit()`). Returns null when unknown (fail-open
+ *  to preserving the lock so we never steal a live floor's hive). */
+export function getProcessImageName(pid: number): string | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    if (process.platform === 'win32') {
+      const r = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 2000
+      });
+      if (r.status !== 0 || !r.stdout) return null;
+      const line = r.stdout.trim().split(/\r?\n/)[0]?.trim() ?? '';
+      // Format: "ImageName.exe","1234","Console","1","12,345 K"
+      const m = /^"([^"]+)"\s*,\s*"(\d+)"/.exec(line);
+      if (!m || Number(m[2]) !== pid) return null;
+      return m[1].trim().toLowerCase();
+    }
+    if (process.platform === 'linux') {
+      const comm = `/proc/${pid}/comm`;
+      if (existsSync(comm)) return readFileSync(comm, 'utf8').trim().toLowerCase() || null;
+      return null;
+    }
+    const r = spawnSync('ps', ['-p', String(pid), '-o', 'comm='], {
+      encoding: 'utf8',
+      timeout: 2000
+    });
+    if (r.status !== 0 || !r.stdout) return null;
+    const raw = r.stdout.trim();
+    return raw ? basename(raw).toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+function isMatchingFloorExecutable(liveName: string, expectedExeName?: string): boolean {
+  const normLive = basename(liveName).replace(/\.exe$/i, '').toLowerCase();
+  if (!normLive) return true;
+  if (expectedExeName) {
+    const normExpected = basename(expectedExeName).replace(/\.exe$/i, '').toLowerCase();
+    if (normExpected && normLive === normExpected) return true;
+  }
+  return normLive.includes('munder') || normLive === 'electron';
+}
+
 export function readFloorLock(hiveRoot: string): FloorLock | null | 'unreadable' {
   const file = floorLockPath(hiveRoot);
   if (!existsSync(file)) return null;
@@ -97,7 +152,13 @@ export function readFloorLock(hiveRoot: string): FloorLock | null | 'unreadable'
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<FloorLock>;
     if (!raw || typeof raw !== 'object') return 'unreadable';
     if (!Number.isInteger(raw.pid) || typeof raw.userData !== 'string' || !raw.userData) return 'unreadable';
-    return { pid: raw.pid as number, userData: raw.userData, since: typeof raw.since === 'string' ? raw.since : '', version: typeof raw.version === 'string' ? raw.version : undefined };
+    return {
+      pid: raw.pid as number,
+      userData: raw.userData,
+      since: typeof raw.since === 'string' ? raw.since : '',
+      version: typeof raw.version === 'string' ? raw.version : undefined,
+      exeName: typeof raw.exeName === 'string' && raw.exeName.trim() ? raw.exeName.trim().toLowerCase() : undefined
+    };
   } catch {
     return 'unreadable';
   }
@@ -110,7 +171,18 @@ export function checkFloorLock(hiveRoot: string, me: FloorIdentity, opts: FloorL
   if (lock === 'unreadable') return { state: 'unreadable' };
   if (samePath(lock.userData, me.userData)) return { state: 'mine', lock };
   const alive = (opts.isAlive ?? pidAlive)(lock.pid);
-  return alive ? { state: 'held', lock } : { state: 'stale', lock };
+  if (!alive) return { state: 'stale', lock };
+  // Guard against recycled PIDs: if we can inspect the live process name and it
+  // clearly belongs to an unrelated executable (neither the recorded exeName nor
+  // Electron/Munder Difflin), treat the lock as stale so it auto-heals.
+  const inspector = opts.inspectProcessName ?? (opts.isAlive ? null : getProcessImageName);
+  if (inspector) {
+    const liveName = inspector(lock.pid);
+    if (liveName && !isMatchingFloorExecutable(liveName, lock.exeName)) {
+      return { state: 'stale', lock };
+    }
+  }
+  return { state: 'held', lock };
 }
 
 export type AcquireResult =
@@ -126,7 +198,13 @@ export type AcquireResult =
  */
 export function acquireFloorLock(hiveRoot: string, me: FloorIdentity, opts: FloorLockOptions = {}): AcquireResult {
   const file = floorLockPath(hiveRoot);
-  const lock: FloorLock = { pid: me.pid, userData: normaliseHome(me.userData), since: new Date().toISOString(), version: me.version };
+  const lock: FloorLock = {
+    pid: me.pid,
+    userData: normaliseHome(me.userData),
+    since: new Date().toISOString(),
+    version: me.version,
+    exeName: (me.exeName ?? basename(process.execPath)).toLowerCase()
+  };
   let cleared: FloorLock | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = checkFloorLock(hiveRoot, me, opts);

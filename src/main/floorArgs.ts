@@ -24,6 +24,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 export const FLOOR_DATA_FLAG = '--floor-data=';
 export const FLOOR_SHARED_FLAG = '--floor-shared=';
 export const FLOOR_HOME_FLAG = '--floor-home=';
+export const FLOOR_LAUNCH_TOKEN_FLAG = '--floor-launch-token=';
 /** Under the main userData: `floors/<id>/`, one folder per hive. */
 export const FLOORS_DIR = 'floors';
 
@@ -31,6 +32,7 @@ export interface FloorArgs {
   dataDir: string;
   sharedDir: string;
   home: string | null;
+  launchToken: string | null;
 }
 
 function flag(argv: readonly string[], prefix: string): string | null {
@@ -45,10 +47,16 @@ export function parseFloorArgs(argv: readonly string[], env: Readonly<Record<str
   const dataDir = flag(argv, FLOOR_DATA_FLAG) ?? env.MD_FLOOR_DATA ?? null;
   const sharedDir = flag(argv, FLOOR_SHARED_FLAG) ?? env.MD_FLOOR_SHARED ?? null;
   const home = flag(argv, FLOOR_HOME_FLAG) ?? env.MD_FLOOR_HOME ?? null;
+  const launchToken = flag(argv, FLOOR_LAUNCH_TOKEN_FLAG) ?? env.MD_FLOOR_LAUNCH_TOKEN ?? null;
   if (!dataDir || !sharedDir) return null;
   if (!isAbsolute(dataDir) || !isAbsolute(sharedDir)) return null;
   if (resolve(dataDir) === resolve(sharedDir)) return null;
-  return { dataDir: resolve(dataDir), sharedDir: resolve(sharedDir), home: home && isAbsolute(home) ? resolve(home) : null };
+  return {
+    dataDir: resolve(dataDir),
+    sharedDir: resolve(sharedDir),
+    home: home && isAbsolute(home) ? resolve(home) : null,
+    launchToken: launchToken && launchToken.trim() ? launchToken.trim() : null
+  };
 }
 
 /** One data folder per hive, stable across launches, so reopening the same
@@ -65,21 +73,41 @@ export interface FloorSpawnPlan { command: string; args: string[] }
 /** What to run. Packaged: the app's own executable with the three flags. Dev:
  *  the electron binary is `execPath` and the app is a folder argument, then the
  *  flags; the dev server the parent is on is inherited through the env. */
-export function floorSpawnPlan(o: { execPath: string; appPath: string; packaged: boolean; dataDir: string; sharedDir: string; home: string }): FloorSpawnPlan {
-  const flags = [`${FLOOR_DATA_FLAG}${o.dataDir}`, `${FLOOR_SHARED_FLAG}${o.sharedDir}`, `${FLOOR_HOME_FLAG}${o.home}`];
+export function floorSpawnPlan(o: { execPath: string; appPath: string; packaged: boolean; dataDir: string; sharedDir: string; home: string; launchToken?: string }): FloorSpawnPlan {
+  const flags = [
+    `${FLOOR_DATA_FLAG}${o.dataDir}`,
+    `${FLOOR_SHARED_FLAG}${o.sharedDir}`,
+    `${FLOOR_HOME_FLAG}${o.home}`,
+    ...(o.launchToken ? [`${FLOOR_LAUNCH_TOKEN_FLAG}${o.launchToken}`] : [])
+  ];
   return { command: o.execPath, args: o.packaged ? flags : [o.appPath, ...flags] };
 }
 
-/** The env a floor is spawned with: the parent's, minus the dev only override
- *  that would put the child back on the parent's data folder, and minus the
- *  floor env forms so a floor spawned by a floor takes its flags, not the
- *  parent's. */
+/** Env vars that must NEVER bleed from a parent process into a newly spawned
+ *  floor Electron child (e.g. ELECTRON_RUN_AS_NODE strips Electron GUI APIs,
+ *  NODE_OPTIONS=--inspect collides debug ports or breaks preload). */
+const FLOOR_SPAWN_STRIP_ENV = [
+  'MD_USER_DATA',
+  'MD_FLOOR_DATA',
+  'MD_FLOOR_SHARED',
+  'MD_FLOOR_HOME',
+  'MD_FLOOR_LAUNCH_TOKEN',
+  'ELECTRON_RUN_AS_NODE',
+  'NODE_OPTIONS',
+  'NODE_INSPECT_RESUME_ON_START',
+  'VSCODE_INSPECTOR_OPTIONS'
+] as const;
+
+/** The env a floor is spawned with: the parent's, minus dev-only userData
+ *  overrides, parent floor env forms, and Node/Electron runtime polluters.
+ *  `ELECTRON_RENDERER_URL` is preserved for dev-server launches. */
 export function floorSpawnEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
-  const out: Record<string, string | undefined> = { ...env };
-  delete out.MD_USER_DATA;
-  delete out.MD_FLOOR_DATA;
-  delete out.MD_FLOOR_SHARED;
-  delete out.MD_FLOOR_HOME;
+  const out: Record<string, string | undefined> = {};
+  const stripSet = new Set<string>(FLOOR_SPAWN_STRIP_ENV.map((k) => k.toLowerCase()));
+  for (const [k, v] of Object.entries(env)) {
+    if (stripSet.has(k.toLowerCase())) continue;
+    out[k] = v;
+  }
   return out;
 }
 

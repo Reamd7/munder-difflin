@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hiveFolderName } from '@shared/hivePaths';
 import { PixelPanel } from './PixelPanel';
@@ -29,6 +29,8 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
   const [probes, setProbes] = useState<Record<string, Probe>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   useEffect(() => {
     let live = true;
@@ -46,10 +48,10 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+  }, [onClose]);
 
   const open = async (path: string) => {
     if (!path || busy) return;
@@ -57,12 +59,14 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
     setBusy(path);
     try {
       const r = await window.cth.floorOpen({ harnessHome: path });
+      if (!mountedRef.current) return;
       if (r.ok) { onClose(); return; }
       setError(refusalText(t, r.refusal, r.lock, r.detail));
     } catch (e) {
+      if (!mountedRef.current) return;
       setError(e instanceof Error ? e.message : String(e));
     }
-    setBusy(null);
+    if (mountedRef.current) setBusy(null);
   };
 
   const browse = async () => {
@@ -89,7 +93,7 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
 
   return (
     <div
-      onClick={() => { if (!busy) onClose(); }}
+      onClick={() => onClose()}
       style={{
         position: 'fixed', inset: 0,
         background: 'rgba(26, 19, 32, 0.7)',
@@ -154,7 +158,7 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
             )}
 
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <PixelButton variant="secondary" size="md" onClick={onClose} disabled={!!busy}>
+              <PixelButton variant="secondary" size="md" onClick={onClose}>
                 {t('common.cancel')}
               </PixelButton>
               <PixelButton variant="secondary" size="md" onClick={browse} disabled={!!busy}>

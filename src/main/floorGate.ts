@@ -16,11 +16,14 @@
  *      spawner is registered (setFloorSpawner, Kevin's process per floor) the
  *      answer is a plain "not in this build yet", never a second window.
  */
+import { basename } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import {
   acquireFloorLock, releaseFloorLock, describeFloorLock, validateFloorRequest, probeFloor,
   type FloorContext, type FloorIdentity, type FloorLock, type FloorProbe, type FloorRefusal
 } from './floorLock';
+import { decideFloorBootConflict, type BootConflictDecision } from './floorHandshake';
+export { decideFloorBootConflict, type BootConflictDecision };
 
 export interface FloorGateDeps {
   /** HiveManager.root(): `<harnessHome>/hive`, or null before onboarding. */
@@ -31,6 +34,11 @@ export interface FloorGateDeps {
   ensureHome: (home: string) => { ok: boolean; error?: string };
   /** writeConfig({ harnessHome }) for the boot dialog's "choose another folder". */
   writeHome: (home: string) => void;
+  /** True when this process was launched via New Floor (`--floor-data=...`). */
+  isFloorChild?: () => boolean;
+  /** Notify the spawning parent floor of an immediate boot failure so `floor:open`
+   *  can surface the exact error in the picker instead of timing out or hanging. */
+  signalBootFailure?: (reason: string, detail: string) => void;
   log?: (line: string) => void;
 }
 
@@ -43,11 +51,94 @@ let spawner: FloorSpawner | null = null;
 export function setFloorSpawner(fn: FloorSpawner | null): void { spawner = fn; }
 
 function me(): FloorIdentity {
-  return { pid: process.pid, userData: app.getPath('userData'), version: app.getVersion() };
+  return {
+    pid: process.pid,
+    userData: app.getPath('userData'),
+    version: app.getVersion(),
+    exeName: basename(process.execPath).toLowerCase()
+  };
 }
 
 function ctxOf(deps: FloorGateDeps): FloorContext {
   return { currentHome: deps.currentHome(), userData: app.getPath('userData'), hiveRootOf: deps.hiveRootOf };
+}
+
+/** Release this floor's `.floor-lock` if held by us. Safe to call right before
+ *  `app.exit(0)` (which skips Electron's `will-quit` handler). */
+export function releaseCurrentFloorLock(deps: Pick<FloorGateDeps, 'hiveRoot'>): boolean {
+  const root = deps.hiveRoot();
+  if (!root) return false;
+  try {
+    return releaseFloorLock(root, me());
+  } catch {
+    return false;
+  }
+}
+
+/** Async non-blocking prompt attached to a visible host window (standalone boot
+ *  conflict only). Replaces the old windowless `showMessageBoxSync` loop that
+ *  could fall behind other windows on Windows and wedge the event loop. */
+async function resolveHeldHiveWithWindow(deps: FloorGateDeps, lock: FloorLock, detail: string, log: (l: string) => void): Promise<void> {
+  const hostWin = new BrowserWindow({
+    width: 480,
+    height: 180,
+    show: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: 'Munder Difflin — Folder In Use',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  try {
+    hostWin.focus();
+    const { response } = await dialog.showMessageBox(hostWin, {
+      type: 'warning',
+      title: 'This hive is open in another floor',
+      message: detail,
+      detail: 'A hive can be open in one floor at a time, or the two floors would take each other\'s agents. Close that floor and start again, or choose a different folder for this one.',
+      buttons: ['Choose another folder…', 'Quit'],
+      defaultId: 0,
+      cancelId: 1
+    });
+    if (response === 0) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (hostWin.isDestroyed()) break;
+        const picked = await dialog.showOpenDialog(hostWin, {
+          properties: ['openDirectory', 'createDirectory'],
+          title: 'Choose a folder for this floor'
+        });
+        const home = picked.canceled ? undefined : picked.filePaths[0];
+        if (!home) break;
+        const v = validateFloorRequest({ harnessHome: home }, { ...ctxOf(deps), currentHome: null });
+        if (!v.ok) {
+          await dialog.showMessageBox(hostWin, {
+            type: 'warning',
+            title: 'That folder is open too',
+            message: refusalText(v.refusal, v.lock),
+            buttons: ['Choose again']
+          });
+          continue;
+        }
+        const made = deps.ensureHome(v.harnessHome);
+        if (!made.ok) {
+          await dialog.showMessageBox(hostWin, {
+            type: 'error',
+            title: 'Could not use that folder',
+            message: made.error ?? 'unknown error',
+            buttons: ['Choose again']
+          });
+          continue;
+        }
+        deps.writeHome(v.harnessHome);
+        log(`[floor] relaunching on ${v.harnessHome}`);
+        app.relaunch();
+        break;
+      }
+    }
+  } finally {
+    if (!hostWin.isDestroyed()) hostWin.destroy();
+    app.exit(0);
+  }
 }
 
 /**
@@ -72,37 +163,18 @@ export function acquireFloorAtBoot(deps: FloorGateDeps): boolean {
     return true;
   }
   log(`[floor] REFUSED: ${root} is open in another floor (${describeFloorLock(r.lock)})`);
-  const choice = dialog.showMessageBoxSync({
-    type: 'warning',
-    title: 'This hive is open in another floor',
-    message: `The folder ${deps.currentHome() ?? root} is already open in another floor of Munder Difflin (${describeFloorLock(r.lock)}).`,
-    detail: 'A hive can be open in one floor at a time, or the two floors would take each other\'s agents. Close that floor and start again, or choose a different folder for this one.',
-    buttons: ['Choose another folder…', 'Quit'],
-    defaultId: 0,
-    cancelId: 1
+  const decision = decideFloorBootConflict({
+    isFloorChild: Boolean(deps.isFloorChild?.()),
+    lock: r.lock,
+    currentHome: deps.currentHome(),
+    hiveRoot: root
   });
-  if (choice === 0) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const picked = dialog.showOpenDialogSync({ properties: ['openDirectory', 'createDirectory'], title: 'Choose a folder for this floor' });
-      const home = picked?.[0];
-      if (!home) break;
-      const v = validateFloorRequest({ harnessHome: home }, { ...ctxOf(deps), currentHome: null });
-      if (!v.ok) {
-        dialog.showMessageBoxSync({ type: 'warning', title: 'That folder is open too', message: refusalText(v.refusal, v.lock), buttons: ['Choose again'] });
-        continue;
-      }
-      const made = deps.ensureHome(v.harnessHome);
-      if (!made.ok) {
-        dialog.showMessageBoxSync({ type: 'error', title: 'Could not use that folder', message: made.error ?? 'unknown error', buttons: ['Choose again'] });
-        continue;
-      }
-      deps.writeHome(v.harnessHome);
-      log(`[floor] relaunching on ${v.harnessHome}`);
-      app.relaunch();
-      break;
-    }
+  if (decision.action === 'fail-to-parent') {
+    deps.signalBootFailure?.('held', decision.detail);
+    app.exit(1);
+    return false;
   }
-  app.exit(0);
+  void resolveHeldHiveWithWindow(deps, r.lock, decision.detail, log);
   return false;
 }
 
