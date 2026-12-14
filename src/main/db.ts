@@ -266,6 +266,32 @@ const MIGRATIONS: Array<(db: SqliteDatabase) => void> = [
         updated_at        INTEGER NOT NULL
       );
     `);
+  },
+  // → user_version 5 (Memory veracity/consolidation columns + Managed Skills proposals).
+  (db) => {
+    db.exec(`
+      ALTER TABLE memory_entries ADD COLUMN source_type TEXT NOT NULL DEFAULT 'stated';
+      ALTER TABLE memory_entries ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0;
+      ALTER TABLE memory_entries ADD COLUMN mention_count INTEGER NOT NULL DEFAULT 1;
+      CREATE INDEX IF NOT EXISTS idx_memory_source_type ON memory_entries(source_type, superseded_by);
+
+      CREATE TABLE IF NOT EXISTS managed_skill_proposals (
+        id              TEXT PRIMARY KEY,
+        name            TEXT NOT NULL,
+        description     TEXT NOT NULL,
+        body            TEXT NOT NULL,
+        proposer_id     TEXT NOT NULL,
+        ticket_id       TEXT,
+        thread_id       TEXT,
+        status          TEXT NOT NULL DEFAULT 'pending',
+        reviewed_by     TEXT,
+        review_note     TEXT,
+        written_path    TEXT,
+        created_at      INTEGER NOT NULL,
+        updated_at      INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_skill_proposals_status ON managed_skill_proposals(status, created_at DESC);
+    `);
   }
 ];
 

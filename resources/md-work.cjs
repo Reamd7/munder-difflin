@@ -6,7 +6,11 @@
  * Subcommands:
  *   md-work report   --state ready|blocked|failed|progress --summary "..." [--reply "..."] [--question "..."] [--memory "..."]
  *   md-work handback --event <eventId> --reason "..."
+ *   md-work remember "<text>" [--scope agent|project|global] [--title "..."] [--tags "a,b"] [--source-type worker-stated|inferred|tool|imported] [--confidence 0.9]
  *   md-work memory search "<query>" [--limit 8]
+ *   md-work skill propose --name <slug> --description "..." --body "..."
+ *   md-work skill list
+ *   md-work skill write --name <slug> --description "..." --body "..." (god/router only)
  *
  * Talks to SuperAgentRuntime's authenticated 127.0.0.1 loopback server using
  * MD_WORK_ENDPOINT + MD_WORK_TOKEN + MD_ASSIGNMENT_ID + MD_TICKET_ID + MD_WORKER_ID.
@@ -169,6 +173,39 @@ async function main() {
     throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
   }
 
+  if (cmd === 'remember' || (cmd === 'memory' && args[1] === 'remember')) {
+    const sliceIdx = cmd === 'remember' ? 1 : 2;
+    const { flags, positional } = parseFlags(args.slice(sliceIdx));
+    const content = (flags.content || flags.text || positional.join(' ')).trim();
+    if (!content) {
+      console.error('Usage: md-work remember "<text>" [--scope agent|project|global] [--title "..."] [--tags "a,b"] [--source-type worker-stated|inferred|tool|imported] [--confidence 0.9] [--tainted]');
+      process.exit(2);
+    }
+    const payload = {
+      content,
+      scope: flags.scope || 'agent',
+      title: flags.title || undefined,
+      tags: flags.tags ? flags.tags.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
+      sourceType: flags['source-type'] || flags.sourceType || undefined,
+      confidence: flags.confidence !== undefined ? Number(flags.confidence) : undefined,
+      tainted: flags.tainted === 'true' ? true : undefined,
+      workerId: flags.worker || process.env.MD_WORKER_ID || process.env.AGENT_ID || undefined,
+      ticketId: flags.ticket || process.env.MD_TICKET_ID || undefined,
+      threadId: flags.thread || process.env.MD_THREAD_ID || undefined,
+      project: flags.project || path.basename(process.cwd())
+    };
+    if (endpoint && token) {
+      const res = await postJson(endpoint, '/work/remember', token, payload);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    if (fallbackOutboxDrop('inform', `[md-work:remember] ${content.slice(0, 60)}`, payload)) {
+      console.log(JSON.stringify({ ok: true, via: 'outbox_fallback' }));
+      return;
+    }
+    throw new Error('Neither MD_WORK_ENDPOINT nor MD_HIVE_OUTBOX is configured');
+  }
+
   if (cmd === 'memory' && args[1] === 'search') {
     const { flags, positional } = parseFlags(args.slice(2));
     const query = positional.join(' ').trim();
@@ -296,7 +333,7 @@ async function main() {
     throw new Error('MD_WORK_ENDPOINT is not configured (hint: or write JSON into HIVE_ROOT/hire-requests/<id>.json)');
   }
 
-  console.error('Unknown command. Supported: report, handback, memory search, mail send, mail inbox, hook, hire');
+  console.error('Unknown command. Supported: report, handback, remember, memory search, skill propose|list|write, mail send, mail inbox, hook, hire');
   process.exit(2);
 }
 

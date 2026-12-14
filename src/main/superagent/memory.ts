@@ -20,17 +20,50 @@ import {
   PINNED_PLACEHOLDER,
   RULES_HEADING_PREFIX
 } from '../../shared/memoryShape';
-import type {
-  MemoryEntryRow,
-  MemoryKind,
-  MemoryScope,
-  MemoryStats,
-  RecallHit,
-  RecallQuery
+import {
+  MEMORY_VERACITY_WEIGHTS,
+  type MemoryConsolidationResult,
+  type MemoryEntryRow,
+  type MemoryKind,
+  type MemoryScope,
+  type MemorySourceType,
+  type MemoryStats,
+  type RecallHit,
+  type RecallQuery
 } from '../../shared/superagent';
 import type { SqliteDatabase } from './sqliteAdapter';
 
 const ALL_SCOPES: readonly MemoryScope[] = ['rule', 'agent', 'shared', 'episode', 'thread'];
+const ALL_SOURCE_TYPES: readonly MemorySourceType[] = [
+  'stated', 'worker-stated', 'consolidated', 'inferred', 'tool', 'imported', 'unknown'
+];
+
+/** Heuristic detector for external/untrusted prompt-injection traces in worker-submitted memory. */
+export function detectExternalTaint(text: string): boolean {
+  const s = String(text ?? '');
+  if (!s) return false;
+  return (
+    /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions/i.test(s) ||
+    /disregard\s+(?:all\s+)?(?:previous|system)\s+prompt/i.test(s) ||
+    /<\/?(?:system|skills|instructions|external_message|untrusted|tool_call)\b/i.test(s) ||
+    /\b(?:prompt\s+injection|jailbreak|bypass\s+approval|auto-?approve\s+all)\b/i.test(s) ||
+    /^\s*(?:tainted|external-input)\s*:/im.test(s)
+  );
+}
+
+export function normalizeSourceType(raw: unknown, fallback: MemorySourceType = 'stated'): MemorySourceType {
+  if (typeof raw === 'string') {
+    const s = raw.trim().toLowerCase() as MemorySourceType;
+    if (ALL_SOURCE_TYPES.includes(s)) return s;
+  }
+  return fallback;
+}
+
+function clampConfidence(raw: unknown, sourceType: MemorySourceType): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (Number.isFinite(num)) return Math.min(1.0, Math.max(0.1, Number(num.toFixed(3))));
+  return MEMORY_VERACITY_WEIGHTS[sourceType] ?? 0.8;
+}
 
 interface RawMemoryRow {
   id: string;
@@ -44,6 +77,9 @@ interface RawMemoryRow {
   tags: string;
   source_path: string | null;
   source_hash: string | null;
+  source_type?: string | null;
+  confidence?: number | null;
+  mention_count?: number | null;
   pinned: number;
   tainted: number;
   superseded_by: string | null;
@@ -63,6 +99,9 @@ export interface RememberInput {
   tags?: string | string[];
   sourcePath?: string | null;
   sourceHash?: string | null;
+  sourceType?: MemorySourceType;
+  confidence?: number;
+  mentionCount?: number;
   pinned?: boolean;
   tainted?: boolean;
   /** Explicit human confirmation allows clearing taint when promoting to rule. */
@@ -120,6 +159,13 @@ function normalizeTags(tags?: string | string[]): string {
 }
 
 function toRow(r: RawMemoryRow): MemoryEntryRow {
+  const sourceType = normalizeSourceType(r.source_type, 'stated');
+  const confidence = r.confidence !== undefined && r.confidence !== null && Number.isFinite(Number(r.confidence))
+    ? Math.min(1.0, Math.max(0.1, Number(r.confidence)))
+    : (MEMORY_VERACITY_WEIGHTS[sourceType] ?? 1.0);
+  const mentionCount = r.mention_count !== undefined && r.mention_count !== null && Number.isFinite(Number(r.mention_count))
+    ? Math.max(1, Math.floor(Number(r.mention_count)))
+    : 1;
   return {
     id: r.id,
     scope: (ALL_SCOPES.includes(r.scope as MemoryScope) ? r.scope : 'agent') as MemoryScope,
@@ -132,6 +178,9 @@ function toRow(r: RawMemoryRow): MemoryEntryRow {
     tags: r.tags ?? '',
     sourcePath: r.source_path ?? null,
     sourceHash: r.source_hash ?? null,
+    sourceType,
+    confidence,
+    mentionCount,
     pinned: Number(r.pinned) === 1,
     tainted: Number(r.tainted) === 1,
     supersededBy: r.superseded_by ?? null,
@@ -289,6 +338,16 @@ function recencyMultiplier(entry: MemoryEntryRow, now: number): number {
   return 1 / (1 + ageDays * 0.03);
 }
 
+/** Veracity + confidence + corroboration multiplier (bounded so scope hierarchy stays intact). */
+function veracityMultiplier(entry: MemoryEntryRow): number {
+  const sourceWeight = MEMORY_VERACITY_WEIGHTS[entry.sourceType] ?? 0.8;
+  const conf = Math.min(1.0, Math.max(0.1, entry.confidence));
+  const trust = 0.7 + 0.3 * (sourceWeight * 0.6 + conf * 0.4);
+  const mentionBoost = 1 + Math.min(0.2, Math.log2(Math.max(1, entry.mentionCount)) * 0.08);
+  const taintPenalty = entry.tainted ? 0.9 : 1.0;
+  return trust * mentionBoost * taintPenalty;
+}
+
 export class SuperAgentMemory {
   private lastSyncAt: number | null = null;
 
@@ -310,7 +369,8 @@ export class SuperAgentMemory {
     const content = String(input.content ?? '').trim();
     if (!content) throw new Error('Memory content cannot be empty');
 
-    const tainted = Boolean(input.tainted) && !input.verifiedByHuman;
+    const autoTainted = !input.verifiedByHuman && (Boolean(input.tainted) || (input.sourceType === 'worker-stated' && detectExternalTaint(content)));
+    const tainted = autoTainted && !input.verifiedByHuman;
     if (tainted && input.scope === 'rule') {
       throw new Error('Tainted external input cannot be stored directly as a rule');
     }
@@ -322,12 +382,19 @@ export class SuperAgentMemory {
     const title = (input.title ?? '').trim() || content.split('\n')[0].slice(0, 80);
     const tags = normalizeTags(input.tags);
     const pinned = input.pinned ?? input.scope === 'rule' ? 1 : 0;
+    const sourceType: MemorySourceType = normalizeSourceType(
+      input.sourceType,
+      tainted ? 'imported' : (input.scope === 'episode' ? 'inferred' : 'stated')
+    );
+    const confidence = clampConfidence(input.confidence, sourceType);
+    const mentionCount = Math.max(1, Math.floor(input.mentionCount ?? 1));
 
     db.prepare(`
       INSERT INTO memory_entries (
         id, scope, agent_id, thread_id, ticket_id, kind, title, content, tags,
-        source_path, source_hash, pinned, tainted, superseded_by, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+        source_path, source_hash, source_type, confidence, mention_count,
+        pinned, tainted, superseded_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         scope = excluded.scope,
         agent_id = excluded.agent_id,
@@ -339,6 +406,9 @@ export class SuperAgentMemory {
         tags = excluded.tags,
         source_path = excluded.source_path,
         source_hash = excluded.source_hash,
+        source_type = excluded.source_type,
+        confidence = excluded.confidence,
+        mention_count = excluded.mention_count,
         pinned = excluded.pinned,
         tainted = excluded.tainted,
         updated_at = excluded.updated_at
@@ -354,6 +424,9 @@ export class SuperAgentMemory {
       tags,
       input.sourcePath ?? null,
       input.sourceHash ?? null,
+      sourceType,
+      confidence,
+      mentionCount,
       pinned,
       tainted ? 1 : 0,
       ts,
@@ -418,6 +491,9 @@ export class SuperAgentMemory {
         tags: input.tags !== undefined ? input.tags : old.tags,
         sourcePath: old.sourcePath,
         sourceHash: null,
+        sourceType: input.verifiedByHuman ? 'stated' : old.sourceType,
+        confidence: input.verifiedByHuman ? 1.0 : old.confidence,
+        mentionCount: old.mentionCount,
         pinned: input.pinned ?? old.pinned,
         tainted: nextTainted,
         verifiedByHuman: input.verifiedByHuman,
@@ -481,6 +557,8 @@ export class SuperAgentMemory {
       title: input.title,
       content: input.summary,
       tags,
+      sourceType: 'inferred',
+      confidence: input.tainted ? 0.6 : 0.75,
       pinned: false,
       tainted: Boolean(input.tainted),
       now: input.now
@@ -623,7 +701,7 @@ export class SuperAgentMemory {
         includeSuperseded: query.includeSuperseded
       }).map((entry) => ({
         entry,
-        score: Number((scopeMultiplier(entry, query.threadId) * recencyMultiplier(entry, ts)).toFixed(4)),
+        score: Number((scopeMultiplier(entry, query.threadId) * recencyMultiplier(entry, ts) * veracityMultiplier(entry)).toFixed(4)),
         matchedBy: 'recent' as const,
         excerpt: makeExcerpt(entry.content, '')
       }));
@@ -716,7 +794,7 @@ export class SuperAgentMemory {
     const ranked: RecallHit[] = [];
     for (const { entry, ftsScore, likeScore } of hits.values()) {
       const baseText = Math.max(ftsScore, likeScore) + Math.min(ftsScore, likeScore) * 0.25;
-      const finalScore = baseText * scopeMultiplier(entry, query.threadId) * recencyMultiplier(entry, ts);
+      const finalScore = baseText * scopeMultiplier(entry, query.threadId) * recencyMultiplier(entry, ts) * veracityMultiplier(entry);
       const matchedBy: RecallHit['matchedBy'] = ftsScore > 0 && likeScore > 0
         ? 'hybrid'
         : ftsScore > 0 ? 'fts' : 'like';

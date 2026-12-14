@@ -45,15 +45,19 @@ test('migrates seamlessly from v1 schema to v2 without losing kv or command_hist
 
   const db = store.driver;
   assert.ok(db);
-  assert.equal(Number(db.pragma('user_version', { simple: true })), 4);
+  assert.equal(Number(db.pragma('user_version', { simple: true })), 5);
 
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','trigger')").all().map((r) => r.name);
   for (const name of [
     'threads', 'ingress_events', 'tickets', 'assignments', 'outbox', 'memory_entries', 'memory_fts',
     'memory_entries_ai', 'memory_entries_ad', 'memory_entries_au', 'remote_machines',
-    'ticket_verifications', 'ticket_deliveries'
+    'ticket_verifications', 'ticket_deliveries', 'managed_skill_proposals'
   ]) {
     assert.ok(tables.includes(name), `missing schema object: ${name}`);
+  }
+  const memCols = db.prepare('PRAGMA table_info(memory_entries)').all().map((c) => c.name);
+  for (const col of ['source_type', 'confidence', 'mention_count']) {
+    assert.ok(memCols.includes(col), `missing memory_entries column: ${col}`);
   }
 
   assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');

@@ -27,7 +27,7 @@ import { FeishuChannelAdapter, type FeishuAdapterConfig } from './channels/feish
 import { GitHubChannelAdapter, type GitHubAdapterConfig } from './channels/github';
 import { IMessageChannelAdapter } from './channels/imessage';
 import { SuperAgentIngress } from './ingress';
-import { SuperAgentMemory } from './memory';
+import { detectExternalTaint, normalizeSourceType, SuperAgentMemory } from './memory';
 import { SuperAgentOutbox } from './outbox';
 import { ThreadBatchRouter, type RouterDeps, type WorkerReportInput } from './router';
 import {
@@ -481,6 +481,67 @@ export class SuperAgentRuntime {
         threadId: typeof payload.threadId === 'string' ? payload.threadId : undefined
       });
       return { status: 200, body: { ok: true, hits } };
+    }
+    if (m === 'POST' && (pathname === '/work/remember' || pathname === '/work/memory/remember')) {
+      const content = typeof payload.content === 'string' ? payload.content.trim() : '';
+      if (!content) {
+        return { status: 400, body: { ok: false, error: 'Memory content is required' } };
+      }
+      const caller = typeof payload.workerId === 'string' && payload.workerId.trim()
+        ? payload.workerId.trim()
+        : (typeof payload.agentId === 'string' ? payload.agentId.trim() : '');
+      const rawScope = typeof payload.scope === 'string' ? payload.scope.trim().toLowerCase() : 'agent';
+      const isGodCaller = caller.toLowerCase() === 'god' || caller.toLowerCase() === 'router' || caller.toLowerCase() === 'operator';
+      if (rawScope === 'rule') {
+        return { status: 403, body: { ok: false, error: 'Workers cannot write directly to scope "rule"; save to agent/project/global and promote via human review' } };
+      }
+      let scope: 'agent' | 'shared' | 'episode' | 'thread' = 'agent';
+      const extraTags: string[] = [];
+      if (rawScope === 'project') {
+        scope = 'shared';
+        extraTags.push('scope:project');
+        if (typeof payload.project === 'string' && payload.project.trim()) {
+          extraTags.push(`project:${payload.project.trim()}`);
+        }
+      } else if (rawScope === 'global' || rawScope === 'shared') {
+        scope = 'shared';
+        if (rawScope === 'global') extraTags.push('scope:global');
+      } else if (rawScope === 'episode') {
+        scope = 'episode';
+      } else if (rawScope === 'thread') {
+        scope = 'thread';
+      } else {
+        scope = 'agent';
+      }
+      const inputTags = Array.isArray(payload.tags)
+        ? payload.tags.map((t) => String(t).trim()).filter(Boolean)
+        : (typeof payload.tags === 'string' ? payload.tags.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean) : []);
+      const sourceType = normalizeSourceType(
+        payload.sourceType,
+        isGodCaller ? 'stated' : 'worker-stated'
+      );
+      const tainted = payload.tainted === true || detectExternalTaint(content);
+      const confidence = typeof payload.confidence === 'number' ? payload.confidence : undefined;
+      try {
+        const entry = this.memory.remember({
+          scope,
+          kind: scope === 'episode' ? 'episode' : 'fact',
+          agentId: caller || null,
+          threadId: typeof payload.threadId === 'string' && payload.threadId.trim() ? payload.threadId.trim() : null,
+          ticketId: typeof payload.ticketId === 'string' && payload.ticketId.trim() ? payload.ticketId.trim() : null,
+          title: typeof payload.title === 'string' ? payload.title : undefined,
+          content,
+          tags: [...new Set([...inputTags, ...extraTags])],
+          sourceType,
+          confidence,
+          tainted,
+          pinned: false
+        });
+        this.opts.onUpdated?.();
+        return { status: 200, body: { ok: true, entry } };
+      } catch (err) {
+        return { status: 400, body: { ok: false, error: err instanceof Error ? err.message : String(err) } };
+      }
     }
     if (m === 'POST' && pathname === '/work/hive-mail') {
       if (!this.opts.onHiveMailSend) {

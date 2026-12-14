@@ -181,6 +181,25 @@ export interface OutboxRow {
 
 export type MemoryScope = 'rule' | 'agent' | 'shared' | 'episode' | 'thread';
 export type MemoryKind = 'rule' | 'pinned' | 'fact' | 'episode' | 'summary' | 'note';
+export type MemorySourceType =
+  | 'stated'
+  | 'worker-stated'
+  | 'consolidated'
+  | 'inferred'
+  | 'tool'
+  | 'imported'
+  | 'unknown';
+
+/** Veracity weights by source provenance (inspired by Oh My Pi veracity-consolidation). */
+export const MEMORY_VERACITY_WEIGHTS: Record<MemorySourceType, number> = {
+  stated: 1.0,
+  consolidated: 0.95,
+  'worker-stated': 0.9,
+  unknown: 0.8,
+  inferred: 0.7,
+  imported: 0.6,
+  tool: 0.5
+};
 
 export interface MemoryEntryRow {
   id: string;
@@ -194,10 +213,50 @@ export interface MemoryEntryRow {
   tags: string;
   sourcePath: string | null;
   sourceHash: string | null;
+  sourceType: MemorySourceType;
+  confidence: number;
+  mentionCount: number;
   pinned: boolean;
   tainted: boolean;
   supersededBy: string | null;
   createdAt: number;
+  updatedAt: number;
+}
+
+export interface MemoryConsolidationResult {
+  ran: boolean;
+  skippedReason?: string;
+  scanned: number;
+  duplicatesMerged: number;
+  staleSuperseded: number;
+  digestsCreated: number;
+  ranAt: number;
+}
+
+export type ManagedSkillProposalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ManagedSkillProposalRow {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  proposerId: string;
+  ticketId: string | null;
+  threadId: string | null;
+  status: ManagedSkillProposalStatus;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+  writtenPath: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ManagedSkillEntry {
+  name: string;
+  description: string;
+  path: string;
+  bytes: number;
+  shadowedByAuthored: boolean;
   updatedAt: number;
 }
 
@@ -277,7 +336,8 @@ export type AttentionKind =
   | 'observe_ticket'
   | 'watchdog_failed'
   | 'verify_failed'
-  | 'outbox_dead_letter';
+  | 'outbox_dead_letter'
+  | 'skill_proposal';
 
 export type VerifyMode = 'auto' | 'custom' | 'off';
 
