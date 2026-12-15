@@ -231,6 +231,28 @@ export function OfficeFloor() {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
+  // Throttle the Pixi ticker when this window is unfocused (e.g. two company
+  // windows open side-by-side): keeps background floors gently alive without
+  // competing with the active window for GPU frame time.
+  const FLOOR_UNFOCUSED_MAX_FPS = 5;
+  const [windowFocused, setWindowFocused] = useState(() => typeof document === 'undefined' ? true : document.hasFocus());
+  const windowFocusedRef = useRef(windowFocused);
+  useEffect(() => {
+    const onFocus = () => setWindowFocused(true);
+    const onBlur = () => setWindowFocused(false);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+  useEffect(() => {
+    windowFocusedRef.current = windowFocused;
+    if (appRef.current?.ticker) {
+      appRef.current.ticker.maxFPS = windowFocused ? FLOOR_MAX_FPS : FLOOR_UNFOCUSED_MAX_FPS;
+    }
+  }, [windowFocused]);
   // document.hidden never turns true here: the window keeps
   // backgroundThrottling false for the hive's heartbeat loops, and with that
   // Chromium reports a minimised, hidden or covered window as visible. So main
@@ -1894,7 +1916,7 @@ export function OfficeFloor() {
       // (see Camera.update and Character.updateWalk). Without those a capped floor
       // would take five seconds to settle its fit after a window resize instead of
       // 1.6, and its characters would walk at 83% speed.
-      app.ticker.maxFPS = FLOOR_MAX_FPS;
+      app.ticker.maxFPS = windowFocusedRef.current ? FLOOR_MAX_FPS : FLOOR_UNFOCUSED_MAX_FPS;
       // init() is async: the floor may already be behind a fullscreen terminal
       // or in a hidden window by the time we get here, and app.init() starts the
       // ticker itself (and attaching the canvas puts Pixi's event listener on
