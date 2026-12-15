@@ -21,7 +21,9 @@ const {
   checkFloorLock,
   releaseFloorLock,
   readFloorLock,
-  floorLockPath
+  floorLockPath,
+  probeFloor,
+  validateFloorRequest
 } = loadTs('src/main/floorLock.ts');
 
 const {
@@ -341,4 +343,34 @@ test('P1: .floor-lock detects recycled PID from unrelated process as stale and a
   assert.equal(fs.existsSync(floorLockPath(hiveRoot)), true);
   assert.equal(releaseFloorLock(hiveRoot, floorB), true);
   assert.equal(fs.existsSync(floorLockPath(hiveRoot)), false);
+});
+
+test('probeFloor and validateFloorRequest treat orphaned same-userData lock on another folder as free', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'md-orphan-mine-'));
+  const currentHome = path.join(tmp, 'company-a');
+  const otherHome = path.join(tmp, 'company-b');
+  const sharedUserData = path.join(tmp, 'userData');
+  fs.mkdirSync(path.join(currentHome, 'hive'), { recursive: true });
+  fs.mkdirSync(path.join(otherHome, 'hive'), { recursive: true });
+
+  // Simulate an earlier run of the same userData leaving `.floor-lock` behind in company-b
+  acquireFloorLock(path.join(otherHome, 'hive'), { pid: 19744, userData: sharedUserData, version: '0.6.0' });
+  // Current run of the same userData is now on company-a
+  acquireFloorLock(path.join(currentHome, 'hive'), { pid: process.pid, userData: sharedUserData, version: '0.6.0' });
+
+  const ctx = {
+    currentHome,
+    userData: sharedUserData,
+    hiveRootOf: (h) => path.join(h, 'hive')
+  };
+
+  assert.equal(probeFloor(currentHome, ctx).state, 'current');
+  assert.equal(probeFloor(otherHome, ctx).state, 'free');
+
+  const vCurrent = validateFloorRequest({ harnessHome: currentHome }, ctx);
+  assert.equal(vCurrent.ok, false);
+  assert.equal(vCurrent.refusal, 'current');
+
+  const vOther = validateFloorRequest({ harnessHome: otherHome }, ctx);
+  assert.equal(vOther.ok, true);
 });

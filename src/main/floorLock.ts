@@ -293,7 +293,11 @@ export function validateFloorRequest(req: FloorRequest, ctx: FloorContext, opts:
   }
   const state = checkFloorLock(ctx.hiveRootOf(home), { pid: process.pid, userData: ctx.userData }, opts);
   if (state.state === 'held') return { ok: false, refusal: 'held', lock: state.lock };
-  if (state.state === 'mine') return { ok: false, refusal: 'current' };
+  // If state.state === 'mine' here, `home` is NOT `ctx.currentHome` (checked
+  // above), so the lock is an orphaned `.floor-lock` left behind by an earlier
+  // run of this same userData (e.g. crash, hard kill, or home switch). Electron's
+  // single-instance lock guarantees no other live process shares `ctx.userData`,
+  // so it is safe to treat as free.
   return { ok: true, harnessHome: home };
 }
 
@@ -306,6 +310,7 @@ export function probeFloor(home: string, ctx: FloorContext, opts: FloorLockOptio
   if (ctx.currentHome && samePath(h, ctx.currentHome)) return { state: 'current' };
   const s = checkFloorLock(ctx.hiveRootOf(h), { pid: process.pid, userData: ctx.userData }, opts);
   if (s.state === 'held') return { state: 'held', lock: s.lock };
-  if (s.state === 'mine') return { state: 'current' };
+  // A 'mine' lock on a folder other than ctx.currentHome is an orphaned lock
+  // from a previous run of this userData, not a currently open floor.
   return { state: 'free' };
 }

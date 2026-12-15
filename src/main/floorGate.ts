@@ -216,6 +216,10 @@ export function registerFloorIpc(deps: FloorGateDeps): void {
     if (!v.ok) return { ok: false, refusal: v.refusal, lock: v.lock, detail: v.detail };
     const made = deps.ensureHome(v.harnessHome);
     if (!made.ok) return { ok: false, refusal: 'mkdir-failed', detail: made.error };
+    // Clear any orphaned `.floor-lock` left by an earlier run of THIS userData
+    // on the target folder (safe: releaseFloorLock only removes locks matching
+    // our userData, and validateFloorRequest already rejected currentHome).
+    try { releaseFloorLock(deps.hiveRootOf(v.harnessHome), me()); } catch { /* ignore */ }
     if (!spawner) return { ok: false, refusal: 'no-spawner' };
     try {
       const r = await spawner({ harnessHome: v.harnessHome });

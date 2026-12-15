@@ -5316,18 +5316,21 @@ ipcMain.handle('pty:write', async (_evt, id: string, data: string, wake = true) 
   // prompt, past any sign in; the watcher stops reading this pty (unless its
   // ask is still open: they may be typing the code in the terminal).
   if (/[\r\n]/.test(data)) loginWatcher.pastLogin(id);
-  const reg = hive.registry();
-  const agentId = ptyToAgent.get(id) ?? Object.values(reg.agents).find((a) => a.id === id)?.id
-    ?? (roster.read()?.agents as Array<{ id: string; ptyId?: string }> | undefined)?.find((a) => a.ptyId === id)?.id;
-  if (agentId && data) {
+  if (data) {
     if (ptyManager.info(id)) {
-      agentDemand.touch(agentId);
-    } else if (wake && localDemandAllowed(agentId, reg.agents[agentId], roster.read(), reg.godId)) {
-      try {
-        await agentDemand.wake(agentId);
-        agentDemand.touch(agentId);
-      } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      const agentId = ptyToAgent.get(id);
+      if (agentId) agentDemand.touch(agentId);
+    } else if (wake) {
+      const reg = hive.registry();
+      const agentId = ptyToAgent.get(id) ?? Object.values(reg.agents).find((a) => a.id === id)?.id
+        ?? (roster.read()?.agents as Array<{ id: string; ptyId?: string }> | undefined)?.find((a) => a.ptyId === id)?.id;
+      if (agentId && localDemandAllowed(agentId, reg.agents[agentId], roster.read(), reg.godId)) {
+        try {
+          await agentDemand.wake(agentId);
+          agentDemand.touch(agentId);
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        }
       }
     }
   }
@@ -7066,7 +7069,8 @@ ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
 const AGY_MODELS_CACHE = () => join(app.getPath('userData'), 'agy-models-cache.json');
 
-async function loadEffectiveModelCatalog(opts: { force?: boolean } = {}) {
+let lastBroadcastLocalModelsKey = '';
+async function loadEffectiveModelCatalog(opts: { force?: boolean; notify?: boolean } = {}) {
   await launchEnvReady();
   const agyBin = ptyManager.commandPath('agy');
   const [remoteRes, agyModels] = await Promise.all([
@@ -7080,10 +7084,14 @@ async function loadEffectiveModelCatalog(opts: { force?: boolean } = {}) {
     })
   ]);
   const localModels = agyModels.length > 0 ? { antigravity: agyModels } : undefined;
-  if (localModels) {
-    for (const win of allWindows) {
-      if (!win.isDestroyed()) {
-        try { win.webContents.send('models:catalogUpdated'); } catch { /* window closed */ }
+  if (localModels && opts.notify !== false) {
+    const key = JSON.stringify(localModels);
+    if (key !== lastBroadcastLocalModelsKey) {
+      lastBroadcastLocalModelsKey = key;
+      for (const win of allWindows) {
+        if (!win.isDestroyed()) {
+          try { win.webContents.send('models:catalogUpdated'); } catch { /* window closed */ }
+        }
       }
     }
   }
@@ -7091,7 +7099,7 @@ async function loadEffectiveModelCatalog(opts: { force?: boolean } = {}) {
 }
 
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
-  loadEffectiveModelCatalog({ force: force === true }));
+  loadEffectiveModelCatalog({ force: force === true, notify: false }));
 
 
 /** Reveal a skill on disk. `openExternal` is deliberately https-only, so a
