@@ -291,9 +291,25 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
     // first gets a real size (e.g. its tab becomes visible) and on every later
     // resize. Snap to the bottom on the first effective fit, then never again
     // (so a user who scrolled up to read history isn't yanked back down).
-    const ro = new ResizeObserver(() => tryFit(initialFitDone ? false : firstPlace));
+    // Coalesce subsequent resize events into one scheduled fit (both
+    // ResizeObserver and window.resize fire back-to-back during maximize/drag;
+    // running fit() synchronously twice per frame reflows scrollback + WebGL
+    // textures and causes a visible stutter).
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleFit = () => {
+      if (!initialFitDone) {
+        tryFit(firstPlace);
+        return;
+      }
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        tryFit(false);
+      }, 60);
+    };
+    const ro = new ResizeObserver(scheduleFit);
     ro.observe(container);
-    const onWinResize = () => tryFit(false);
+    const onWinResize = () => scheduleFit();
     window.addEventListener('resize', onWinResize);
 
     // Self-heal after a display wake. Closing the laptop lid sleeps the GPU,
@@ -310,10 +326,16 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       requestAnimationFrame(() => reflowTerminal(ptyId));
     };
+    const onFocus = () => {
+      if (!entry.needsRendererRepaint) return;
+      entry.needsRendererRepaint = false;
+      requestAnimationFrame(() => reflowTerminal(ptyId));
+    };
     document.addEventListener('visibilitychange', onWake);
-    window.addEventListener('focus', onWake);
+    window.addEventListener('focus', onFocus);
 
     return () => {
+      if (resizeTimer) { clearTimeout(resizeTimer); resizeTimer = null; }
       retries.forEach(clearTimeout);
       // A settled size still pending reaches the pty now, not never; then the
       // entry goes, so the map does not keep one per pty for the app's life.
@@ -322,7 +344,7 @@ export function PtyTerminalView({ ptyId, onStreamData, onUserPrompt, onToggleFul
       ro.disconnect();
       window.removeEventListener('resize', onWinResize);
       document.removeEventListener('visibilitychange', onWake);
-      window.removeEventListener('focus', onWake);
+      window.removeEventListener('focus', onFocus);
       // Detach (but DON'T dispose) the terminal — it keeps running in the pool.
       // detachTerminal also releases the WebGL lease, so a terminal nobody is
       // looking at stops holding a GPU context that an on-screen one needs.

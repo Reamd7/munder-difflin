@@ -288,13 +288,19 @@ export function OfficeFloor() {
   // The scene's task board poll, so a resume can run it at once (the scene
   // effect owns the function; null while no scene is up).
   const taskBoardPollRef = useRef<(() => void) | null>(null);
+  // Deferred resize when the floor is paused/hidden (fullscreen terminal, IDE,
+  // minimized) so resizing the window does zero PixiJS WebGL work while hidden.
+  const applyPendingResizeRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     pausedRef.current = paused;
     // Both tickers: the floor's own and Pixi's Ticker.system (floorPause.ts).
     // Before app.init() has made the floor's ticker, init() applies the state.
     applyFloorPause([appRef.current?.ticker, Ticker.system], paused);
-    // The poll skipped its beats while paused; catch the board up now.
-    if (!paused) taskBoardPollRef.current?.();
+    if (!paused) {
+      applyPendingResizeRef.current?.();
+      // The poll skipped its beats while paused; catch the board up now.
+      taskBoardPollRef.current?.();
+    }
   }, [paused]);
 
   useEffect(() => {
@@ -1924,15 +1930,40 @@ export function OfficeFloor() {
       applyFloorPause([app.ticker, Ticker.system], pausedRef.current);
       drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
 
+      let resizeRaf = 0;
+      let pendingW = 0;
+      let pendingH = 0;
+      let deferredWhilePaused = false;
+      const flushResize = () => {
+        if (pendingW === 0 || pendingH === 0 || mountIdRef.current !== mountId) return;
+        deferredWhilePaused = false;
+        app.renderer?.resize(pendingW, pendingH);
+        camera.setViewSize(pendingW, pendingH);
+        // A resize clears the canvas; a paused floor would stay blank, or show the camera half way to its new fit.
+        drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
+      };
+      applyPendingResizeRef.current = () => {
+        if (deferredWhilePaused) flushResize();
+      };
       const resize = new ResizeObserver((entries) => {
         for (const e of entries) {
           const { width, height } = e.contentRect;
           if (width === 0 || height === 0) continue;
-          app.renderer?.resize(width, height);
-          camera.setViewSize(width, height);
-          // A resize clears the canvas; a paused floor would stay blank, or show the camera half way to its new fit.
-          drawSettledWhilePaused(app.ticker, camera, pausedRef.current);
+          pendingW = width;
+          pendingH = height;
         }
+        if (pendingW === 0 || pendingH === 0) return;
+        // When PixiJS is hidden/paused (fullscreen terminal, IDE, minimized),
+        // defer framebuffer resize until the floor is actually visible again.
+        if (pausedRef.current) {
+          deferredWhilePaused = true;
+          return;
+        }
+        if (resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0;
+          flushResize();
+        });
       });
       resize.observe(host);
       (app as any).__resize = resize;

@@ -403,11 +403,22 @@ export function App() {
     useStore.getState().restoreFocusMode();
   }, [config?.onboardingComplete, agents]);
 
-  // Track viewport width for splitter clamping
+  // Track viewport width for splitter clamping (rAF-coalesced so dragging the
+  // window border doesn't re-render the entire <App /> tree on every pixel).
   useEffect(() => {
-    const onResize = () => setVpWidth(window.innerWidth);
+    let raf = 0;
+    const onResize = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setVpWidth(window.innerWidth);
+      });
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
   // After every commit. No blank hold and no shell on screen means a door is drawn (onboarding, the hive

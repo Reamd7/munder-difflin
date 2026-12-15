@@ -70,9 +70,17 @@ export function TerminalView({ initialLines = [], feed = [] }: TerminalViewProps
     for (const line of initialLines) term.writeln(line);
     writtenCount.current = initialLines.length;
 
-    const onResize = () => fit.fit();
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        fit.fit();
+      }, 60);
+    };
     window.addEventListener('resize', onResize);
     return () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
       term.dispose();
       termRef.current = null;
