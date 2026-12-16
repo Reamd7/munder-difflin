@@ -12,6 +12,8 @@ import { readConfig } from './config';
 export function createElectronHost(wiring: {
   /** The window to push floor events to, or null when none is open. */
   liveWebContents: () => Electron.WebContents | null;
+  /** Fallback broadcast sink when running headless with zero desktop windows open. */
+  headlessEmit?: (channel: string, payload: unknown) => void;
   /** A native toast, gated on the notifications setting (main's breakerToast). */
   notify: (title: string, body: string) => void;
 }): OfficeHost {
@@ -22,7 +24,12 @@ export function createElectronHost(wiring: {
     readConfig,
     emit: (channel, payload) => {
       const wc = wiring.liveWebContents();
-      if (!wc) return false;
+      if (!wc) {
+        if (wiring.headlessEmit) {
+          try { wiring.headlessEmit(channel, payload); return true; } catch { return false; }
+        }
+        return false;
+      }
       try { wc.send(channel, payload); return true; } catch { return false; }
     },
     notify: (title, body) => wiring.notify(title, body)

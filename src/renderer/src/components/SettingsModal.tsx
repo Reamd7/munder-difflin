@@ -32,6 +32,7 @@ import { editFor, keyTask, keyTaskId, type KeyBroker } from './settings/provider
 import { RealtimeDevicePicker } from '@/realtime/DevicePicker';
 import { McpDefaultsSettings } from './McpDefaultsSettings';
 import { AgentMcpGrants } from './AgentMcpGrants';
+import { WebAccessSection } from './settings/WebAccessSection';
 
 export interface SettingsModalProps {
   config: HarnessConfig;
@@ -68,10 +69,10 @@ function clearLocalState(): void {
    footer are all DEFINED ONCE, in settings/classicChrome.ts, so no tab looks
    subtly unlike its neighbours. */
 
-export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Autonomy & Budgets' | 'Integrations' | 'MCP Servers' | 'Voice' | 'Memory & Knowledge';
+export type Section = 'General' | 'Prerequisites' | 'Agents & Models' | 'Autonomy & Budgets' | 'Integrations' | 'Web Access' | 'MCP Servers' | 'Voice' | 'Memory & Knowledge';
 /* Integrations is ONE section of Settings: the Integrations screen, with its
    own draft and its own Save. */
-const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Autonomy & Budgets', 'Integrations', 'MCP Servers', 'Voice', 'Memory & Knowledge'];
+const NAV_SECTIONS: Section[] = ['General', 'Prerequisites', 'Agents & Models', 'Autonomy & Budgets', 'Integrations', 'Web Access', 'MCP Servers', 'Voice', 'Memory & Knowledge'];
 /** i18n key for each nav section's label — the Section values themselves stay
  *  as stable identifiers (tab state, deep links). */
 const NAV_SECTION_KEYS: Record<Section, string> = {
@@ -80,6 +81,7 @@ const NAV_SECTION_KEYS: Record<Section, string> = {
   'Agents & Models': 'settings.nav.agentsModels',
   'Autonomy & Budgets': 'settings.nav.autonomyBudgets',
   'Integrations': 'integrations.screen.title',
+  'Web Access': 'settings.nav.webAccess',
   'MCP Servers': 'settings.nav.mcpServers',
   'Voice': 'settings.nav.voice',
   'Memory & Knowledge': 'settings.nav.memoryKnowledge'
@@ -1218,6 +1220,8 @@ export function SettingsModal({ config, onClose, initialSection }: SettingsModal
 
                   {/* Integrations keeps its own draft and its own Save. */}
                   {activeSection === 'Integrations' && <IntegrationsScreen config={config} />}
+                  {/* Web Access: unified browser hub over localhost / LAN / Tailscale / EasyTier. */}
+                  {activeSection === 'Web Access' && <WebAccessSection />}
                   {/* MCP servers: the floor's defaults, then each agent's own grants. */}
                   {activeSection === 'MCP Servers' && (
                     <>

@@ -241,6 +241,14 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
   // Subscribe to the pty stream ONCE for the terminal's whole lifetime, so the
   // buffer keeps filling even while this terminal isn't mounted in any view.
   let livePainted = false;
+  if (window.cth.isWeb && typeof window.cth.ptyScrollback === 'function') {
+    void window.cth.ptyScrollback(ptyId).then((buf) => {
+      if (buf && !livePainted) {
+        const chunk = normalizePtyChunk(buf);
+        if (chunk) term.write(chunk);
+      }
+    }).catch(() => {});
+  }
   void window.cth.sleepScreen?.(ptyId).then((screen) => { if (screen && !livePainted) term.write(screen); }).catch(() => {});
   entry.unsub.push(window.cth.onPtyData(ptyId, (rawChunk) => {
     livePainted = true;

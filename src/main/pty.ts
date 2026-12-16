@@ -35,6 +35,9 @@ export function withHiveRuntimeFallback(path: string, hiveRoot?: string): string
  *  Big enough for a stack trace or a panic banner, small enough that N idle
  *  agents cost kilobytes, not megabytes. */
 const TAIL_MAX = 8192;
+/** Larger ANSI ring buffer kept per live PTY so Web clients connecting later or
+ *  refreshing the browser receive recent terminal output instead of a blank grid. */
+const SCROLLBACK_MAX = 128 * 1024;
 
 /** Output coalescing (see `flushOutput`). One animation frame: long enough to
  *  collapse a TUI's redraw burst into a single IPC message, short enough that
@@ -101,6 +104,8 @@ interface PtySession {
    *  nowhere but a terminal pane the operator may never have been looking at.
    *  Capped at TAIL_MAX so a chatty agent cannot grow it without bound. */
   tail: string;
+  /** Larger bounded ANSI ring buffer (SCROLLBACK_MAX) for browser hydration. */
+  scrollback: string;
   /** True after the child has emitted at least one frame. Automation waits for
    *  this before typing, so startup prompts cannot outrun the TUI subscription. */
   hasOutput: boolean;
@@ -578,6 +583,11 @@ export class PtyManager {
   private dataHook?: (id: string, data: string) => void;
   setDataHook(hook: ((id: string, data: string) => void) | undefined): void { this.dataHook = hook; }
 
+  /** Optional tap notified on every PTY renderer-bound message (`pty:data:*`, `pty:exit:*`)
+   *  even if the Electron window is hidden or closed, used by the Web bridge. */
+  private broadcastTap?: (channel: string, payload: unknown) => void;
+  setBroadcastTap(fn: ((channel: string, payload: unknown) => void) | undefined): void { this.broadcastTap = fn; }
+
   /** Optional host-level env defaults (e.g. auto-detected HTTP_PROXY/HTTPS_PROXY + NO_PROXY)
    *  merged beneath per-agent `opts.env` for every PTY spawn and CLI probe (`agy`, `claude`, `codex`, etc.). */
   private envDefaults?: () => EnvOverrides;
@@ -625,6 +635,7 @@ export class PtyManager {
    *  window, and `.send()` on a destroyed webContents throws "Object has been
    *  destroyed", which surfaces as the main-process crash dialog. Guard it. */
   private safeSend(channel: string, payload: unknown, target?: PtyOwner | null): void {
+    try { this.broadcastTap?.(channel, payload); } catch { /* never break PTY delivery */ }
     // Route to the session's owner window when known (multi-window: keeps each
     // floor's stream private); fall back to the default attached sink otherwise.
     const wc = target ?? this.webContents;
@@ -957,6 +968,7 @@ export class PtyManager {
         startedAt: Date.now(),
         hasOutput: false,
         tail: '',
+        scrollback: '',
         owner,
         pending: '',
         flushTimer: null
@@ -976,6 +988,7 @@ export class PtyManager {
         // Keep only the trailing window; slice AFTER appending so a single
         // oversized write still leaves us its end (the part that explains a death).
         session.tail = (session.tail + data).slice(-TAIL_MAX);
+        session.scrollback = (session.scrollback + data).slice(-SCROLLBACK_MAX);
         // Route to the session's owner window (multi-window owner routing),
         // coalesced rather than sent per chunk: see flushOutput(). The hook
         // below still sees every chunk as it arrives.
@@ -1049,6 +1062,7 @@ export class PtyManager {
       startedAt: Date.now(),
       hasOutput: false,
       tail: '',
+      scrollback: '',
       owner,
       pending: '',
       flushTimer: null
@@ -1059,6 +1073,7 @@ export class PtyManager {
       session.hasOutput = true;
       session.lastOutputAt = Date.now();
       session.tail = (session.tail + data).slice(-TAIL_MAX);
+      session.scrollback = (session.scrollback + data).slice(-SCROLLBACK_MAX);
       this.queueOutput(session, data);
       if (this.dataHook) { try { this.dataHook(opts.id, data); } catch (e) { console.error('[pty] data hook:', e); } }
     });
@@ -1227,6 +1242,11 @@ export class PtyManager {
    *  in the renderer (0.5.2); escapes are stripped by the caller. */
   tail(id: string): string {
     return this.sessions.get(id)?.tail ?? '';
+  }
+
+  /** Recent raw ANSI stream (up to SCROLLBACK_MAX bytes) for a live PTY. */
+  scrollback(id: string): string {
+    return this.sessions.get(id)?.scrollback ?? '';
   }
 
   /** Epoch ms of this PTY's most recent output, or undefined if no such PTY. */

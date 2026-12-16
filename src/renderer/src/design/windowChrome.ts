@@ -27,7 +27,7 @@
  * background is a gradient (the Classic bars), or, for `behind`, the colour of
  * the page under it (WindowDragStrip, on the screens that have no bar).
  */
-export const OWN_FRAME: boolean = typeof window !== 'undefined' && !!window.cth && window.cth.platform !== 'darwin';
+export const OWN_FRAME: boolean = typeof window !== 'undefined' && !!window.cth && !window.cth.isWeb && window.cth.platform !== 'darwin';
 
 /** `rgb(r, g, b)` or an opaque `rgba(...)` as `#rrggbb`; null for anything else (a transparent colour, a gradient). */
 function toHex(css: string): string | null {

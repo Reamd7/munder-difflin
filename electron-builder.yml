@@ -61,6 +61,11 @@ extraResources:
     to: md-remote-worker.cjs
   - from: resources/md-cli.cjs
     to: md-cli.cjs
+  # System tray icons for headless / background mode.
+  - from: build/icon.png
+    to: tray-icon.png
+  - from: build/icon.ico
+    to: tray-icon.ico
 
 asarUnpack:
   - "**/node_modules/node-pty/**"

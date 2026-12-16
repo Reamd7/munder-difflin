@@ -113,6 +113,15 @@ import {
   WebhookServer, WEBHOOK_REPLAY_WINDOW_MS,
   type WebhookDispatch, type WebhookEndpointRef, type WebhookInbound, type WebhookTaskStatus
 } from './webhook';
+import { ipcTap, type IpcMainLike } from './web/ipcTap';
+import { DESKTOP_CLIENT_ID, PtyClientCoordinator } from './web/ptyClientCoordinator';
+import { WebAccessManager } from './web/webAccessManager';
+import { AppTrayController } from './tray';
+import type { WebAccessConfigPatch } from '../shared/webAccess';
+
+// Capture all ipcMain.handle / ipcMain.on registrations from this point on so
+// Route 2 (Full Web Access) can proxy every IPC channel over WebSocket.
+ipcTap.install(ipcMain as unknown as IpcMainLike);
 import { sanitizeWebhookTrigger } from '../shared/webhookTrigger';
 import { setTunnelLog } from './tunnel';
 import { missionSummary, processConnectionRequests, type ConnDeps } from './connectionRequests';
@@ -807,7 +816,11 @@ function sendCliSetup(id: string, owner: Electron.WebContents | null, state: Cli
 // The office core's view of this process (src/core/host.ts): the harness home
 // and config, a sink for floor events (the live window), a toast: the same
 // values main handed the hive before, through one object.
-const officeHost = createElectronHost({ liveWebContents, notify: breakerToast });
+const officeHost = createElectronHost({
+  liveWebContents,
+  headlessEmit: (ch, payload) => ipcTap.emitBroadcast(ch, [payload]),
+  notify: breakerToast
+});
 const hive = new HiveManager(officeHost);
 // #7C — operator control state (pause/gate/steer/halt), read by the HookServer
 // when deciding hook returns.
@@ -920,7 +933,7 @@ const hookServer = new HookServer(
   // agents, statuses and queue, so an unfocused floor that only heard the
   // focused window's copy never saw its own agents' hooks. Approval requests
   // still go to the live window alone.
-  () => fanOutHookSink(allLiveWebContents, liveWebContents),
+  () => fanOutHookSink(allLiveWebContents, liveWebContents, { send: (ch, ...args) => ipcTap.emitBroadcast(ch, args) }),
   () => readConfig(),
   control,
   breaker,
@@ -1265,28 +1278,37 @@ function notifySuperagentUpdated(): void {
   if (superagentUpdateTimer) return;
   superagentUpdateTimer = setTimeout(() => {
     superagentUpdateTimer = null;
+    let sentToWin = false;
     for (const win of allWindows) {
       if (!win.isDestroyed()) {
+        sentToWin = true;
         try { win.webContents.send('superagent:updated'); } catch { /* window closed */ }
       }
     }
+    if (!sentToWin) ipcTap.emitBroadcast('superagent:updated', []);
   }, 150);
   if (typeof superagentUpdateTimer.unref === 'function') superagentUpdateTimer.unref();
 }
 function notifyRemoteUpdated(): void {
+  let sentToWin = false;
   for (const win of allWindows) {
     if (!win.isDestroyed()) {
+      sentToWin = true;
       try { win.webContents.send('remote:updated'); } catch { /* window closed */ }
     }
   }
+  if (!sentToWin) ipcTap.emitBroadcast('remote:updated', []);
   notifySuperagentUpdated();
 }
 function notifyRemoteMachineReconnected(machineId: string): void {
+  let sentToWin = false;
   for (const win of allWindows) {
     if (!win.isDestroyed()) {
+      sentToWin = true;
       try { win.webContents.send('remote:machineReconnected', machineId); } catch { /* window closed */ }
     }
   }
+  if (!sentToWin) ipcTap.emitBroadcast('remote:machineReconnected', [machineId]);
 }
 
 function ticketToHiveStatus(status: TicketStatus): 'todo' | 'doing' | 'blocked' | 'done' {
@@ -4524,10 +4546,8 @@ if (!gotInstanceLock) {
   process.exit(0);
 } else {
   app.on('second-instance', (_evt, argv) => {
-    if (process.platform === 'darwin' && primaryWindow === null) createWindow();
-    else if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
+    if (!argv.includes('--headless')) {
+      openOrFocusDesktopWindow();
     }
     const link = argv.find((a) => a.startsWith('munderdifflin://'));
     if (link) handleDeepLink(link);
@@ -4604,7 +4624,10 @@ if (gotInstanceLock) {
     // Another office opening or closing changes this one's label too.
     officeTimer = setInterval(applyOfficeLabel, 4000);
   });
-  app.on('browser-window-created', () => setImmediate(applyOfficeLabel));
+  app.on('browser-window-created', (_evt, win) => {
+    ipcTap.hookWebContents(win.webContents);
+    setImmediate(applyOfficeLabel);
+  });
   app.on('will-quit', () => { if (officeTimer) clearInterval(officeTimer); releaseFloorNumber(sharedDataDir(), process.pid); });
 }
 
@@ -4821,7 +4844,15 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       }
       return;
     }
-    // Primary window: the app-wide quit warning (renderer modal).
+    // Primary/floor window with unified System Tray alive: closing the red X
+    // transitions cleanly into Headless mode (window destroyed → frees renderer
+    // & GPU RAM, while all agents, hive, and Web Access Hub keep running and
+    // can be reopened anytime from the unified Tray or Web UI).
+    if (canHideToHeadlessTray()) {
+      appTray?.notifyHiddenToTray();
+      return;
+    }
+    // Primary window (no tray): the app-wide quit warning (renderer modal).
     const count = ptyManager.list().length;
     if (count === 0) return;
     // Same wedge as before-quit: with no renderer to draw the warning, cancelling
@@ -4867,6 +4898,10 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       for (const w of allWindows) { if (!w.isDestroyed()) { mainWindow = w; break; } }
     }
     syncKeepAwake();
+    if (![...allWindows].some((w) => !w.isDestroyed())) {
+      ptyCoordinator.onDesktopClosed();
+    }
+    appTray?.refreshMenu();
   });
 
   return win;
@@ -5310,8 +5345,18 @@ ipcMain.handle('pty:sleepScreen', (_evt, id: unknown) => {
   if (!root || !card || !hive.registry().agents[card.id]?.sleeping) return '';
   try { return readFileSync(join(root, 'agents', card.id, 'sleep-screen.ansi'), 'utf8').slice(-256_000); } catch { return ''; }
 });
-ipcMain.handle('pty:write', async (_evt, id: string, data: string, wake = true) => {
+ipcMain.handle('pty:scrollback', (_evt, id: unknown) => {
+  if (typeof id !== 'string') return '';
+  return ptyManager.scrollback(id);
+});
+ipcMain.handle('pty:write', async (evt, id: string, data: string, wake = true) => {
   if (typeof id !== 'string' || typeof data !== 'string') return { ok: false, error: 'invalid args' };
+  const webClientId = (evt as { __webClientId?: string } | null)?.__webClientId;
+  if (!webClientId) {
+    if (!ptyCoordinator.onWrite(DESKTOP_CLIENT_ID, id, wake !== false)) {
+      return { ok: true };
+    }
+  }
   // I2 part 2: a line the person submits to the CLI means they are at its
   // prompt, past any sign in; the watcher stops reading this pty (unless its
   // ask is still open: they may be typing the code in the terminal).
@@ -5336,8 +5381,13 @@ ipcMain.handle('pty:write', async (_evt, id: string, data: string, wake = true) 
   }
   return ptyManager.write(id, data);
 });
-ipcMain.handle('pty:resize', (_evt, id: string, cols: number, rows: number) => {
+ipcMain.handle('pty:resize', (evt, id: string, cols: number, rows: number) => {
   if (typeof id !== 'string' || typeof cols !== 'number' || typeof rows !== 'number') return { ok: false, error: 'invalid args' };
+  const webClientId = (evt as { __webClientId?: string } | null)?.__webClientId;
+  if (!webClientId) {
+    ptyCoordinator.onResize(DESKTOP_CLIENT_ID, id, cols, rows);
+    return { ok: true };
+  }
   return ptyManager.resize(id, cols, rows);
 });
 ipcMain.handle('pty:redraw', (_evt, id: string) => {
@@ -5355,6 +5405,7 @@ ipcMain.handle('pty:kill', (_evt, id: string, why?: unknown) => {
   // remove its isolated worktree, drop the maps). teardownPty is idempotent, so
   // node-pty firing onExit once the child actually dies is a harmless no-op.
   const res = ptyManager.kill(id);
+  ptyCoordinator.forgetPty(id);
   teardownPty(id, reason);
   // A Stop or Restart during install or sign in ends that setup too; a later
   // spawn under this id starts from the card again if the CLI is still missing.
@@ -7227,6 +7278,8 @@ function teardownAndQuit(): void {
   try { stopCodexSessionPrune(); } catch (e) { console.error('[quit] stopCodexSessionPrune:', e); }
   try { void remoteManager.stop(); } catch (e) { console.error('[quit] remoteManager.stop:', e); }
   try { void superagent.stop(); } catch (e) { console.error('[quit] superagent.stop:', e); }
+  try { void webAccessManager?.stop(); } catch (e) { console.error('[quit] webAccessManager.stop:', e); }
+  try { appTray?.destroy(); } catch (e) { console.error('[quit] appTray.destroy:', e); }
   try { persist.close(); } catch (e) { console.error('[quit] persist.close:', e); }
   try { hive.stopAllProxyBridges(); } catch (e) { console.error('[quit] stopAllProxyBridges:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[quit] killAll:', e); }
@@ -9087,7 +9140,7 @@ registerFloorIpc(floorGateDeps());
 // persist its boot stdout/stderr into `<dataDir>/boot.log`, and wait for its real
 // window-shown handshake (15s timeout) rather than returning `ok: true` on bare
 // OS `spawn`. Early exit, boot refusal, or timeout returns a concrete error.
-setFloorSpawner(async ({ harnessHome }) => {
+const spawnCompanyFloor = async ({ harnessHome }: { harnessHome: string }): Promise<{ ok: boolean; error?: string }> => {
   const sharedDir = sharedDataDir();
   const dataDir = floorDataDirFor(sharedDir, harnessHome);
   const launchToken = createFloorLaunchToken();
@@ -9129,7 +9182,138 @@ setFloorSpawner(async ({ harnessHome }) => {
     closeFdQuietly(bootLog?.fd);
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+};
+setFloorSpawner(spawnCompanyFloor);
+
+// Route 2 (Full Web Access): per-floor internal loopback bridge + unified Hub.
+const ptyCoordinator = new PtyClientCoordinator({
+  hasDesktopWindow: () => [...allWindows].some((w) => !w.isDestroyed()),
+  applyResize: (id, cols, rows) => { ptyManager.resize(id, cols, rows); }
 });
+let webAccessManager: WebAccessManager | null = null;
+ipcTap.setEventFactory(() => ({ sender: liveWebContents() }));
+ptyManager.setBroadcastTap((channel, payload) => {
+  webAccessManager?.emitPtyEvent(channel, payload);
+});
+
+function ensureWebAccessManager(): WebAccessManager {
+  if (!webAccessManager) {
+    webAccessManager = new WebAccessManager({
+      tap: ipcTap,
+      ptyCoordinator,
+      sharedDir: () => sharedDataDir(),
+      rendererDistDir: join(__dirname, '../renderer'),
+      devRendererUrl: !app.isPackaged ? process.env['ELECTRON_RENDERER_URL'] : undefined,
+      isPrimary: () => !isFloorProcess(),
+      getOfficeNumber: () => officeNumber,
+      getHarnessHome: () => readConfig().harnessHome ?? null,
+      getRecentHives: () => {
+        const cfg = readConfig();
+        const list = [...(cfg.recentHives ?? [])];
+        if (cfg.harnessHome && !list.includes(cfg.harnessHome)) list.unshift(cfg.harnessHome);
+        return list;
+      },
+      getRoster: () => roster.read(),
+      getAppVersion: () => app.getVersion(),
+      hasDesktopWindow: () => [...allWindows].some((w) => !w.isDestroyed()),
+      getRunningPtyCount: () => ptyManager.list().length,
+      openDesktopWindow: openOrFocusDesktopWindow,
+      closeToHeadless: () => {
+        for (const w of [...allWindows]) {
+          if (!w.isDestroyed()) w.close();
+        }
+      },
+      requestQuit: () => teardownAndQuit(),
+      openCompany: (harnessHome) => spawnCompanyFloor({ harnessHome }),
+      onHubLeadershipChange: (isHubHost) => {
+        // Failover: if primary exited while this floor stays alive and assumes
+        // Hub leadership, also assume the unified System Tray so the user never
+        // loses tray access to running headless companies.
+        if (isHubHost && isFloorProcess() && !appTray?.isActive()) {
+          initUnifiedTray(true);
+        }
+      },
+      log: (line) => console.log(line)
+    });
+  }
+  return webAccessManager;
+}
+
+// System Tray & Headless Mode (`--headless` / `MD_HEADLESS=1`).
+// Primary process hosts ONE unified tray for all running companies; if primary
+// exits while another company stays open, that surviving floor takes over.
+const START_HEADLESS = !isFloorProcess() && (process.argv.includes('--headless') || process.env.MD_HEADLESS === '1');
+let appTray: AppTrayController | null = null;
+
+function canHideToHeadlessTray(): boolean {
+  if (appTray?.isActive()) return true;
+  // Secondary company floor: safe to hide headless if another live floor
+  // (e.g. primary) is hosting the unified Tray + Web Hub.
+  if (isFloorProcess()) {
+    const live = ensureWebAccessManager().listLiveFloors();
+    return live.some((f) => f.pid !== process.pid && f.isPrimary);
+  }
+  return false;
+}
+
+function openOrFocusDesktopWindow(): void {
+  const existing = primaryWindow && !primaryWindow.isDestroyed()
+    ? primaryWindow
+    : mainWindow && !mainWindow.isDestroyed()
+      ? mainWindow
+      : [...allWindows].find((w) => !w.isDestroyed()) ?? null;
+  if (existing) {
+    if (existing.isMinimized()) existing.restore();
+    existing.show();
+    existing.focus();
+  } else {
+    createWindow();
+  }
+  appTray?.refreshMenu();
+}
+
+function initUnifiedTray(forceFailover = false): void {
+  if (isFloorProcess() && !forceFailover) return;
+  if (!appTray) {
+    appTray = new AppTrayController({
+      hasDesktopWindow: () => [...allWindows].some((w) => !w.isDestroyed()),
+      openDesktopWindow: openOrFocusDesktopWindow,
+      closeToHeadless: () => {
+        for (const w of [...allWindows]) {
+          if (!w.isDestroyed()) w.close();
+        }
+      },
+      getRunningPtyCount: () => ptyManager.list().length,
+      getWebStatus: () => ensureWebAccessManager().getStatus(),
+      ensureWebRunning: async () => {
+        const mgr = ensureWebAccessManager();
+        await mgr.start();
+        const cur = mgr.getStatus();
+        if (cur.running) return cur;
+        const res = await mgr.saveConfig({ enabled: true });
+        return res.status ?? mgr.getStatus();
+      },
+      listLiveFloors: () => ensureWebAccessManager().listLiveFloors(),
+      controlFloor: (floor, action) => ensureWebAccessManager().controlFloor(floor, action),
+      requestQuit: () => teardownAndQuit(),
+      log: (line) => console.log(line)
+    });
+  }
+  appTray.start();
+}
+
+ipcMain.handle('webAccess:status', () => ensureWebAccessManager().getStatus());
+ipcMain.handle('webAccess:saveConfig', async (_evt, patch: unknown) => {
+  const res = await ensureWebAccessManager().saveConfig((patch && typeof patch === 'object' ? patch : {}) as WebAccessConfigPatch);
+  appTray?.refreshMenu();
+  return res;
+});
+ipcMain.handle('webAccess:rotateToken', async () => {
+  const res = await ensureWebAccessManager().rotateToken();
+  appTray?.refreshMenu();
+  return res;
+});
+ipcMain.handle('webAccess:kickClients', () => ensureWebAccessManager().kickClients());
 
 function bootstrapHiveServices(): boolean {
   if (!hive.enabled()) return true;
@@ -9657,7 +9841,19 @@ app.whenReady().then(() => {
   // Multi-window floors (opt-in): install the menu carrying "New Floor". When
   // off, the app keeps Electron's default menu — zero behavior change.
   if (readConfig().multiWindow) installAppMenu();
-  createWindow();
+  initUnifiedTray();
+  if (START_HEADLESS) {
+    console.log('[headless] booting into system tray without desktop window');
+    void ensureWebAccessManager().start().then(async () => {
+      const st = ensureWebAccessManager().getStatus();
+      if (!st.enabled) await ensureWebAccessManager().saveConfig({ enabled: true });
+      appTray?.refreshMenu();
+    });
+  } else {
+    createWindow();
+    // Start per-floor internal loopback bridge + unified Web Access Hub (when enabled).
+    void ensureWebAccessManager().start().then(() => appTray?.refreshMenu());
+  }
   // 0.5.5, Plan G: read the mailboxes in the background now, so the first
   // screen that lists them does not wait for 6,000 files to be parsed.
   void hive.warmMailboxes();
@@ -9720,13 +9916,23 @@ app.on('before-quit', (e) => {
 // Every window loads the config once at start-up, so tell them all when a
 // setting is saved — a floor left out would keep showing what it opened with.
 onConfigWritten((config) => {
+  webAccessManager?.syncFloorRegistration();
+  let sentToWin = false;
   for (const w of allWindows) {
     if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
+    sentToWin = true;
     w.webContents.send('config:changed', config);
   }
+  if (!sentToWin) ipcTap.emitBroadcast('config:changed', [config]);
 });
 
 app.on('window-all-closed', () => {
+  // When a unified System Tray is alive (here or on the primary process), closing
+  // all windows transitions cleanly into Headless mode (agents + Web Hub stay alive).
+  if (canHideToHeadlessTray() && !allowQuit) {
+    appTray?.refreshMenu();
+    return;
+  }
   if (process.platform !== 'darwin') {
     // Full teardown, not a bare killAll: this path must also stop the proxy
     // sidecars and helper servers — on Windows a child is NOT killed when its
@@ -9755,6 +9961,8 @@ app.on('will-quit', (e) => {
   analyticsFlushed = true;
   e.preventDefault();
   const finish = (): void => {
+    try { void webAccessManager?.stop(); } catch { /* ignore */ }
+    try { appTray?.destroy(); } catch { /* ignore */ }
     releaseCurrentFloorLock(floorGateDeps());
     app.exit(0);
   };

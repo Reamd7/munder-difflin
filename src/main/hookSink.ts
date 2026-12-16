@@ -18,14 +18,28 @@ export interface HookSink {
  *  go to `mainWindow` alone, which follows focus, so a floor that was not
  *  focused never saw its own agents' hooks. Each window ignores agents it does
  *  not hold. The approval dialog stays on one window: one prompt, one answer. */
-export function fanOutHookSink(all: () => readonly HookSink[], live: () => HookSink | null): HookSink {
+export function fanOutHookSink(
+  all: () => readonly HookSink[],
+  live: () => HookSink | null,
+  headlessFallback?: HookSink
+): HookSink {
   return {
     send(channel: string, ...args: unknown[]): void {
       if (channel === 'control:approvalRequest') {
-        try { live()?.send(channel, ...args); } catch { /* window tore down */ }
+        const target = live();
+        if (target) {
+          try { target.send(channel, ...args); } catch { /* window tore down */ }
+        } else {
+          try { headlessFallback?.send(channel, ...args); } catch { /* ignore */ }
+        }
         return;
       }
-      for (const sink of all()) {
+      const sinks = all();
+      if (sinks.length === 0) {
+        try { headlessFallback?.send(channel, ...args); } catch { /* ignore */ }
+        return;
+      }
+      for (const sink of sinks) {
         try { sink.send(channel, ...args); } catch { /* window tore down */ }
       }
     }
