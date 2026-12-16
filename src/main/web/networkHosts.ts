@@ -27,7 +27,7 @@ function isPrivateLanIp(ip: string): boolean {
 export function classifyHostKind(ifaceName: string, ip: string): WebHostKind {
   if (ip === '127.0.0.1') return 'localhost';
   const name = ifaceName.toLowerCase();
-  if (name.includes('easytier') || /(^|[^a-z0-9])et\d+($|[^a-z0-9])/.test(name)) {
+  if (name.includes('easytier') || /(^|[^a-z0-9])et(\d+|[_-][a-z0-9_]+)($|[^a-z0-9])/.test(name)) {
     return 'easytier';
   }
   if (name.includes('tailscale') || isTailscaleIp(ip)) {

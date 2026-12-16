@@ -5,7 +5,7 @@ import { PixelButton } from '../PixelButton';
 import { settingsKit } from './classicChrome';
 
 export function WebAccessSection() {
-  const { sectionHead, sectionHeadTight, rule, input, label, chip, statusDot, warnTile, errorText } = settingsKit;
+  const { sectionHead, sectionHeadTight, rule, input, label, chip, statusDot, errorText } = settingsKit;
   const [status, setStatus] = useState<WebAccessStatus | null>(null);
   const [portDraft, setPortDraft] = useState('17899');
   const portDirtyRef = useRef(false);
@@ -121,7 +121,7 @@ export function WebAccessSection() {
         <>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ ...statusDot, background: status.running ? 'var(--cth-mint, #22c55e)' : 'var(--cth-ink-300, #a8a29e)' }} />
+              <span style={statusDot(status.running)} />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontSize: 'var(--cth-text-md)', fontWeight: 600, color: 'var(--cth-ink-900)' }}>
                   {status.running
@@ -183,7 +183,14 @@ export function WebAccessSection() {
             </div>
 
             {status.bindMode === 'lan' && (
-              <div style={warnTile}>
+              <div style={{
+                padding: '8px 12px',
+                background: 'var(--cth-coral-light, #fef3c7)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                fontSize: 'var(--cth-text-sm)',
+                lineHeight: '18px',
+                color: 'var(--cth-ink-900)'
+              }}>
                 Listening on <code>0.0.0.0:{status.port}</code> exposes all active network adapters (LAN, Tailscale, EasyTier).
                 Access always requires the token below. On Windows, allow TCP port <code>{status.port}</code> in Windows Firewall if remote devices cannot connect.
               </div>

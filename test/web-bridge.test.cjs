@@ -64,6 +64,7 @@ test('networkHosts classifies Tailscale, EasyTier, LAN, and Localhost cleanly', 
   assert.equal(classifyHostKind('utun3', '100.88.1.5'), 'tailscale');
   assert.equal(classifyHostKind('EasyTier', '10.126.126.5'), 'easytier');
   assert.equal(classifyHostKind('et0', '10.144.0.2'), 'easytier');
+  assert.equal(classifyHostKind('et_7_7ofl', '10.126.126.100'), 'easytier');
   assert.equal(classifyHostKind('Ethernet', '192.168.1.42'), 'lan');
   assert.equal(classifyHostKind('loopback', '127.0.0.1'), 'localhost');
 
