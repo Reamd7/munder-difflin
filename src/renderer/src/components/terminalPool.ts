@@ -286,7 +286,7 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
         }
       });
   }
-  void window.cth.sleepScreen?.(ptyId).then((screen) => { if (screen && !livePainted) term.write(screen); }).catch(() => {});
+  void window.cth.sleepScreen?.(ptyId).then((screen) => { if (screen && !hydrating && !livePainted) term.write(screen); }).catch(() => {});
   entry.unsub.push(window.cth.onPtyData(ptyId, (rawChunk) => {
     const chunk = normalizePtyChunk(rawChunk);
     if (!chunk) return;

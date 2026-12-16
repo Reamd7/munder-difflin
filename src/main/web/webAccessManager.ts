@@ -298,6 +298,7 @@ export class WebAccessManager {
 
   async saveConfig(patch: WebAccessConfigPatch): Promise<{ ok: boolean; status?: WebAccessStatus; error?: string }> {
     const sharedDir = this.deps.sharedDir();
+    const prev = readWebAccessConfig(sharedDir);
     const next = writeWebAccessConfig(sharedDir, patch);
     const owner = readWebHubOwner(sharedDir);
     if (owner && owner.pid !== process.pid) {
@@ -305,6 +306,9 @@ export class WebAccessManager {
         owner, 'POST', '/internal/hub/apply', 4000
       );
       if (remote) {
+        if (remote.ok === false && patch.port !== undefined && patch.port !== prev.port) {
+          writeWebAccessConfig(sharedDir, { port: prev.port });
+        }
         return {
           ok: remote.ok !== false,
           status: remote.status ?? await this.getStatus(),
@@ -313,6 +317,9 @@ export class WebAccessManager {
       }
     }
     const res = await this.hub.applyConfig(next);
+    if (!res.ok && patch.port !== undefined && patch.port !== prev.port) {
+      writeWebAccessConfig(sharedDir, { port: prev.port });
+    }
     return { ok: res.ok, status: this.hub.getStatus(), ...(res.error ? { error: res.error } : {}) };
   }
 

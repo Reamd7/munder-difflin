@@ -976,7 +976,7 @@ export function IdePanel() {
   return (
     <div ref={panelRef} tabIndex={-1} data-ide-panel style={{
       outline: 'none',
-      position: 'fixed', inset: 0, zIndex: IDE_Z_INDEX,
+      position: 'fixed', top: 'var(--cth-web-top, 0px)', left: 0, right: 0, bottom: 0, zIndex: IDE_Z_INDEX,
       background: 'var(--cth-paper-100)', color: 'var(--cth-ink-900)',
       display: 'flex', flexDirection: 'column', fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-md)',
       paddingTop: 40

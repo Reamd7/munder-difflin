@@ -63,7 +63,7 @@ import {
 } from './floorHandshake';
 import { setSharedDataDir, sharedDataDir, isFloorProcess } from './sharedData';
 import { claimFloorNumber, releaseFloorNumber, liveOfficeCount, officeLabel, windowTitle } from './floorNumber';
-import { pidAlive } from './floorLock';
+import { pidAlive, samePath } from './floorLock';
 import { CircuitBreaker, type BreakerInput } from './breaker';
 import { CumulativeSampleGate, type AgentUsageSample, type UsageProvider } from './usage';
 import { MemoryManager } from './memory';
@@ -366,12 +366,19 @@ async function launchEnvReady(): Promise<void> {
 /** I2 part 2: a fresh CLI's sign in prompt, read from its output and shown
  *  to the terminal that owns the pty as a modal. The watcher is told which
  *  pty runs which provider at spawn and forgets it at teardown. */
+function emitToWcOrHeadless(wc: Electron.WebContents | null | undefined, channel: string, ...args: unknown[]): void {
+  if (wc && !wc.isDestroyed()) {
+    try { wc.send(channel, ...args); } catch { /* window gone */ }
+  } else {
+    ipcTap.emitBroadcast(channel, args);
+  }
+}
+
 const ptyOwners = new Map<string, Electron.WebContents | null>();
 const loginWatcher = new CliLoginWatcher((id, e) => {
   const owner = ptyOwners.get(id);
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
-  if (wc) { try { wc.send(`pty:login:${id}`, e); } catch { /* window gone */ } }
-  else { ipcTap.emitBroadcast(`pty:login:${id}`, [e]); }
+  emitToWcOrHeadless(wc, `pty:login:${id}`, e);
 });
 ptyManager.setDataHook((id, data) => loginWatcher.observe(id, data));
 
@@ -571,7 +578,7 @@ const pendingCliMissing = new Map<string, { opts: AgentSpawnOptions; owner: Elec
  *  with the failure). */
 function sendCliMissing(id: string, owner: Electron.WebContents | null, state: CliMissingState): void {
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
-  try { wc?.send(`pty:cli-missing:${id}`, state); } catch { /* window gone */ }
+  emitToWcOrHeadless(wc, `pty:cli-missing:${id}`, state);
 }
 /** Batch 2 (0.5.3): an agent between "Install pressed" and "started". While
  *  installing, and while the provider's login runs after a clean install, the
@@ -603,7 +610,7 @@ function codexAllowedFolders(): string[] {
 /** Tell the terminal that owns this pty to draw the folder card, or (null) to drop it. */
 function sendCodexHeld(id: string, owner: Electron.WebContents | null, state: CodexHeldState | null): void {
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
-  try { wc?.send(`pty:codex-folders:${id}`, state); } catch { /* window gone */ }
+  emitToWcOrHeadless(wc, `pty:codex-folders:${id}`, state);
 }
 /** Drop a held start (allowed, stopped, or no longer needed) and its card. */
 function endCodexHold(id: string): { opts: AgentSpawnOptions; owner: Electron.WebContents | null; folders: string[]; state: CodexHeldState } | undefined {
@@ -744,7 +751,7 @@ function startAgentAfterSetup(id: string): Promise<Awaited<ReturnType<typeof spa
   if (setup.state.login === 'running') closeLoginModal(id, setup.owner, 'failure');
   sendCliSetup(id, setup.owner, null);
   const wc = (setup.owner && !setup.owner.isDestroyed()) ? setup.owner : liveWebContents();
-  try { wc?.send(`pty:relaunch:${id}`); } catch { /* window gone */ }
+  emitToWcOrHeadless(wc, `pty:relaunch:${id}`);
   const { installNow: _i, guidedSetup: _g, loginScript: _l, manualSetup: _m, ...opts } = setup.opts;
   if (setup.state.phase === 'manual') {
     // Batch 4: the person installed or signed in by hand, so the CLI may be
@@ -795,7 +802,7 @@ function openManualSetup(id: string): { ok: boolean; error?: string } {
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
   // A clean grid for the manual terminal, then the panel (the reset clears
   // any panel, so the order matters; one channel keeps it).
-  try { wc?.send(`pty:relaunch:${id}`); } catch { /* window gone */ }
+  emitToWcOrHeadless(wc, `pty:relaunch:${id}`);
   pendingCliSetup.set(id, { opts: { ...opts, manualSetup: true }, owner, state });
   sendCliSetup(id, owner, state);
   void spawnAgentCore({ ...opts, manualSetup: true, noAutoInstall: true, isolate: false, resume: false }, owner).then((r) => {
@@ -809,11 +816,11 @@ function openManualSetup(id: string): { ok: boolean; error?: string } {
 function closeLoginModal(id: string, owner: Electron.WebContents | null, outcome: 'success' | 'failure'): void {
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
   const done: LoginEvent = { done: { outcome, line: '' } };
-  try { wc?.send(`pty:login:${id}`, done); } catch { /* window gone */ }
+  emitToWcOrHeadless(wc, `pty:login:${id}`, done);
 }
 function sendCliSetup(id: string, owner: Electron.WebContents | null, state: CliSetupState | null): void {
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
-  try { wc?.send(`pty:cli-setup:${id}`, state); } catch { /* window gone */ }
+  emitToWcOrHeadless(wc, `pty:cli-setup:${id}`, state);
 }
 // The office core's view of this process (src/core/host.ts): the harness home
 // and config, a sink for floor events (the live window), a toast: the same
@@ -1050,7 +1057,9 @@ function runCodexSizeBeat(): void {
       async (path) => (await statFile(path)).size
     ).then((due) => {
       if (!due) return;
-      for (const wc of allLiveWebContents()) {
+      const wcs = allLiveWebContents();
+      if (wcs.length === 0) ipcTap.emitBroadcast('hive:codexSizeClear', [{ agentId }]);
+      for (const wc of wcs) {
         try { wc.send('hive:codexSizeClear', { agentId }); } catch { /* window gone */ }
       }
     }).catch(() => { /* a size check never affects anything else */ });
@@ -1132,7 +1141,9 @@ function runClearRequests(): void {
     }
   }
   for (const agentId of askedClear.waiting()) {
-    for (const wc of allLiveWebContents()) {
+    const wcs = allLiveWebContents();
+    if (wcs.length === 0) ipcTap.emitBroadcast('hive:codexSizeClear', [{ agentId, asked: true }]);
+    for (const wc of wcs) {
       try { wc.send('hive:codexSizeClear', { agentId, asked: true }); } catch { /* window gone */ }
     }
   }
@@ -1199,7 +1210,9 @@ function runCompactRequests(): void {
     }
   }
   for (const agentId of askedCompact.waiting()) {
-    for (const wc of allLiveWebContents()) {
+    const wcs = allLiveWebContents();
+    if (wcs.length === 0) ipcTap.emitBroadcast('hive:compactAsked', [{ agentId }]);
+    for (const wc of wcs) {
       try { wc.send('hive:compactAsked', { agentId }); } catch { /* window gone */ }
     }
   }
@@ -2302,7 +2315,7 @@ ptyManager.setExitHandler((id, exitCode, info) => {
           // nobody is there to sign in or press start: re-arm the grid and start
           // the agent at once, as before batch 2.
           const wc = (pending.owner && !pending.owner.isDestroyed()) ? pending.owner : liveWebContents();
-          try { wc?.send(`pty:relaunch:${id}`); } catch { /* window gone */ }
+          emitToWcOrHeadless(wc, `pty:relaunch:${id}`);
           void spawnAgentCore({ ...pending.opts, noAutoInstall: true }, pending.owner);
           return;
         }
@@ -2413,7 +2426,7 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     }
     const wc = (run.owner && !run.owner.isDestroyed()) ? run.owner : liveWebContents();
     // The terminal clears the refusal and says, in one quiet line, that it started fresh.
-    try { wc?.send(`pty:relaunch:${id}`, { startedFresh: true }); } catch { /* window gone */ }
+    emitToWcOrHeadless(wc, `pty:relaunch:${id}`, { startedFresh: true });
     if (agentId) { try { emitRenderer('hive:agentStartedFresh', { agentId }); } catch { /* window gone */ } }
     void spawnAgentCore({ ...run.opts, args: withoutResume(run.opts.args ?? [], providerPreset(run.provider)), resume: false, requireResume: false, resumeSessionId: undefined }, run.owner)
       .catch((e) => console.error('[resume] the fresh start after a refused resume failed:', e));
@@ -5262,7 +5275,7 @@ ipcMain.handle('pty:installCli', async (_evt, id: unknown) => {
     // Installed by hand since the card was drawn: start it, no installer.
     pendingCliMissing.delete(id);
     const wc = (paused.owner && !paused.owner.isDestroyed()) ? paused.owner : liveWebContents();
-    try { wc?.send(`pty:relaunch:${id}`); } catch { /* window gone */ }
+    emitToWcOrHeadless(wc, `pty:relaunch:${id}`);
     return spawnAgentCore({ ...paused.opts, noAutoInstall: true }, paused.owner);
   }
   if (paused.state.rung === 'manual') {
@@ -7160,11 +7173,14 @@ async function loadEffectiveModelCatalog(opts: { force?: boolean; notify?: boole
     const key = JSON.stringify(localModels);
     if (key !== lastBroadcastLocalModelsKey) {
       lastBroadcastLocalModelsKey = key;
+      let sentToWin = false;
       for (const win of allWindows) {
         if (!win.isDestroyed()) {
+          sentToWin = true;
           try { win.webContents.send('models:catalogUpdated'); } catch { /* window closed */ }
         }
       }
+      if (!sentToWin) ipcTap.emitBroadcast('models:catalogUpdated', []);
     }
   }
   return { ...remoteRes, localModels };
@@ -9157,7 +9173,7 @@ const floorGateDeps = (): FloorGateDeps => ({
   wakeHeldFloor: async (harnessHome, pid) => {
     const mgr = ensureWebAccessManager();
     const live = mgr.listLiveFloors();
-    const target = live.find((f) => f.pid === pid || (harnessHome && f.harnessHome.toLowerCase() === resolve(harnessHome).toLowerCase()));
+    const target = live.find((f) => f.pid === pid || (harnessHome && f.harnessHome && samePath(f.harnessHome, harnessHome)));
     if (!target) return false;
     return mgr.controlFloor(target, 'show');
   }
@@ -9262,12 +9278,8 @@ function ensureWebAccessManager(): WebAccessManager {
       openDesktopWindow: openOrFocusDesktopWindow,
       closeToHeadless: () => {
         explicitHeadlessHide = true;
-        try {
-          for (const w of [...allWindows]) {
-            if (!w.isDestroyed()) w.close();
-          }
-        } finally {
-          explicitHeadlessHide = false;
+        for (const w of [...allWindows]) {
+          if (!w.isDestroyed()) w.close();
         }
       },
       requestQuit: () => teardownAndQuit(),
@@ -9298,7 +9310,7 @@ function canHideToHeadlessTray(): boolean {
   if (appTray?.isActive()) return true;
   if (isFloorProcess()) {
     const live = ensureWebAccessManager().listLiveFloors();
-    return live.some((f) => f.pid !== process.pid && f.isPrimary);
+    return live.some((f) => f.pid !== process.pid);
   }
   return false;
 }
@@ -9317,6 +9329,7 @@ function shouldHideOnWindowClose(): boolean {
 }
 
 function openOrFocusDesktopWindow(): void {
+  explicitHeadlessHide = false;
   const existing = primaryWindow && !primaryWindow.isDestroyed()
     ? primaryWindow
     : mainWindow && !mainWindow.isDestroyed()
@@ -9340,12 +9353,8 @@ function initUnifiedTray(forceFailover = false): void {
       openDesktopWindow: openOrFocusDesktopWindow,
       closeToHeadless: () => {
         explicitHeadlessHide = true;
-        try {
-          for (const w of [...allWindows]) {
-            if (!w.isDestroyed()) w.close();
-          }
-        } finally {
-          explicitHeadlessHide = false;
+        for (const w of [...allWindows]) {
+          if (!w.isDestroyed()) w.close();
         }
       },
       getRunningPtyCount: () => ptyManager.list().length,
@@ -10005,7 +10014,9 @@ onConfigWritten((config) => {
 app.on('window-all-closed', () => {
   // When a unified System Tray is alive and headless keep-alive applies, keep
   // running headless in the background (agents + Web Hub stay alive).
-  if (shouldHideOnWindowClose() && !allowQuit) {
+  const keepHeadless = shouldHideOnWindowClose();
+  explicitHeadlessHide = false;
+  if (keepHeadless && !allowQuit) {
     appTray?.refreshMenu();
     return;
   }

@@ -208,6 +208,8 @@ export class WebAccessHub {
   private readonly sessions = new Map<string, number>();
   private readonly authFailures = new Map<string, number[]>();
   private readonly proxyPairs = new Set<{ client: WebSocket; upstream: WebSocket }>();
+  /** Serializes applyConfig calls so interactive updates never race with 3s reconcile. */
+  private applyChain: Promise<void> = Promise.resolve();
 
   constructor(deps: WebHubDeps) {
     this.deps = deps;
@@ -230,9 +232,21 @@ export class WebAccessHub {
   }
 
   /** Start or reconfigure the unified Hub according to `config`.
-   *  When changing to a DIFFERENT port, binds the new listener first so an
-   *  `EADDRINUSE` failure leaves the existing working listener intact. */
-  async applyConfig(config: WebAccessConfig): Promise<{ ok: boolean; error?: string }> {
+   *  Serialized via `applyChain` and safe when invoked from `/internal/hub/apply`:
+   *  when switching to a different port, binds the new listener first and tears
+   *  down the previous server asynchronously via `deferOldClose` so the active
+   *  HTTP response finishes without self-deadlocking `srv.close()`. */
+  async applyConfig(config: WebAccessConfig, opts?: { deferOldClose?: boolean }): Promise<{ ok: boolean; error?: string }> {
+    let outcome: { ok: boolean; error?: string } = { ok: true };
+    const run = async () => {
+      outcome = await this.applyConfigSerialized(config, opts);
+    };
+    this.applyChain = this.applyChain.then(run, run);
+    await this.applyChain;
+    return outcome;
+  }
+
+  private async applyConfigSerialized(config: WebAccessConfig, opts?: { deferOldClose?: boolean }): Promise<{ ok: boolean; error?: string }> {
     this.lastError = undefined;
     if (!config.enabled) {
       await this.stop();
@@ -256,7 +270,6 @@ export class WebAccessHub {
     this.activeConfig = config;
     if (!needsRestart) return { ok: true };
 
-    // Must stop first only when rebinding the SAME port across 127.0.0.1 <-> 0.0.0.0.
     if (samePortDifferentHost) {
       await this.stop();
     }
@@ -286,11 +299,8 @@ export class WebAccessHub {
       return { ok: false, error: msg };
     }
 
-    // New server bound successfully: swap and shut down previous server if any.
-    if (this.server) {
-      await this.stop();
-    }
-
+    const prevServer = this.server;
+    const prevWss = this.wss;
     const addr = srv.address();
     this.server = srv;
     this.wss = wss;
@@ -304,6 +314,20 @@ export class WebAccessHub {
       since: new Date().toISOString()
     });
     this.deps.log?.(`[web-hub] listening on http://${this.boundHost}:${this.boundPort} (mode=${config.bindMode})`);
+
+    if (prevServer) {
+      const closeOld = () => {
+        this.closeAllBrowserSockets('Web Access reconfigured');
+        try { prevWss?.close(); } catch { /* ignore */ }
+        try { (prevServer as Server & { closeAllConnections?: () => void }).closeAllConnections?.(); } catch { /* ignore */ }
+        try { prevServer.close(); } catch { /* ignore */ }
+      };
+      if (opts?.deferOldClose) {
+        setImmediate(closeOld);
+      } else {
+        closeOld();
+      }
+    }
     return { ok: true };
   }
 
@@ -316,6 +340,7 @@ export class WebAccessHub {
     this.boundPort = 0;
     try { wss?.close(); } catch { /* ignore */ }
     if (srv) {
+      try { (srv as Server & { closeAllConnections?: () => void }).closeAllConnections?.(); } catch { /* ignore */ }
       await new Promise<void>((resolveClose) => srv.close(() => resolveClose()));
     }
     releaseWebHubOwner(this.deps.sharedDir, process.pid);
@@ -486,8 +511,30 @@ export class WebAccessHub {
       }
       if (req.method === 'POST' && pathname === '/internal/hub/apply') {
         const nextCfg = readWebAccessConfig(this.deps.sharedDir);
-        const applied = await this.applyConfig(nextCfg);
-        this.sendJson(res, 200, { ok: applied.ok, error: applied.error, status: this.getStatus() });
+        const desiredHost = nextCfg.bindMode === 'lan' ? '0.0.0.0' : '127.0.0.1';
+        const mustCloseCurrentFirst =
+          !nextCfg.enabled ||
+          (this.server !== null && this.boundPort === nextCfg.port && this.boundHost !== desiredHost);
+        if (mustCloseCurrentFirst) {
+          // Respond BEFORE closing the current listener so `srv.close()` never
+          // deadlocks waiting on this very HTTP request connection.
+          const projected: WebAccessStatus = {
+            ...this.getStatus(),
+            enabled: nextCfg.enabled,
+            running: nextCfg.enabled,
+            bindMode: nextCfg.bindMode,
+            bindHost: desiredHost,
+            port: nextCfg.port,
+            token: nextCfg.token,
+            allowRemoteFloorLaunch: nextCfg.allowRemoteFloorLaunch,
+            hosts: detectWebAccessHosts({ port: nextCfg.port, bindMode: nextCfg.bindMode, token: nextCfg.token })
+          };
+          this.sendJson(res, 200, { ok: true, status: projected }, { Connection: 'close' });
+          setImmediate(() => { void this.applyConfig(nextCfg); });
+          return;
+        }
+        const applied = await this.applyConfig(nextCfg, { deferOldClose: true });
+        this.sendJson(res, 200, { ok: applied.ok, error: applied.error, status: this.getStatus() }, { Connection: 'close' });
         return;
       }
       if (req.method === 'POST' && pathname === '/internal/hub/kick') {

@@ -459,7 +459,18 @@ test('E2E: unified WebAccessHub authenticates, serves static assets, and proxies
     }
     assert.equal(got429, true);
 
-    // 10. Rotate token persists a new token
+    // 10. /internal/hub/apply reconfigures port immediately without self-deadlock (Audit #1)
+    const oldPort = hubPort;
+    writeWebAccessConfig(sharedDir, { enabled: true, bindMode: 'loopback', port: 0 });
+    const applyStart = Date.now();
+    const applyRes = await httpReq(oldPort, 'POST', '/internal/hub/apply', {
+      headers: { 'x-hub-secret': owner.secret }
+    });
+    assert.equal(applyRes.status, 200);
+    assert.equal(applyRes.json.ok, true);
+    assert.ok(Date.now() - applyStart < 2000, 'apply must respond immediately without srv.close deadlock');
+
+    // 11. Rotate token persists a new token
     const rotated = rotateWebAccessToken(sharedDir);
     assert.notEqual(rotated.token, enabledCfg.token);
   } finally {

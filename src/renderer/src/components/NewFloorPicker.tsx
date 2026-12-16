@@ -86,7 +86,10 @@ export function NewFloorPicker({ config, onClose }: NewFloorPickerProps) {
   };
   const pickable = (path: string): boolean => {
     const p = probes[path];
-    return !p || p.state === 'free';
+    // Allow clicking 'held' floors too: if that company is already running
+    // (including headless in tray), main's `wakeHeldFloor` brings its Desktop
+    // window straight to the front instead of stranding the user.
+    return !p || p.state === 'free' || p.state === 'held';
   };
 
   const rows = [...(current ? [current] : []), ...recents.filter((h) => h !== current)];
