@@ -73,12 +73,13 @@ export interface FloorSpawnPlan { command: string; args: string[] }
 /** What to run. Packaged: the app's own executable with the three flags. Dev:
  *  the electron binary is `execPath` and the app is a folder argument, then the
  *  flags; the dev server the parent is on is inherited through the env. */
-export function floorSpawnPlan(o: { execPath: string; appPath: string; packaged: boolean; dataDir: string; sharedDir: string; home: string; launchToken?: string }): FloorSpawnPlan {
+export function floorSpawnPlan(o: { execPath: string; appPath: string; packaged: boolean; dataDir: string; sharedDir: string; home: string; launchToken?: string; headless?: boolean }): FloorSpawnPlan {
   const flags = [
     `${FLOOR_DATA_FLAG}${o.dataDir}`,
     `${FLOOR_SHARED_FLAG}${o.sharedDir}`,
     `${FLOOR_HOME_FLAG}${o.home}`,
-    ...(o.launchToken ? [`${FLOOR_LAUNCH_TOKEN_FLAG}${o.launchToken}`] : [])
+    ...(o.launchToken ? [`${FLOOR_LAUNCH_TOKEN_FLAG}${o.launchToken}`] : []),
+    ...(o.headless ? ['--floor-headless'] : [])
   ];
   return { command: o.execPath, args: o.packaged ? flags : [o.appPath, ...flags] };
 }

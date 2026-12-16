@@ -1,16 +1,45 @@
 /**
  * Browser WebSocket RPC Transport implementing `CthTransport` for Route 2.
  *
- * Translates all 279+ `invoke`, 49+ `on`, 3 `send`, and 3 `sendSync` calls
- * into JSON-over-WebSocket frames against `/api/ws?company=<id>`, with
- * automatic reconnect, binary `Uint8Array` base64 encoding, and graceful
- * browser fallbacks for desktop-only calls (`openExternal`, `chooseFolder`).
+ * Fixes from audit:
+ *   - Correct external link channel name (`app:openExternal` + `shell:openExternal`).
+ *   - Browser-local clipboard (`app:copyToClipboard` with non-HTTPS `execCommand`
+ *     fallback + `app:readClipboard` via browser Clipboard API) — never touches
+ *     the host PC's clipboard!
+ *   - `ready` promise rejects cleanly on initial connect failure or 10s timeout
+ *     instead of hanging forever.
  */
 import type { CthIpcEvent, CthIpcTransport, CthTransport } from '@shared/cthBridge';
 import type { WebBootstrapPayload, WebRpcClientMessage, WebRpcServerMessage } from '@shared/webAccess';
 
 const BYTES_TAG = '__cthBytes';
 const INVOKE_TIMEOUT_MS = 60_000;
+const INITIAL_CONNECT_TIMEOUT_MS = 10_000;
+
+/** Copy text in a browser even over plain HTTP (LAN / Tailscale / EasyTier),
+ *  where `navigator.clipboard` is undefined in non-secure contexts. */
+export async function copyTextInBrowser(text: string): Promise<boolean> {
+  if (!text) return false;
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { /* fall back to textarea */ }
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -90,13 +119,36 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
   const listeners = new Map<string, Set<(event: CthIpcEvent, ...args: any[]) => void>>();
   const stateListeners = new Set<(s: WebConnectionState, reason?: string) => void>();
 
-  // Cache for the 3 synchronous IPC calls (`roster:readSync`, `config:homeSync`, `app:readClipboardSync`).
   let cachedRoster: unknown = bootstrap.roster ?? null;
   let cachedHome: string | null = bootstrap.harnessHome ?? null;
 
   let resolveInitialReady!: () => void;
-  let initialResolved = false;
-  const ready = new Promise<void>((res) => { resolveInitialReady = res; });
+  let rejectInitialReady!: (err: Error) => void;
+  let initialSettled = false;
+  const ready = new Promise<void>((res, rej) => {
+    resolveInitialReady = res;
+    rejectInitialReady = rej;
+  });
+  const initialTimer = setTimeout(() => {
+    if (!initialSettled) {
+      initialSettled = true;
+      rejectInitialReady(new Error('Timed out connecting WebSocket to company floor'));
+    }
+  }, INITIAL_CONNECT_TIMEOUT_MS);
+
+  const settleReadyOk = () => {
+    if (initialSettled) return;
+    initialSettled = true;
+    clearTimeout(initialTimer);
+    resolveInitialReady();
+  };
+
+  const settleReadyErr = (msg: string) => {
+    if (initialSettled) return;
+    initialSettled = true;
+    clearTimeout(initialTimer);
+    rejectInitialReady(new Error(msg));
+  };
 
   const setState = (next: WebConnectionState, reason?: string) => {
     state = next;
@@ -120,7 +172,6 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
   };
 
   const dispatchEvent = (channel: string, args: unknown[]) => {
-    // Keep sync home cache updated if config changes.
     if (channel === 'config:changed' && args[0] && typeof args[0] === 'object') {
       const h = (args[0] as { harnessHome?: unknown }).harnessHome;
       if (typeof h === 'string') cachedHome = h;
@@ -134,7 +185,7 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
 
   const connect = () => {
     if (closed || state === 'kicked') return;
-    setState(initialResolved ? 'reconnecting' : 'connecting');
+    setState(initialSettled ? 'reconnecting' : 'connecting');
 
     const sock = new WebSocket(wsUrl());
     ws = sock;
@@ -142,10 +193,7 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
     sock.onopen = () => {
       reconnectAttempt = 0;
       setState('connected');
-      if (!initialResolved) {
-        initialResolved = true;
-        resolveInitialReady();
-      }
+      settleReadyOk();
       while (outboundQueue.length > 0 && sock.readyState === WebSocket.OPEN) {
         const next = outboundQueue.shift();
         if (next) sock.send(next);
@@ -186,17 +234,21 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
       if (msg.type === 'kicked') {
         kickedReason = msg.reason || 'Disconnected by host';
         setState('kicked', kickedReason);
+        settleReadyErr(kickedReason);
         sock.close();
       }
     };
 
     sock.onclose = (ev) => {
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
-      // Reject any in-flight invokes so callers don't hang forever.
       for (const [id, entry] of pending) {
         clearTimeout(entry.timer);
         entry.reject(new Error('WebSocket disconnected'));
         pending.delete(id);
+      }
+      if (!initialSettled) {
+        settleReadyErr(ev.reason || `WebSocket connection failed (code ${ev.code})`);
+        return;
       }
       if (closed || state === 'kicked' || ev.code === 4001) {
         if (!closed && state !== 'kicked') {
@@ -222,12 +274,22 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
   const ipc: CthIpcTransport = {
     invoke: (channel: string, ...args: unknown[]): Promise<any> => {
       // Browser-native overrides for desktop-only actions:
-      if (channel === 'shell:openExternal') {
+      if (channel === 'app:openExternal' || channel === 'shell:openExternal') {
         const url = typeof args[0] === 'string' ? args[0] : '';
         if (url && /^https?:\/\//i.test(url)) {
           window.open(url, '_blank', 'noopener,noreferrer');
         }
         return Promise.resolve({ ok: true });
+      }
+      if (channel === 'app:copyToClipboard') {
+        const text = typeof args[0] === 'string' ? args[0] : '';
+        return copyTextInBrowser(text).then((ok) => ({ ok }));
+      }
+      if (channel === 'app:readClipboard') {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+          return navigator.clipboard.readText().catch(() => '');
+        }
+        return Promise.resolve('');
       }
       if (channel === 'dialog:chooseFolder') {
         const entered = window.prompt('Enter an absolute folder path on the host machine:', cachedHome ?? '');
@@ -280,7 +342,7 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
     sendSync: (channel: string) => {
       if (channel === 'roster:readSync') return cachedRoster;
       if (channel === 'config:homeSync') return cachedHome;
-      if (channel === 'app:readClipboardSync') return '';
+      if (channel === 'app:readClipboardSync') return null;
       return null;
     }
   };
@@ -303,6 +365,7 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
     getState: () => state,
     close: () => {
       closed = true;
+      clearTimeout(initialTimer);
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
       try { ws?.close(1000, 'Client closed'); } catch { /* ignore */ }

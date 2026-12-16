@@ -218,6 +218,7 @@
       "prerequisites": "Prerequisiti",
       "agentsModels": "Agenti e modelli",
       "autonomyBudgets": "Autonomia e budget",
+      "webAccess": "Accesso Web",
       "voice": "Voce dell'orchestratore",
       "memoryKnowledge": "Memoria e conoscenza"
     },

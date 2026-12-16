@@ -1,16 +1,21 @@
 /**
  * Unified Multi-Company Web Access Hub Server (Route 2).
  *
- * Runs on ONE configured port (default 17899) and serves:
- *   - Built renderer static assets (`out/renderer/`, asar-safe via `fs/promises`)
- *     or dev-mode reverse proxy to `ELECTRON_RENDERER_URL`
- *   - Token auth (`POST /api/auth/login`, `HttpOnly` session cookie, rate limit)
- *   - `GET /api/companies` (all live + remembered companies)
- *   - `POST /api/companies/open` (remotely launch a closed recent company)
- *   - `GET /api/bootstrap?company=<id>` (proxied to target floor's internal bridge)
- *   - `WS  /api/ws?company=<id>` (authenticated bidirectional WS proxy to target floor)
+ * Security & correctness invariants:
+ *   - Strict same-origin validation on WS upgrades and mutating POSTs (blocks
+ *     cross-port CSWSH from other localhost pages).
+ *   - Sliding-window rate limiting on ALL token verification paths (login + Bearer).
+ *   - No `?token=` query-string auth (prevents token leakage in URLs/logs).
+ *   - Bounded session map with 24h sliding TTL and cap of 64 sessions.
+ *   - Strict company routing: explicit `?company=<id>` NEVER silently falls back
+ *     to another company if the target floor stops or restarts.
+ *   - Dev-mode Vite HMR WebSocket upgrade proxying.
+ *   - Loopback Hub control endpoints (`/internal/hub/*` authenticated via
+ *     `X-Hub-Secret`) so secondary company windows can kick clients, read true
+ *     Hub client count/errors, and apply config changes immediately.
  */
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
@@ -33,6 +38,9 @@ const SESSION_COOKIE = 'md_web_session';
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const AUTH_WINDOW_MS = 60_000;
 const AUTH_MAX_FAILURES = 10;
+const AUTH_MAX_TRACKED_IPS = 1024;
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_SESSIONS = 64;
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -91,6 +99,24 @@ function parseCookies(header: string | undefined): Record<string, string> {
 
 function remoteIpOf(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? 'unknown';
+}
+
+function isLoopbackIp(ip: string): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+/** Strict same-origin check (host + exact port) to block cross-port CSWSH. */
+export function isOriginAllowed(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true; // Non-browser clients (e.g. curl / Node tests) send no Origin
+  const host = req.headers.host;
+  if (!host) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
@@ -171,13 +197,15 @@ function httpPostJson(port: number, path: string, secret: string, timeoutMs = 50
 
 export class WebAccessHub {
   private readonly deps: WebHubDeps;
+  private readonly hubSecret = randomBytes(24).toString('hex');
   private server: Server | null = null;
   private wss: WebSocketServer | null = null;
   private activeConfig: WebAccessConfig | null = null;
   private boundPort = 0;
   private boundHost = '127.0.0.1';
   private lastError: string | undefined;
-  private readonly sessions = new Set<string>();
+  /** sid -> expiresAt epoch ms */
+  private readonly sessions = new Map<string, number>();
   private readonly authFailures = new Map<string, number[]>();
   private readonly proxyPairs = new Set<{ client: WebSocket; upstream: WebSocket }>();
 
@@ -197,7 +225,13 @@ export class WebAccessHub {
     return this.boundPort;
   }
 
-  /** Start or reconfigure the unified Hub according to `config`. */
+  clearError(): void {
+    this.lastError = undefined;
+  }
+
+  /** Start or reconfigure the unified Hub according to `config`.
+   *  When changing to a DIFFERENT port, binds the new listener first so an
+   *  `EADDRINUSE` failure leaves the existing working listener intact. */
   async applyConfig(config: WebAccessConfig): Promise<{ ok: boolean; error?: string }> {
     this.lastError = undefined;
     if (!config.enabled) {
@@ -207,6 +241,7 @@ export class WebAccessHub {
     }
 
     const desiredHost = config.bindMode === 'lan' ? '0.0.0.0' : '127.0.0.1';
+    const samePortDifferentHost = this.server !== null && this.boundPort === config.port && this.boundHost !== desiredHost;
     const needsRestart =
       !this.server ||
       this.boundPort !== config.port ||
@@ -221,7 +256,10 @@ export class WebAccessHub {
     this.activeConfig = config;
     if (!needsRestart) return { ok: true };
 
-    await this.stop();
+    // Must stop first only when rebinding the SAME port across 127.0.0.1 <-> 0.0.0.0.
+    if (samePortDifferentHost) {
+      await this.stop();
+    }
 
     const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
     const srv = createServer((req, res) => { void this.handleHttp(req, res); });
@@ -248,6 +286,11 @@ export class WebAccessHub {
       return { ok: false, error: msg };
     }
 
+    // New server bound successfully: swap and shut down previous server if any.
+    if (this.server) {
+      await this.stop();
+    }
+
     const addr = srv.address();
     this.server = srv;
     this.wss = wss;
@@ -257,6 +300,7 @@ export class WebAccessHub {
       pid: process.pid,
       port: this.boundPort,
       bindHost: this.boundHost,
+      secret: this.hubSecret,
       since: new Date().toISOString()
     });
     this.deps.log?.(`[web-hub] listening on http://${this.boundHost}:${this.boundPort} (mode=${config.bindMode})`);
@@ -280,7 +324,6 @@ export class WebAccessHub {
   async kickAllClients(): Promise<number> {
     this.sessions.clear();
     let kicked = this.closeAllBrowserSockets('Disconnected by host');
-    // Also notify all registered floors so any direct sessions close cleanly.
     const floors = listLiveWebFloors(this.deps.sharedDir, this.isAliveFn());
     await Promise.all(floors.map(async (f) => {
       try {
@@ -344,32 +387,76 @@ export class WebAccessHub {
 
   private recordAuthFailure(ip: string): void {
     const now = Date.now();
+    if (this.authFailures.size >= AUTH_MAX_TRACKED_IPS && !this.authFailures.has(ip)) {
+      const oldestKey = this.authFailures.keys().next().value;
+      if (oldestKey) this.authFailures.delete(oldestKey);
+    }
     const list = (this.authFailures.get(ip) ?? []).filter((t) => now - t < AUTH_WINDOW_MS);
     list.push(now);
     this.authFailures.set(ip, list);
   }
 
-  private isAuthenticated(req: IncomingMessage, url: URL): boolean {
-    const cookies = parseCookies(req.headers.cookie);
-    const sid = cookies[SESSION_COOKIE];
-    if (sid && this.sessions.has(sid)) return true;
-
-    const auth = req.headers.authorization;
-    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
-      const tok = auth.slice(7).trim();
-      if (tok && constantTimeEquals(tok, this.currentToken())) return true;
+  private createSession(): string {
+    const now = Date.now();
+    for (const [sid, exp] of this.sessions) {
+      if (exp <= now) this.sessions.delete(sid);
     }
-    const qTok = url.searchParams.get('token')?.trim();
-    if (qTok && constantTimeEquals(qTok, this.currentToken())) return true;
-    return false;
+    while (this.sessions.size >= MAX_SESSIONS) {
+      const oldest = this.sessions.keys().next().value;
+      if (!oldest) break;
+      this.sessions.delete(oldest);
+    }
+    const sid = randomBytes(24).toString('hex');
+    this.sessions.set(sid, now + SESSION_TTL_MS);
+    return sid;
   }
 
+  private hasValidSession(req: IncomingMessage): boolean {
+    const cookies = parseCookies(req.headers.cookie);
+    const sid = cookies[SESSION_COOKIE];
+    if (!sid) return false;
+    const exp = this.sessions.get(sid);
+    if (!exp) return false;
+    const now = Date.now();
+    if (exp <= now) {
+      this.sessions.delete(sid);
+      return false;
+    }
+    // Sliding TTL
+    this.sessions.set(sid, now + SESSION_TTL_MS);
+    return true;
+  }
+
+  /** Authenticate via session cookie OR rate-limited Authorization: Bearer header.
+   *  Query-string `?token=` is deliberately NOT accepted. */
+  private checkAuth(req: IncomingMessage): 'ok' | 'unauth' | 'rate-limited' {
+    if (this.hasValidSession(req)) return 'ok';
+    const auth = req.headers.authorization;
+    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+      const ip = remoteIpOf(req);
+      if (this.isRateLimited(ip)) return 'rate-limited';
+      const tok = auth.slice(7).trim();
+      if (tok && constantTimeEquals(tok, this.currentToken())) return 'ok';
+      this.recordAuthFailure(ip);
+      return 'unauth';
+    }
+    return 'unauth';
+  }
+
+  private isInternalHubRequest(req: IncomingMessage): boolean {
+    if (!isLoopbackIp(remoteIpOf(req))) return false;
+    const hdr = req.headers['x-hub-secret'];
+    const raw = Array.isArray(hdr) ? hdr[0] : hdr;
+    return typeof raw === 'string' && raw.length > 0 && constantTimeEquals(raw, this.hubSecret);
+  }
+
+  /** Strict company resolution: when `companyId` is explicitly specified, NEVER
+   *  silently fall back to another company if the requested floor is offline. */
   private resolveTargetFloor(companyId: string | null): WebFloorRecord | null {
     const live = listLiveWebFloors(this.deps.sharedDir, this.isAliveFn());
     if (live.length === 0) return null;
-    if (companyId) {
-      const exact = live.find((f) => f.id === companyId);
-      if (exact) return exact;
+    if (companyId && companyId.trim()) {
+      return live.find((f) => f.id === companyId.trim()) ?? null;
     }
     return live.find((f) => f.isPrimary) ?? live[0];
   }
@@ -387,9 +474,47 @@ export class WebAccessHub {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     const pathname = url.pathname;
 
+    // ─── Loopback Internal Hub Control (for secondary floor Settings UI) ──
+    if (pathname.startsWith('/internal/hub/')) {
+      if (!this.isInternalHubRequest(req)) {
+        this.sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+        return;
+      }
+      if (req.method === 'GET' && pathname === '/internal/hub/status') {
+        this.sendJson(res, 200, { ok: true, status: this.getStatus() });
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/internal/hub/apply') {
+        const nextCfg = readWebAccessConfig(this.deps.sharedDir);
+        const applied = await this.applyConfig(nextCfg);
+        this.sendJson(res, 200, { ok: applied.ok, error: applied.error, status: this.getStatus() });
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/internal/hub/kick') {
+        const kicked = await this.kickAllClients();
+        this.sendJson(res, 200, { ok: true, kicked });
+        return;
+      }
+      this.sendJson(res, 404, { ok: false, error: 'Not found' });
+      return;
+    }
+
+    // ─── Origin check for all mutating API requests ───────────────────────
+    if (pathname.startsWith('/api/') && req.method !== 'GET' && req.method !== 'HEAD') {
+      if (!isOriginAllowed(req)) {
+        this.sendJson(res, 403, { ok: false, error: 'Forbidden cross-origin request' });
+        return;
+      }
+    }
+
     // ─── Auth endpoints ────────────────────────────────────────────────────
     if (req.method === 'GET' && pathname === '/api/auth/status') {
-      this.sendJson(res, 200, { authenticated: this.isAuthenticated(req, url) });
+      const auth = this.checkAuth(req);
+      if (auth === 'rate-limited') {
+        this.sendJson(res, 429, { authenticated: false, error: 'Too many failed attempts' });
+        return;
+      }
+      this.sendJson(res, 200, { authenticated: auth === 'ok' });
       return;
     }
 
@@ -412,8 +537,7 @@ export class WebAccessHub {
         this.sendJson(res, 401, { ok: false, error: 'Invalid access token' });
         return;
       }
-      const sid = randomBytes(24).toString('hex');
-      this.sessions.add(sid);
+      const sid = this.createSession();
       this.sendJson(res, 200, { ok: true }, {
         'Set-Cookie': `${SESSION_COOKIE}=${encodeURIComponent(sid)}; HttpOnly; SameSite=Lax; Path=/`
       });
@@ -431,7 +555,12 @@ export class WebAccessHub {
 
     // ─── Protected API endpoints ───────────────────────────────────────────
     if (pathname.startsWith('/api/')) {
-      if (!this.isAuthenticated(req, url)) {
+      const auth = this.checkAuth(req);
+      if (auth === 'rate-limited') {
+        this.sendJson(res, 429, { ok: false, error: 'Too many failed attempts' });
+        return;
+      }
+      if (auth !== 'ok') {
         this.sendJson(res, 401, { ok: false, error: 'Unauthorized' });
         return;
       }
@@ -484,13 +613,17 @@ export class WebAccessHub {
           this.sendJson(res, 500, { ok: false, error: opened.error ?? 'Failed to launch company' });
           return;
         }
-        // Wait briefly for the new floor to register in web-floors.json.
         const targetId = companyIdForHome(matched.harnessHome);
+        let registered = false;
         const deadline = Date.now() + 8000;
         while (Date.now() < deadline) {
           const live = listLiveWebFloors(this.deps.sharedDir, this.isAliveFn());
-          if (live.some((f) => f.id === targetId)) break;
-          await new Promise((r) => setTimeout(r, 250));
+          if (live.some((f) => f.id === targetId)) { registered = true; break; }
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        if (!registered) {
+          this.sendJson(res, 504, { ok: false, error: `Company "${matched.name}" did not register with Web Hub in time` });
+          return;
         }
         this.sendJson(res, 200, { ok: true, companyId: targetId });
         return;
@@ -500,7 +633,13 @@ export class WebAccessHub {
         const requested = url.searchParams.get('company');
         const floor = this.resolveTargetFloor(requested);
         if (!floor) {
-          this.sendJson(res, 503, { ok: false, error: 'No running company floor found' });
+          this.sendJson(res, 503, {
+            ok: false,
+            code: requested ? 'company-offline' : 'no-floor',
+            error: requested
+              ? `Requested company (${requested}) is not currently running`
+              : 'No running company floor found'
+          });
           return;
         }
         try {
@@ -542,19 +681,38 @@ export class WebAccessHub {
   private handleUpgrade(req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, wss: WebSocketServer): void {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
 
+    // In dev mode, proxy Vite HMR WebSocket upgrades transparently.
     if (url.pathname !== '/api/ws') {
+      if (this.deps.devRendererUrl) {
+        this.proxyDevWsUpgrade(req, socket, head, this.deps.devRendererUrl);
+        return;
+      }
       socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
       socket.destroy();
       return;
     }
 
-    if (!this.isAuthenticated(req, url)) {
+    // Strict same-origin check blocks cross-port CSWSH from other localhost pages.
+    if (!isOriginAllowed(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    const auth = this.checkAuth(req);
+    if (auth === 'rate-limited') {
+      socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    if (auth !== 'ok') {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();
       return;
     }
 
-    const floor = this.resolveTargetFloor(url.searchParams.get('company'));
+    const requested = url.searchParams.get('company');
+    const floor = this.resolveTargetFloor(requested);
     if (!floor) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
@@ -614,12 +772,34 @@ export class WebAccessHub {
     });
   }
 
+  private proxyDevWsUpgrade(req: IncomingMessage, clientSocket: import('node:stream').Duplex, head: Buffer, devUrl: string): void {
+    const target = new URL(devUrl);
+    const port = Number(target.port) || 80;
+    const upstream = netConnect(port, target.hostname, () => {
+      const headerLines = [`${req.method ?? 'GET'} ${req.url ?? '/'} HTTP/1.1`];
+      for (let i = 0; i < req.rawHeaders.length; i += 2) {
+        const k = req.rawHeaders[i];
+        const v = req.rawHeaders[i + 1];
+        if (k.toLowerCase() === 'host') {
+          headerLines.push(`Host: ${target.host}`);
+        } else {
+          headerLines.push(`${k}: ${v}`);
+        }
+      }
+      upstream.write(headerLines.join('\r\n') + '\r\n\r\n');
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(clientSocket);
+      clientSocket.pipe(upstream);
+    });
+    upstream.on('error', () => { try { clientSocket.destroy(); } catch { /* ignore */ } });
+    clientSocket.on('error', () => { try { upstream.destroy(); } catch { /* ignore */ } });
+  }
+
   private async serveStaticAsset(pathname: string, res: ServerResponse): Promise<void> {
     const root = resolve(this.deps.rendererDistDir);
     const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
     const candidate = resolve(root, rel);
 
-    // Block path traversal outside rendererDistDir.
     if (candidate !== root && !candidate.startsWith(root + sep)) {
       res.writeHead(403);
       res.end('Forbidden');
@@ -642,7 +822,6 @@ export class WebAccessHub {
     };
 
     if (await tryServe(candidate)) return;
-    // SPA fallback to index.html for extension-less routes
     if (!extname(rel)) {
       if (await tryServe(join(root, 'index.html'))) return;
     }

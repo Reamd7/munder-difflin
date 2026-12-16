@@ -487,6 +487,11 @@ export class PtyManager {
    *  sessions with no recorded owner; owned sessions route to their owner. */
   attachWebContents(wc: PtyOwner) {
     this.webContents = wc;
+    // Rebind live sessions whose previous window was closed into Headless tray
+    // so reopening the Desktop window immediately receives live PTY output again.
+    for (const s of this.sessions.values()) {
+      if (!s.owner || s.owner.isDestroyed()) s.owner = wc;
+    }
   }
 
   /** Attach the stale agent ledger. Set once at startup, after the previous
@@ -636,9 +641,9 @@ export class PtyManager {
    *  destroyed", which surfaces as the main-process crash dialog. Guard it. */
   private safeSend(channel: string, payload: unknown, target?: PtyOwner | null): void {
     try { this.broadcastTap?.(channel, payload); } catch { /* never break PTY delivery */ }
-    // Route to the session's owner window when known (multi-window: keeps each
-    // floor's stream private); fall back to the default attached sink otherwise.
-    const wc = target ?? this.webContents;
+    // Route to the session's live owner window when known; fall back to the
+    // default sink if the previous owner was destroyed (e.g. headless reopen).
+    const wc = (target && !target.isDestroyed()) ? target : this.webContents;
     if (!wc || wc.isDestroyed()) return;
     try { wc.send(channel, payload); } catch { /* window tore down mid-send */ }
   }
@@ -1232,8 +1237,14 @@ export class PtyManager {
     // pty printed before the question was asked.
     const held = this.sessions.get(id);
     if (held) this.flushOutput(held);
-    const wc = this.sessions.get(id)?.owner ?? this.webContents;
-    if (!wc || wc.isDestroyed()) return false;
+    const owner = this.sessions.get(id)?.owner;
+    const wc = (owner && !owner.isDestroyed()) ? owner : this.webContents;
+    if (!wc || wc.isDestroyed()) {
+      if (this.broadcastTap) {
+        try { this.broadcastTap(channel, payload); return true; } catch { return false; }
+      }
+      return false;
+    }
     try { wc.send(channel, payload); return true; } catch { return false; }
   }
 

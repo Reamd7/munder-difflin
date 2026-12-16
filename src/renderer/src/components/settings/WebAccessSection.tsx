@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WebAccessHost, WebAccessStatus, WebBindMode } from '@shared/webAccess';
+import { copyTextInBrowser } from '@/web/webTransport';
 import { PixelButton } from '../PixelButton';
 import { settingsKit } from './classicChrome';
 
@@ -7,35 +8,37 @@ export function WebAccessSection() {
   const { sectionHead, sectionHeadTight, rule, input, label, chip, statusDot, warnTile, errorText } = settingsKit;
   const [status, setStatus] = useState<WebAccessStatus | null>(null);
   const [portDraft, setPortDraft] = useState('17899');
+  const portDirtyRef = useRef(false);
   const [showToken, setShowToken] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (syncPort = false) => {
     try {
       const s = await window.cth.webAccessStatus();
       setStatus(s);
-      setPortDraft(String(s.port));
-      setError(s.error ?? null);
+      if (syncPort || !portDirtyRef.current) {
+        setPortDraft(String(s.port));
+        portDirtyRef.current = false;
+      }
+      if (s.error) setError(s.error);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, []);
 
   useEffect(() => {
-    void load();
-    const iv = setInterval(() => { void load(); }, 5000);
+    void load(true);
+    const iv = setInterval(() => { void load(false); }, 5000);
     return () => clearInterval(iv);
   }, [load]);
 
   const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextInBrowser(text);
+    if (ok) {
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((cur) => cur === key ? null : cur), 1800);
-    } catch {
-      /* ignore clipboard errors */
     }
   };
 
@@ -48,6 +51,7 @@ export function WebAccessSection() {
       if (res.status) {
         setStatus(res.status);
         setPortDraft(String(res.status.port));
+        portDirtyRef.current = false;
       }
       if (!res.ok) setError(res.error ?? 'Failed to save Web Access settings');
     } catch (e) {
@@ -84,9 +88,10 @@ export function WebAccessSection() {
   const kickClients = async () => {
     if (busy) return;
     setBusy(true);
+    setError(null);
     try {
       await window.cth.webAccessKickClients();
-      await load();
+      await load(false);
     } finally {
       setBusy(false);
     }
@@ -129,14 +134,28 @@ export function WebAccessSection() {
                 </span>
               </div>
             </div>
-            <PixelButton
-              variant={status.enabled ? 'primary' : 'secondary'}
-              size="sm"
-              disabled={busy}
-              onClick={() => void applyPatch({ enabled: !status.enabled })}
-            >
-              {status.enabled ? 'ON' : 'OFF'}
-            </PixelButton>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {status.running && !window.cth.isWeb && (
+                <PixelButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const local = status.hosts.find((h) => h.kind === 'localhost')?.tokenUrl ?? `http://127.0.0.1:${status.port}/#token=${encodeURIComponent(status.token)}`;
+                    void window.cth.openExternal(local);
+                  }}
+                >
+                  Open in Browser
+                </PixelButton>
+              )}
+              <PixelButton
+                variant={status.enabled ? 'primary' : 'secondary'}
+                size="sm"
+                disabled={busy}
+                onClick={() => void applyPatch({ enabled: !status.enabled })}
+              >
+                {status.enabled ? 'ON' : 'OFF'}
+              </PixelButton>
+            </div>
           </div>
 
           <div style={rule} />
@@ -177,7 +196,10 @@ export function WebAccessSection() {
                 min={1024}
                 max={65535}
                 value={portDraft}
-                onChange={(e) => setPortDraft(e.target.value)}
+                onChange={(e) => {
+                  portDirtyRef.current = true;
+                  setPortDraft(e.target.value);
+                }}
                 style={{ ...input, width: 110 }}
               />
               <PixelButton

@@ -7,30 +7,61 @@ import { createWebTransport, type WebConnectionState, type WebTransportControlle
 
 type Phase = 'checking' | 'login' | 'loading' | 'ready' | 'error';
 
-function extractHashToken(): string | null {
+function extractInitialHashToken(): string | null {
+  if (typeof window === 'undefined') return null;
   const hash = window.location.hash;
   if (!hash) return null;
   const match = /(?:^#|&)token=([^&]+)/.exec(hash);
   if (!match) return null;
   const token = decodeURIComponent(match[1]);
-  // Immediately scrub token from the browser address bar / history.
   const cleanUrl = window.location.pathname + window.location.search;
   window.history.replaceState(null, '', cleanUrl);
   return token;
 }
 
+// Captured ONCE at module evaluation so React <StrictMode> double-effect never
+// loses the `#token=` parameter on the second mount.
+let pendingHashToken: string | null = extractInitialHashToken();
+let hashLoginPromise: Promise<{ ok: boolean; error?: string }> | null = null;
+
+function consumeHashTokenLogin(): Promise<{ ok: boolean; error?: string }> | null {
+  if (hashLoginPromise) return hashLoginPromise;
+  if (!pendingHashToken) return null;
+  const tok = pendingHashToken;
+  pendingHashToken = null;
+  hashLoginPromise = fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: tok })
+  })
+    .then(async (res) => {
+      if (res.ok) return { ok: true };
+      const d = await res.json().catch(() => ({})) as { error?: string };
+      return { ok: false, error: d.error || 'Token link expired or invalid' };
+    })
+    .catch(() => ({ ok: false, error: 'Could not reach host' }));
+  return hashLoginPromise;
+}
+
 export function WebShell() {
   const [phase, setPhase] = useState<Phase>('checking');
   const [error, setError] = useState<string | null>(null);
+  const [companyOffline, setCompanyOffline] = useState(false);
   const [bootstrap, setBootstrap] = useState<WebBootstrapPayload | null>(null);
   const [connState, setConnState] = useState<WebConnectionState>('connecting');
   const [kickedReason, setKickedReason] = useState<string | undefined>(undefined);
   const [AppComponent, setAppComponent] = useState<ComponentType | null>(null);
   const controllerRef = useRef<WebTransportController | null>(null);
 
+  useEffect(() => {
+    document.documentElement.classList.add('cth-web-mode');
+    return () => { document.documentElement.classList.remove('cth-web-mode'); };
+  }, []);
+
   const loadWorkspace = useCallback(async () => {
     setPhase('loading');
     setError(null);
+    setCompanyOffline(false);
     const params = new URLSearchParams(window.location.search);
     const requested = params.get('company');
     const query = requested ? `?company=${encodeURIComponent(requested)}` : '';
@@ -41,15 +72,15 @@ export function WebShell() {
         setPhase('login');
         return;
       }
-      const data = await res.json().catch(() => ({})) as { ok?: boolean; bootstrap?: WebBootstrapPayload; error?: string };
+      const data = await res.json().catch(() => ({})) as { ok?: boolean; code?: string; bootstrap?: WebBootstrapPayload; error?: string };
       if (!res.ok || !data.ok || !data.bootstrap) {
+        if (data.code === 'company-offline') setCompanyOffline(true);
         setError(data.error || `Failed to load company (${res.status})`);
         setPhase('error');
         return;
       }
 
       const boot = data.bootstrap;
-      // Keep URL synced to the active company id so reload returns to the same company.
       if (boot.companyId && params.get('company') !== boot.companyId) {
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.set('company', boot.companyId);
@@ -67,9 +98,6 @@ export function WebShell() {
       window.cth = createCthBridge(ctrl.transport);
       await ctrl.ready;
 
-      // Dynamically import the main app shell AFTER `window.cth` is hydrated so
-      // store initialization (`readRosterSync`, `configHomeSync`, `season`, etc.)
-      // sees a real bridge on its very first evaluation.
       const mod = await import('../webAppMount');
       setBootstrap(boot);
       setAppComponent(() => mod.WebMountedApp);
@@ -83,29 +111,17 @@ export function WebShell() {
   useEffect(() => {
     let alive = true;
     const init = async () => {
-      const hashToken = extractHashToken();
-      if (hashToken) {
-        try {
-          const loginRes = await fetch('/api/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: hashToken })
-          });
-          if (!alive) return;
-          if (loginRes.ok) {
-            await loadWorkspace();
-            return;
-          }
-          const d = await loginRes.json().catch(() => ({})) as { error?: string };
-          setError(d.error || 'Token link expired or invalid');
-          setPhase('login');
-          return;
-        } catch {
-          if (!alive) return;
-          setError('Could not reach host');
-          setPhase('login');
+      const loginAttempt = consumeHashTokenLogin();
+      if (loginAttempt) {
+        const res = await loginAttempt;
+        if (!alive) return;
+        if (res.ok) {
+          await loadWorkspace();
           return;
         }
+        setError(res.error || 'Token link expired or invalid');
+        setPhase('login');
+        return;
       }
 
       try {
@@ -150,17 +166,32 @@ export function WebShell() {
         gap: 12,
         background: '#f5efe0',
         color: '#1f1a17',
-        fontFamily: 'system-ui, sans-serif'
+        fontFamily: 'system-ui, sans-serif',
+        padding: 20,
+        textAlign: 'center'
       }}>
-        <div style={{ fontWeight: 700, fontSize: 16 }}>Web Access Connection Error</div>
+        <div style={{ fontWeight: 700, fontSize: 16 }}>
+          {companyOffline ? 'Company is Offline' : 'Web Access Connection Error'}
+        </div>
         <div style={{ color: '#991b1b', fontSize: 13 }}>{error}</div>
-        <button
-          type="button"
-          onClick={() => { void loadWorkspace(); }}
-          style={{ padding: '8px 16px', background: '#1f1a17', color: '#fff', border: 'none', cursor: 'pointer' }}
-        >
-          Retry
-        </button>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button
+            type="button"
+            onClick={() => { void loadWorkspace(); }}
+            style={{ padding: '8px 16px', background: '#1f1a17', color: '#fff', border: 'none', cursor: 'pointer' }}
+          >
+            Retry
+          </button>
+          {companyOffline && (
+            <button
+              type="button"
+              onClick={() => { window.location.href = '/'; }}
+              style={{ padding: '8px 16px', background: '#fff', color: '#1f1a17', border: '1px solid #1f1a17', cursor: 'pointer' }}
+            >
+              Switch to Running Company
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -192,7 +223,7 @@ export function WebShell() {
         kickedReason={kickedReason}
         onLogout={() => { void handleLogout(); }}
       />
-      <div style={{ flex: 1, minHeight: 0, position: 'relative', height: `calc(100vh - ${WEB_COMPANY_BAR_HEIGHT}px)` }}>
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', height: `calc(100vh - ${WEB_COMPANY_BAR_HEIGHT}px)`, overflow: 'hidden' }}>
         <AppComponent />
       </div>
     </div>

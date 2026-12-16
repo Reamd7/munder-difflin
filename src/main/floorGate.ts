@@ -39,6 +39,10 @@ export interface FloorGateDeps {
   /** Notify the spawning parent floor of an immediate boot failure so `floor:open`
    *  can surface the exact error in the picker instead of timing out or hanging. */
   signalBootFailure?: (reason: string, detail: string) => void;
+  /** If the target hive is already held by another live floor running headless
+   *  (or minimized in tray), wake/focus that floor's Desktop window instead of
+   *  refusing `floor:open`. */
+  wakeHeldFloor?: (harnessHome: string, pid: number) => Promise<boolean>;
   log?: (line: string) => void;
 }
 
@@ -213,7 +217,16 @@ export function registerFloorIpc(deps: FloorGateDeps): void {
     const harnessHome = typeof a.harnessHome === 'string' ? a.harnessHome : '';
     const dataDir = typeof a.dataDir === 'string' ? a.dataDir : undefined;
     const v = validateFloorRequest({ harnessHome, dataDir }, ctxOf(deps));
-    if (!v.ok) return { ok: false, refusal: v.refusal, lock: v.lock, detail: v.detail };
+    if (!v.ok) {
+      if (v.refusal === 'held' && v.lock && deps.wakeHeldFloor) {
+        try {
+          if (await deps.wakeHeldFloor(harnessHome, v.lock.pid)) {
+            return { ok: true };
+          }
+        } catch { /* fall through to refusal */ }
+      }
+      return { ok: false, refusal: v.refusal, lock: v.lock, detail: v.detail };
+    }
     const made = deps.ensureHome(v.harnessHome);
     if (!made.ok) return { ok: false, refusal: 'mkdir-failed', detail: made.error };
     // Clear any orphaned `.floor-lock` left by an earlier run of THIS userData

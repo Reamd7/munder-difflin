@@ -164,10 +164,13 @@ export class IpcTapRegistry {
     return await handler(syntheticEvent, ...args);
   }
 
-  dispatchSend(channel: string, args: unknown[]): boolean {
+  dispatchSend(channel: string, args: unknown[], extraEventProps?: Record<string, unknown>): boolean {
     const set = this.listeners.get(channel);
     if (!set || set.size === 0) return false;
-    const syntheticEvent = this.senderFactory();
+    const base = this.senderFactory();
+    const syntheticEvent = extraEventProps && base && typeof base === 'object'
+      ? { ...(base as Record<string, unknown>), ...extraEventProps }
+      : base;
     for (const fn of set) {
       try { fn(syntheticEvent, ...args); } catch { /* best effort */ }
     }

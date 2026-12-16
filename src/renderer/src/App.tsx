@@ -444,7 +444,7 @@ export function App() {
   return (
     <div style={{
       display: 'flex', flexDirection: 'column',
-      width: '100vw', height: '100vh',
+      width: '100%', height: '100%',
       overflow: 'hidden'
     }}>
       {/* 0.5.2: the shell is on screen, the boot gate's clock starts. */}

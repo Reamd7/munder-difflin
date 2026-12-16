@@ -262,7 +262,7 @@ export class FloorInternalBridge {
     if (msg.type === 'send') {
       if (typeof msg.channel !== 'string') return;
       const args = Array.isArray(msg.args) ? msg.args.map((a) => decodeWireValue(a)) : [];
-      this.deps.tap.dispatchSend(msg.channel, args);
+      this.deps.tap.dispatchSend(msg.channel, args, { __webClientId: clientId });
       return;
     }
 

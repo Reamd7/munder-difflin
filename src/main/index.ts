@@ -114,6 +114,7 @@ import {
   type WebhookDispatch, type WebhookEndpointRef, type WebhookInbound, type WebhookTaskStatus
 } from './webhook';
 import { ipcTap, type IpcMainLike } from './web/ipcTap';
+import { releaseWebHubOwner, unregisterWebFloor } from './web/floorRegistry';
 import { DESKTOP_CLIENT_ID, PtyClientCoordinator } from './web/ptyClientCoordinator';
 import { WebAccessManager } from './web/webAccessManager';
 import { AppTrayController } from './tray';
@@ -369,7 +370,8 @@ const ptyOwners = new Map<string, Electron.WebContents | null>();
 const loginWatcher = new CliLoginWatcher((id, e) => {
   const owner = ptyOwners.get(id);
   const wc = (owner && !owner.isDestroyed()) ? owner : liveWebContents();
-  try { wc?.send(`pty:login:${id}`, e); } catch { /* window gone */ }
+  if (wc) { try { wc.send(`pty:login:${id}`, e); } catch { /* window gone */ } }
+  else { ipcTap.emitBroadcast(`pty:login:${id}`, [e]); }
 });
 ptyManager.setDataHook((id, data) => loginWatcher.observe(id, data));
 
@@ -829,7 +831,7 @@ const control = new ControlRegistry();
 // over loopback OTLP/JSON and exposes the locked usage-provider seam. resolveCwd
 // lets the transcript fallback find an agent's cwd from the hive registry.
 const telemetry = new TelemetryCollector({
-  emit: (channel, payload) => { try { liveWebContents()?.send(channel, payload); } catch { /* window tore down */ } },
+  emit: (channel, payload) => { try { emitRenderer(channel, payload); } catch { /* window tore down */ } },
   resolveCwd: (agentId) => hive.registry().agents[agentId]?.cwd ?? null,
   // D11: scopes the transcript fallback to this agent's own session instead of
   // summing every transcript in a (routinely shared) cwd.
@@ -1657,6 +1659,9 @@ const ideDirtyByWindow = new IdeDirtyLedger();
  *  followed by each window's own close, and both come through here. */
 let ideLossAcceptedAt = 0;
 ipcMain.on('ide:dirty', (evt, n: unknown) => {
+  // Ignore browser-originated IDE dirty reports so Web sessions never block
+  // closing the host Desktop window with a phantom unsaved-edits prompt.
+  if ((evt as { __webClientId?: string } | null)?.__webClientId || !evt?.sender) return;
   // The edits changed, so an earlier answer no longer covers them.
   if (ideDirtyByWindow.report(evt.sender.id, n)) ideLossAcceptedAt = 0;
 });
@@ -2009,7 +2014,7 @@ function teardownPty(id: string, reason: TeardownReason, exitCode?: number): voi
   // the renderer's archiveAgent is a no-op if the card is already gone). NOT
   // done for regular agents: their kill flows already manage their own card.
   if (wasWorker) {
-    try { liveWebContents()?.send('hive:agentArchived', { id }); } catch { /* window torn down */ }
+    try { emitRenderer('hive:agentArchived', { id }); } catch { /* window torn down */ }
   }
   syncKeepAwake();
 }
@@ -2032,7 +2037,7 @@ function recordWorkerTeardown(rec: WorkerRec): void {
   notifyWorkerHistoryUpdated();
 }
 function notifyWorkerHistoryUpdated(): void {
-  try { liveWebContents()?.send('workers:historyUpdated'); } catch { /* window gone */ }
+  try { emitRenderer('workers:historyUpdated'); } catch { /* window gone */ }
 }
 
 /** Send an inform to the god agent (the human's proxy). The temp controller uses
@@ -2378,7 +2383,7 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     if (goneAgent && !freshResume) {
       // A temp is torn down for good; only a person's agent waits on the floor for Restart.
       if (!liveWorkers.has(id)) endedAgents.set(goneAgent, { exitCode, signal: info?.signal, ...(run?.printMode ? { printMode: true } : {}), at: Date.now() });
-      liveWebContents()?.send('hive:agentExited', { agentId: goneAgent, exitCode, signal: info?.signal, ...(run?.printMode ? { printMode: true } : {}) });
+      emitRenderer('hive:agentExited', { agentId: goneAgent, exitCode, signal: info?.signal, ...(run?.printMode ? { printMode: true } : {}) });
     }
   } catch { /* window torn down */ }
   // 0.5.6: a temp that ended by itself tells whoever is waiting on it. Before
@@ -2409,7 +2414,7 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     const wc = (run.owner && !run.owner.isDestroyed()) ? run.owner : liveWebContents();
     // The terminal clears the refusal and says, in one quiet line, that it started fresh.
     try { wc?.send(`pty:relaunch:${id}`, { startedFresh: true }); } catch { /* window gone */ }
-    if (agentId) { try { liveWebContents()?.send('hive:agentStartedFresh', { agentId }); } catch { /* window gone */ } }
+    if (agentId) { try { emitRenderer('hive:agentStartedFresh', { agentId }); } catch { /* window gone */ } }
     void spawnAgentCore({ ...run.opts, args: withoutResume(run.opts.args ?? [], providerPreset(run.provider)), resume: false, requireResume: false, resumeSessionId: undefined }, run.owner)
       .catch((e) => console.error('[resume] the fresh start after a refused resume failed:', e));
   }
@@ -2544,7 +2549,7 @@ function fireMission(m: ScheduledMission): void {
     );
     writeConfig({ missions: next });
     // Let the SCHEDULES panel refresh its "last fired" without a reload (#2.3).
-    try { liveWebContents()?.send('missions:updated'); } catch { /* window gone */ }
+    try { emitRenderer('missions:updated'); } catch { /* window gone */ }
   } catch (e) {
     console.error('[scheduler] mission', m.id, e);
   }
@@ -2564,7 +2569,7 @@ function startAutomationArming(): void {
     configStamp: configFileStamp,
     missions: missionScheduler,
     reconcileWebhooks: reconcileWebhookServer,
-    onMissionsRearmed: () => { try { liveWebContents()?.send('missions:updated'); } catch { /* window gone */ } },
+    onMissionsRearmed: () => { try { emitRenderer('missions:updated'); } catch { /* window gone */ } },
     subscribe: (listener) => onConfigWritten(() => listener())
   });
 }
@@ -2613,7 +2618,7 @@ function contextRule(action: 'compact' | 'clear'): ContextRule {
  *  so an agent under the person's bar but over the default one was compacted
  *  anyway, and without the person's focus text. */
 function emitContextTrigger(action: 'compact' | 'clear', rule: ContextRule): void {
-  try { liveWebContents()?.send('trigger:context', { action, rule }); } catch { /* window gone */ }
+  try { emitRenderer('trigger:context', { action, rule }); } catch { /* window gone */ }
 }
 
 const contextTriggerTimer = createContextTriggerTimer({
@@ -3064,7 +3069,7 @@ function runBreakerBeat(progressWindowMs: number): void {
   }
   tokenUsage.flush(now);
   for (const d of breaker.tick(inputs, now)) {
-    try { liveWebContents()?.send('control:breakerState', d.state); } catch { /* window gone */ }
+    try { emitRenderer('control:breakerState', d.state); } catch { /* window gone */ }
     if (d.action === 'none') continue;
     const name = reg.agents[d.state.agentId]?.name ?? d.state.agentId;
     const reason = d.state.reason;
@@ -3147,7 +3152,7 @@ function armHeartbeat(m: ScheduledMission): void {
       }
       const cur = readConfig().missions ?? [];
       writeConfig({ missions: cur.map((x) => (x.id === m.id ? { ...x, lastFiredAt: Date.now() } : x)) });
-      try { liveWebContents()?.send('missions:updated'); } catch { /* window gone */ }
+      try { emitRenderer('missions:updated'); } catch { /* window gone */ }
     } catch (e) {
       console.error('[heartbeat]', e);
     }
@@ -3173,6 +3178,23 @@ function liveWebContents(): Electron.WebContents | null {
     if (!w.isDestroyed() && !w.webContents.isDestroyed()) return w.webContents;
   }
   return null;
+}
+
+/** Send an event to the live desktop window (which mirrors to Web clients via
+ *  ipcTap.hookWebContents), OR directly to Web clients when running headless. */
+function emitRenderer(channel: string, ...args: unknown[]): void {
+  const wc = liveWebContents();
+  if (wc) {
+    try { wc.send(channel, ...args); } catch { /* window gone */ }
+  } else {
+    ipcTap.emitBroadcast(channel, args);
+  }
+}
+
+/** Null-safe wrapper around BrowserWindow.fromWebContents for headless Web RPCs. */
+function windowFromSender(sender: Electron.WebContents | null | undefined): BrowserWindow | null {
+  if (!sender || typeof sender.isDestroyed !== 'function' || sender.isDestroyed()) return null;
+  try { return BrowserWindow.fromWebContents(sender); } catch { return null; }
 }
 
 /** Every live window's webContents (main and floors alike), for events that
@@ -3587,7 +3609,7 @@ async function onSlackTransportMessage(m: SlackInboundMessage): Promise<void> {
   };
   if (context) ipcMsg.context = context;
   if (localFiles.length > 0) ipcMsg.files = localFiles;
-  try { liveWebContents()?.send('slack:incomingMessage', ipcMsg); } catch { /* window torn down */ }
+  try { emitRenderer('slack:incomingMessage', ipcMsg); } catch { /* window torn down */ }
   if (cfg.slackProactivePosting && cfg.slackBotToken) {
     void postSlackReply({ botToken: cfg.slackBotToken, channel: m.channel, thread_ts: m.thread_ts, text: SLACK_RECEIVED_TEXT });
   }
@@ -4023,7 +4045,7 @@ function heldTokenHashFor(entryId: string): string | undefined {
 /** Tell the Triggers tab its ledger moved, so history live-refreshes instead of
  *  waiting for the operator to re-open the tab. */
 function notifyTriggerHistoryUpdated(): void {
-  try { liveWebContents()?.send('triggerHistory:updated'); } catch { /* window gone */ }
+  try { emitRenderer('triggerHistory:updated'); } catch { /* window gone */ }
 }
 
 /**
@@ -4359,7 +4381,7 @@ async function startWebhookServer(): Promise<{ ok: boolean; url?: string; error?
       if (webhookServer !== server) return;
       lastWebhookUrl = url;
       console.warn(`[webhook] tunnel reopened at ${url}; outside callers need the new address`);
-      try { liveWebContents()?.send('webhooks:changed'); } catch { /* window gone */ }
+      try { emitRenderer('webhooks:changed'); } catch { /* window gone */ }
     }
   });
   webhookServer = server;
@@ -4845,14 +4867,13 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
       return;
     }
     // Primary/floor window with unified System Tray alive: closing the red X
-    // transitions cleanly into Headless mode (window destroyed → frees renderer
-    // & GPU RAM, while all agents, hive, and Web Access Hub keep running and
-    // can be reopened anytime from the unified Tray or Web UI).
-    if (canHideToHeadlessTray()) {
+    // transitions cleanly into Headless mode when agents, Web Access, or
+    // multiple companies are active (or when triggered via explicit Hide).
+    if (shouldHideOnWindowClose()) {
       appTray?.notifyHiddenToTray();
       return;
     }
-    // Primary window (no tray): the app-wide quit warning (renderer modal).
+    // Primary window (no tray / idle single company with Web off): standard quit.
     const count = ptyManager.list().length;
     if (count === 0) return;
     // Same wedge as before-quit: with no renderer to draw the warning, cancelling
@@ -4944,7 +4965,7 @@ function stopMainWindowTerminals(win: BrowserWindow): void {
 // The window's own frame off the Mac (windowFrame): the menu from our bar, and the system's window controls in
 // our bar's colours and height. Window state only; the Mac answers no.
 ipcMain.handle('appMenu:popup', (evt, at: unknown) => {
-  const win = BrowserWindow.fromWebContents(evt.sender);
+  const win = windowFromSender(evt.sender);
   const menu = Menu.getApplicationMenu();
   if (process.platform === 'darwin' || !win || !menu) return { ok: false };
   const p = at && typeof at === 'object' ? at as { x?: unknown; y?: unknown } : {};
@@ -4953,7 +4974,7 @@ ipcMain.handle('appMenu:popup', (evt, at: unknown) => {
   return new Promise<{ ok: boolean }>((done) => { menu.popup({ window: win, x: px(p.x), y: px(p.y), callback: () => done({ ok: true }) }); });
 });
 ipcMain.handle('window:controls', (evt, c: unknown) => {
-  const win = BrowserWindow.fromWebContents(evt.sender);
+  const win = windowFromSender(evt.sender);
   if (process.platform === 'darwin' || !win || !c || typeof c !== 'object') return { ok: false };
   const { color, symbolColor, height } = c as { color?: unknown; symbolColor?: unknown; height?: unknown };
   const hex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -5035,7 +5056,7 @@ ipcMain.handle('pty:spawn', async (evt, opts: AgentSpawnOptions) => {
   }
   // Record the spawning window as the PTY's owner so its output routes ONLY back
   // to that floor, then run the shared spawn core.
-  const owner = BrowserWindow.fromWebContents(evt.sender)?.webContents ?? null;
+  const owner = windowFromSender(evt.sender)?.webContents ?? null;
   return spawnAgentCore(opts, owner);
 });
 
@@ -5111,10 +5132,10 @@ const agentDemand = new AgentDemand({
       command: bin, args, provider, hive: a, cols: 120, rows: 32, resume: true, isolate: false
     };
     const recipeCommand = saved ? joinCommandLine([saved.command, ...(saved.args ?? [])]) : command;
-    liveWebContents()?.send(`pty:relaunch:${opts.id}`);
+    emitRenderer(`pty:relaunch:${opts.id}`);
     const result = await spawnAgentCore(opts, liveWebContents());
     if (!result.ok) throw new Error(result.error ?? `${id} could not start`);
-    liveWebContents()?.send('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
+    emitRenderer('hive:agentSpawned', spawnedCard({ ...a, id, ptyId: opts.id, command: recipeCommand, args: opts.args, provider }));
   },
   stop: (id) => {
     const pty = ptyForAgent(id);
@@ -5585,7 +5606,7 @@ ipcMain.on('app:readClipboardSync', (evt) => {
 
 // ─── IPC: folder picker ─────────────────────────────────────────────────────
 ipcMain.handle('dialog:chooseFolder', async (evt) => {
-  const win = BrowserWindow.fromWebContents(evt.sender);
+  const win = windowFromSender(evt.sender);
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openDirectory', 'createDirectory'],
@@ -6878,7 +6899,7 @@ ipcMain.handle('telemetry:usageLimits', (_evt, opts: unknown) =>
   usageLimits.read(opts && typeof opts === 'object' ? (opts as UsageLimitsReadOptions) : {}));
 
 ipcMain.handle('control:setBreakerState', (_evt, state: unknown) => {
-  try { liveWebContents()?.send('control:breakerState', state); } catch { /* window tore down */ }
+  try { emitRenderer('control:breakerState', state); } catch { /* window tore down */ }
   return { ok: true };
 });
 ipcMain.handle('control:pause', (_evt, agentId: unknown, on: unknown) => {
@@ -7168,7 +7189,7 @@ ipcMain.handle('skills:reveal', (_evt, path: unknown) => {
 
 // Open a multi-file picker and ingest the chosen artifacts in one round-trip.
 ipcMain.handle('kg:addFiles', async (evt) => {
-  const win = BrowserWindow.fromWebContents(evt.sender);
+  const win = windowFromSender(evt.sender);
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, {
     properties: ['openFile', 'multiSelections'],
@@ -7194,7 +7215,7 @@ ipcMain.handle('kg:addFiles', async (evt) => {
 // both kinds in one picker; Windows and Linux cannot, so their composers ask
 // for one kind per button (shared/attachDialog).
 ipcMain.handle('dialog:attachFiles', async (evt, want: unknown) => {
-  const win = BrowserWindow.fromWebContents(evt.sender);
+  const win = windowFromSender(evt.sender);
   if (!win) return { ok: false as const, error: 'no window' };
   const res = await dialog.showOpenDialog(win, attachDialogOptions(process.platform, asAttachWant(want)));
   if (res.canceled || res.filePaths.length === 0) return { ok: false as const, error: 'cancelled' };
@@ -7289,7 +7310,7 @@ function teardownAndQuit(): void {
  *  it subscribes to 'window:visibility'). Answered from main's per-window state,
  *  so a renderer reload starts right. */
 ipcMain.handle('window:getVisibility', (e) => {
-  const win = BrowserWindow.fromWebContents(e.sender);
+  const win = windowFromSender(e.sender);
   if (!win || win.isDestroyed()) return { hidden: false };
   const state = windowVisibility.get(win) ?? initialWindowVisibility(win.isVisible(), win.isMinimized());
   return { hidden: windowHidden(state) };
@@ -7305,7 +7326,7 @@ ipcMain.handle('app:cancelClose', () => {
 // window; the app-menu item does the same for the focused one.
 ipcMain.handle('window:newFloor', (evt) => {
   if (!readConfig().multiWindow) return { ok: false };
-  return { ok: openFloorPicker(BrowserWindow.fromWebContents(evt.sender)) };
+  return { ok: openFloorPicker(windowFromSender(evt.sender)) };
 });
 
 // ─── IPC: full reset (wipe data + config, relaunch into onboarding) ──────────
@@ -7468,7 +7489,7 @@ ipcMain.handle('slack:test', (_evt, draft: unknown) => {
 // post we made, newest first.
 ipcMain.handle('slack:history', () => listSlackHistory());
 function notifySlackHistoryUpdated(): void {
-  try { liveWebContents()?.send('slack:historyUpdated'); } catch { /* window gone */ }
+  try { emitRenderer('slack:historyUpdated'); } catch { /* window gone */ }
 }
 setSlackPostSink((r) => {
   appendSlackHistory({ direction: 'outbound', channel: r.channel, thread_ts: r.thread_ts, text: r.text, ok: r.ok, error: r.error });
@@ -7576,7 +7597,7 @@ const connectionDeps: ConnDeps = {
   snapshot: () => connectionSnapshot(),
   log: (e) => hive.appendLog(e),
   now: () => Date.now(),
-  onChanged: () => { try { liveWebContents()?.send('webhooks:changed'); } catch { /* window gone */ } try { liveWebContents()?.send('missions:updated'); } catch { /* window gone */ } },
+  onChanged: () => { try { emitRenderer('webhooks:changed'); } catch { /* window gone */ } try { emitRenderer('missions:updated'); } catch { /* window gone */ } },
   listMissions: () => readConfig().missions ?? [],
   saveMissions: (list) => storeMissions(list),
   agentIds: () => [...new Set([...Object.keys(hive.registry().agents ?? {}), 'god'])]
@@ -7931,7 +7952,7 @@ registerRealtimeActionIpc({
     // A voice (MAIN-initiated) kill: the renderer never removed the card itself
     // (unlike a UI kill), so tell the floor to archive it. Mirrors hive:agentSpawned.
     // The card is keyed by the HIVE id, so the payload keeps the caller's id.
-    try { liveWebContents()?.send('hive:agentArchived', { id }); } catch { /* window torn down */ }
+    try { emitRenderer('hive:agentArchived', { id }); } catch { /* window torn down */ }
     return r;
   },
   spawnAgent: async (opts) => {
@@ -7948,7 +7969,7 @@ registerRealtimeActionIpc({
       try {
         // spawnAgentCore wrote the resolved provider and the final argv (default
         // model included) back onto `o`, so the card says what actually started.
-        liveWebContents()?.send('hive:agentSpawned', spawnedCard({
+        emitRenderer('hive:agentSpawned', spawnedCard({
           id: o.id,
           name: o.hive?.name,
           provider: o.provider ?? o.hive?.provider,
@@ -7980,13 +8001,13 @@ registerRealtimeActionIpc({
     // from this descriptor: the row came back named after its raw id with no
     // engine and no folder. The registry record survives archiving, so ask it.
     const rec = hive.registry().agents[id];
-    try { liveWebContents()?.send(archived ? 'hive:agentArchived' : 'hive:agentSpawned', archived ? { id } : spawnedCard({ id, name: rec?.name, provider: rec?.provider, cwd: rec?.cwd, role: rec?.role })); } catch { /* window gone */ }
+    try { emitRenderer(archived ? 'hive:agentArchived' : 'hive:agentSpawned', archived ? { id } : spawnedCard({ id, name: rec?.name, provider: rec?.provider, cwd: rec?.cwd, role: rec?.role })); } catch { /* window gone */ }
     return { ok: true };
   },
   // clear_context: hand the text to the renderer's queue so delivery rides every
   // existing gate (idle-only, boot grace, draft/picker safety).
   enqueueToAgent: (id, text) => {
-    try { liveWebContents()?.send('realtime:enqueue', { agentId: id, text }); } catch { /* window gone */ }
+    try { emitRenderer('realtime:enqueue', { agentId: id, text }); } catch { /* window gone */ }
   },
   getConfigValue: (key) => (readConfig() as unknown as Record<string, unknown>)[key],
   // False when the save was not written: a damaged or unreadable config.json skips it silently (R2).
@@ -7998,7 +8019,7 @@ registerRealtimeActionIpc({
 
 // rt-12 seam: push detected completions to the live floor; bridge live-flag, queue
 // drain (closed-session warm-start), and wait_for over IPC. Then start polling.
-completionWatcher.onCompletion((evt) => { try { liveWebContents()?.send('realtime:completion', evt); } catch { /* window gone */ } });
+completionWatcher.onCompletion((evt) => { try { emitRenderer('realtime:completion', evt); } catch { /* window gone */ } });
 // v0.3.4: the floor delta watcher shares the session-live flag — while a voice
 // session is open it pushes coalesced floor updates the renderer injects as
 // silent conversation items (snapshot-at-connect + append-only deltas).
@@ -8007,7 +8028,7 @@ const floorWatcher = new RealtimeFloorWatcher({
   registry: () => hive.registry(),
   tasks: () => hive.tasks(),
   ptys: () => ptyManager.list().map((p) => ({ id: p.id, lastOutputAt: p.lastOutputAt })),
-  push: (text) => { try { liveWebContents()?.send('realtime:floorDelta', { text }); } catch { /* window gone */ } }
+  push: (text) => { try { emitRenderer('realtime:floorDelta', { text }); } catch { /* window gone */ } }
 });
 floorWatcher.start();
 ipcMain.handle('realtime:setSessionLive', (_e, live: unknown) => {
@@ -8137,7 +8158,7 @@ async function hirePermanentAgentFromRouter(req: PermanentHireRequest): Promise<
     },
     spawnPermanentAgent: (opts) => spawnAgentCore(opts, null),
     broadcastAgentSpawned: (card) => {
-      try { liveWebContents()?.send('hive:agentSpawned', card); } catch { /* window torn down */ }
+      try { emitRenderer('hive:agentSpawned', card); } catch { /* window torn down */ }
     },
     sendInitialTask: (agentId, subject, body) => {
       try {
@@ -8679,7 +8700,7 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   try {
     // spawnAgentCore wrote the resolved provider and the final argv (the
     // request's separate `model`, or the floor default) back onto spawnOpts.
-    liveWebContents()?.send('hive:agentSpawned', spawnedCard({
+    emitRenderer('hive:agentSpawned', spawnedCard({
       id: workerId,
       name: meta.name,
       provider: spawnOpts.provider ?? provider,
@@ -9132,6 +9153,13 @@ const floorGateDeps = (): FloorGateDeps => ({
         detail
       });
     }
+  },
+  wakeHeldFloor: async (harnessHome, pid) => {
+    const mgr = ensureWebAccessManager();
+    const live = mgr.listLiveFloors();
+    const target = live.find((f) => f.pid === pid || (harnessHome && f.harnessHome.toLowerCase() === resolve(harnessHome).toLowerCase()));
+    if (!target) return false;
+    return mgr.controlFloor(target, 'show');
   }
 });
 registerFloorIpc(floorGateDeps());
@@ -9140,7 +9168,7 @@ registerFloorIpc(floorGateDeps());
 // persist its boot stdout/stderr into `<dataDir>/boot.log`, and wait for its real
 // window-shown handshake (15s timeout) rather than returning `ok: true` on bare
 // OS `spawn`. Early exit, boot refusal, or timeout returns a concrete error.
-const spawnCompanyFloor = async ({ harnessHome }: { harnessHome: string }): Promise<{ ok: boolean; error?: string }> => {
+const spawnCompanyFloor = async ({ harnessHome, headless }: { harnessHome: string; headless?: boolean }): Promise<{ ok: boolean; error?: string }> => {
   const sharedDir = sharedDataDir();
   const dataDir = floorDataDirFor(sharedDir, harnessHome);
   const launchToken = createFloorLaunchToken();
@@ -9151,7 +9179,8 @@ const spawnCompanyFloor = async ({ harnessHome }: { harnessHome: string }): Prom
     dataDir,
     sharedDir,
     home: harnessHome,
-    launchToken
+    launchToken,
+    headless
   });
   let bootLog: { fd: number; logPath: string } | null = null;
   try {
@@ -9208,9 +9237,22 @@ function ensureWebAccessManager(): WebAccessManager {
       getOfficeNumber: () => officeNumber,
       getHarnessHome: () => readConfig().harnessHome ?? null,
       getRecentHives: () => {
+        const list: string[] = [];
+        const add = (p: unknown) => {
+          if (typeof p === 'string' && p.trim() && !list.includes(p)) list.push(p);
+        };
         const cfg = readConfig();
-        const list = [...(cfg.recentHives ?? [])];
-        if (cfg.harnessHome && !list.includes(cfg.harnessHome)) list.unshift(cfg.harnessHome);
+        add(cfg.harnessHome);
+        for (const h of cfg.recentHives ?? []) add(h);
+        // Merge primary install's config.json so secondary floors that take over
+        // Web Hub leadership still see the full list of remembered companies.
+        if (isFloorProcess()) {
+          try {
+            const primaryCfg = JSON.parse(readFileSync(join(sharedDataDir(), 'config.json'), 'utf8')) as { harnessHome?: unknown; recentHives?: unknown[] };
+            add(primaryCfg.harnessHome);
+            for (const h of primaryCfg.recentHives ?? []) add(h);
+          } catch { /* ignore */ }
+        }
         return list;
       },
       getRoster: () => roster.read(),
@@ -9219,17 +9261,22 @@ function ensureWebAccessManager(): WebAccessManager {
       getRunningPtyCount: () => ptyManager.list().length,
       openDesktopWindow: openOrFocusDesktopWindow,
       closeToHeadless: () => {
-        for (const w of [...allWindows]) {
-          if (!w.isDestroyed()) w.close();
+        explicitHeadlessHide = true;
+        try {
+          for (const w of [...allWindows]) {
+            if (!w.isDestroyed()) w.close();
+          }
+        } finally {
+          explicitHeadlessHide = false;
         }
       },
       requestQuit: () => teardownAndQuit(),
-      openCompany: (harnessHome) => spawnCompanyFloor({ harnessHome }),
-      onHubLeadershipChange: (isHubHost) => {
-        // Failover: if primary exited while this floor stays alive and assumes
-        // Hub leadership, also assume the unified System Tray so the user never
-        // loses tray access to running headless companies.
-        if (isHubHost && isFloorProcess() && !appTray?.isActive()) {
+      openCompany: (harnessHome) => {
+        const hostIsHeadless = ![...allWindows].some((w) => !w.isDestroyed());
+        return spawnCompanyFloor({ harnessHome, headless: hostIsHeadless });
+      },
+      onTrayTakeoverNeeded: () => {
+        if (!appTray?.isActive()) {
           initUnifiedTray(true);
         }
       },
@@ -9239,20 +9286,33 @@ function ensureWebAccessManager(): WebAccessManager {
   return webAccessManager;
 }
 
-// System Tray & Headless Mode (`--headless` / `MD_HEADLESS=1`).
+// System Tray & Headless Mode (`--headless` / `--floor-headless` / `MD_HEADLESS=1`).
 // Primary process hosts ONE unified tray for all running companies; if primary
 // exits while another company stays open, that surviving floor takes over.
-const START_HEADLESS = !isFloorProcess() && (process.argv.includes('--headless') || process.env.MD_HEADLESS === '1');
+const START_HEADLESS = (!isFloorProcess() && (process.argv.includes('--headless') || process.env.MD_HEADLESS === '1'))
+  || (isFloorProcess() && process.argv.includes('--floor-headless'));
 let appTray: AppTrayController | null = null;
+let explicitHeadlessHide = false;
 
 function canHideToHeadlessTray(): boolean {
   if (appTray?.isActive()) return true;
-  // Secondary company floor: safe to hide headless if another live floor
-  // (e.g. primary) is hosting the unified Tray + Web Hub.
   if (isFloorProcess()) {
     const live = ensureWebAccessManager().listLiveFloors();
     return live.some((f) => f.pid !== process.pid && f.isPrimary);
   }
+  return false;
+}
+
+/** Decide whether clicking red X should hide into Headless tray vs quit.
+ *  Always hides on explicit Tray "Switch to Headless", or when agents are
+ *  running, Web Access is enabled, or multiple companies are open. */
+function shouldHideOnWindowClose(): boolean {
+  if (!canHideToHeadlessTray()) return false;
+  if (explicitHeadlessHide) return true;
+  if (ptyManager.list().length > 0) return true;
+  const st = ensureWebAccessManager().getStatusSync();
+  if (st.enabled || st.running) return true;
+  if (ensureWebAccessManager().listLiveFloors().length > 1) return true;
   return false;
 }
 
@@ -9279,21 +9339,27 @@ function initUnifiedTray(forceFailover = false): void {
       hasDesktopWindow: () => [...allWindows].some((w) => !w.isDestroyed()),
       openDesktopWindow: openOrFocusDesktopWindow,
       closeToHeadless: () => {
-        for (const w of [...allWindows]) {
-          if (!w.isDestroyed()) w.close();
+        explicitHeadlessHide = true;
+        try {
+          for (const w of [...allWindows]) {
+            if (!w.isDestroyed()) w.close();
+          }
+        } finally {
+          explicitHeadlessHide = false;
         }
       },
       getRunningPtyCount: () => ptyManager.list().length,
-      getWebStatus: () => ensureWebAccessManager().getStatus(),
+      getWebStatus: () => ensureWebAccessManager().getStatusSync(),
       ensureWebRunning: async () => {
         const mgr = ensureWebAccessManager();
         await mgr.start();
-        const cur = mgr.getStatus();
+        const cur = await mgr.getStatus();
         if (cur.running) return cur;
         const res = await mgr.saveConfig({ enabled: true });
-        return res.status ?? mgr.getStatus();
+        return res.status ?? await mgr.getStatus();
       },
       listLiveFloors: () => ensureWebAccessManager().listLiveFloors(),
+      getFloorHealth: (floor) => ensureWebAccessManager().getFloorHealth(floor),
       controlFloor: (floor, action) => ensureWebAccessManager().controlFloor(floor, action),
       requestQuit: () => teardownAndQuit(),
       log: (line) => console.log(line)
@@ -9701,7 +9767,7 @@ function healthCheckPtys(reason: string, awayMs: number | null): void {
   }
   // Single integration point for the (separate) renderer auto-revive card: it can
   // listen for 'power:resume' and respawn the `dead` PTYs with --resume.
-  try { liveWebContents()?.send('power:resume', { reason, awayMs, dead, total: ptys.length }); } catch { /* window gone */ }
+  try { emitRenderer('power:resume', { reason, awayMs, dead, total: ptys.length }); } catch { /* window gone */ }
 }
 
 /** Re-arm everything that runs on a frozen libuv timer after the machine slept,
@@ -9843,10 +9909,20 @@ app.whenReady().then(() => {
   if (readConfig().multiWindow) installAppMenu();
   initUnifiedTray();
   if (START_HEADLESS) {
-    console.log('[headless] booting into system tray without desktop window');
+    console.log('[headless] booting into background without desktop window');
     void ensureWebAccessManager().start().then(async () => {
-      const st = ensureWebAccessManager().getStatus();
-      if (!st.enabled) await ensureWebAccessManager().saveConfig({ enabled: true });
+      if (!isFloorProcess()) {
+        const st = await ensureWebAccessManager().getStatus();
+        if (!st.enabled) await ensureWebAccessManager().saveConfig({ enabled: true });
+      }
+      if (floorArgs?.launchToken) {
+        writeFloorReadySignal(floorArgs.dataDir, {
+          token: floorArgs.launchToken,
+          state: 'ready',
+          pid: process.pid,
+          source: 'ready-to-show'
+        });
+      }
       appTray?.refreshMenu();
     });
   } else {
@@ -9927,9 +10003,9 @@ onConfigWritten((config) => {
 });
 
 app.on('window-all-closed', () => {
-  // When a unified System Tray is alive (here or on the primary process), closing
-  // all windows transitions cleanly into Headless mode (agents + Web Hub stay alive).
-  if (canHideToHeadlessTray() && !allowQuit) {
+  // When a unified System Tray is alive and headless keep-alive applies, keep
+  // running headless in the background (agents + Web Hub stay alive).
+  if (shouldHideOnWindowClose() && !allowQuit) {
     appTray?.refreshMenu();
     return;
   }
@@ -9961,6 +10037,8 @@ app.on('will-quit', (e) => {
   analyticsFlushed = true;
   e.preventDefault();
   const finish = (): void => {
+    try { unregisterWebFloor(sharedDataDir(), process.pid); } catch { /* ignore */ }
+    try { releaseWebHubOwner(sharedDataDir(), process.pid); } catch { /* ignore */ }
     try { void webAccessManager?.stop(); } catch { /* ignore */ }
     try { appTray?.destroy(); } catch { /* ignore */ }
     releaseCurrentFloorLock(floorGateDeps());

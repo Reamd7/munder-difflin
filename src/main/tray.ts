@@ -5,20 +5,16 @@
  * closed (true headless mode: zero renderer/GPU processes while agents, hive,
  * and the unified Web Access Hub keep running).
  *
- * When multiple company instances (`Main Office 1`, `Main Office 2`, ...) run
- * simultaneously, ONE unified Tray icon manages ALL of them via their internal
- * loopback bridges (`/internal/window/show`, `/internal/window/hide`, `/internal/quit`):
- *   - Open / focus any company's Desktop window (recreating it if headless)
- *   - Switch any company (or all companies) into Headless mode
- *   - Open the unified Web UI (or directly open a specific company `?company=<id>`)
- *   - Copy the best reachable Web Login Link (Tailscale / EasyTier / LAN / Localhost)
- *   - Quit one company or Quit All companies cleanly
+ * Uses `setContextMenu` kept fresh by a lightweight 5s interval + explicit
+ * event refreshes (no competing `right-click -> popUpContextMenu` double-popup
+ * on Windows, and works cleanly on macOS / Linux AppIndicator too).
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, clipboard, dialog, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import type { WebAccessStatus } from '../shared/webAccess';
 import type { WebFloorRecord } from './web/floorRegistry';
+import type { FloorHealthSnapshot } from './web/webAccessManager';
 
 export interface AppTrayDeps {
   hasDesktopWindow: () => boolean;
@@ -28,12 +24,12 @@ export interface AppTrayDeps {
   getWebStatus: () => WebAccessStatus;
   ensureWebRunning: () => Promise<WebAccessStatus>;
   listLiveFloors: () => WebFloorRecord[];
+  getFloorHealth: (floor: WebFloorRecord) => Promise<FloorHealthSnapshot | null>;
   controlFloor: (floor: WebFloorRecord, action: 'show' | 'hide' | 'quit') => Promise<boolean>;
   requestQuit: () => void;
   log?: (line: string) => void;
 }
 
-/** Tiny 16x16 dark-cream pixel fallback icon in case disk icon assets are missing. */
 const FALLBACK_ICON_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAOklEQVR42mNgGAWjYBSMAggw/P//H4+48P//fxjGJ4Yv5P///zCMTwxfyP///2EYnxihGAWjYBQMIAAAKJ8R8x4y2kEAAAAASUVORK5CYII=';
 
@@ -72,6 +68,7 @@ function preferredShareableLoginUrl(status: WebAccessStatus): string {
 export class AppTrayController {
   private readonly deps: AppTrayDeps;
   private tray: Tray | null = null;
+  private refreshTimer: ReturnType<typeof setInterval> | null = null;
   private balloonShown = false;
 
   constructor(deps: AppTrayDeps) {
@@ -91,12 +88,10 @@ export class AppTrayController {
       tray.on('double-click', () => {
         this.deps.openDesktopWindow();
       });
-      tray.on('right-click', () => {
-        this.refreshMenu();
-        tray.popUpContextMenu();
-      });
       this.tray = tray;
       this.refreshMenu();
+      this.refreshTimer = setInterval(() => { this.refreshMenu(); }, 5000);
+      if (typeof this.refreshTimer.unref === 'function') this.refreshTimer.unref();
       return true;
     } catch (err) {
       this.deps.log?.(`[tray] failed to create system tray: ${err instanceof Error ? err.message : String(err)}`);
@@ -143,11 +138,11 @@ export class AppTrayController {
       },
       { type: 'separator' },
       {
-        label: web.running ? `打开 Web 版本 (Open Web :${web.port})` : '启动并打开 Web 版本 (Start & Open Web)',
+        label: web.running ? `Open Web UI (:${web.port})` : 'Start & Open Web UI',
         click: () => { void this.openWebInBrowser(); }
       },
       {
-        label: '复制 Web 登录链接 (Copy Web Login Link)',
+        label: 'Copy Web Login Link',
         enabled: web.running,
         click: () => {
           const latest = this.deps.getWebStatus();
@@ -163,21 +158,21 @@ export class AppTrayController {
           label: `#${floor.officeNumber} ${floor.name}`,
           submenu: [
             {
-              label: '打开 / 聚焦桌面端窗口 (Open Desktop)',
+              label: 'Open / Focus Desktop Window',
               click: () => { void this.deps.controlFloor(floor, 'show').then(() => this.refreshMenu()); }
             },
             {
-              label: '在 Web 中打开 (Open in Web)',
+              label: 'Open in Web UI',
               click: () => { void this.openWebInBrowser(floor.id); }
             },
             {
-              label: '隐藏窗口 / 无头模式 (Switch to Headless)',
+              label: 'Switch to Headless (Hide Window)',
               click: () => { void this.deps.controlFloor(floor, 'hide').then(() => this.refreshMenu()); }
             },
             { type: 'separator' },
             {
-              label: `停止 ${floor.name} (Stop Company)`,
-              click: () => { void this.deps.controlFloor(floor, 'quit').then(() => this.refreshMenu()); }
+              label: `Stop ${floor.name}…`,
+              click: () => { void this.confirmAndStopFloor(floor); }
             }
           ]
         });
@@ -185,27 +180,27 @@ export class AppTrayController {
       template.push(
         { type: 'separator' },
         {
-          label: '全部隐藏到无头模式 (Hide All Windows)',
+          label: 'Hide All Windows (All Headless)',
           click: () => {
             void Promise.all(floors.map((f) => this.deps.controlFloor(f, 'hide'))).then(() => this.refreshMenu());
           }
         },
         {
-          label: '退出全部 Company (Quit All)',
+          label: 'Quit All Companies…',
           click: () => { void this.confirmAndQuitAll(floors); }
         }
       );
     } else {
       template.push(
         {
-          label: hasDesktop ? '聚焦桌面端窗口 (Focus Desktop)' : '打开桌面端 (Open Desktop)',
+          label: hasDesktop ? 'Focus Desktop Window' : 'Open Desktop Window',
           click: () => {
             this.deps.openDesktopWindow();
             this.refreshMenu();
           }
         },
         ...(hasDesktop ? [{
-          label: '隐藏窗口 / 进入无头模式 (Switch to Headless)',
+          label: 'Switch to Headless (Hide Window)',
           click: () => {
             this.deps.closeToHeadless();
             this.refreshMenu();
@@ -213,7 +208,7 @@ export class AppTrayController {
         }] : []),
         { type: 'separator' },
         {
-          label: '退出 Munder Difflin (Quit)',
+          label: 'Quit Munder Difflin',
           click: () => { this.confirmAndQuit(); }
         }
       );
@@ -234,6 +229,24 @@ export class AppTrayController {
     } catch (err) {
       dialog.showErrorBox('Web Access', err instanceof Error ? err.message : String(err));
     }
+  }
+
+  private async confirmAndStopFloor(floor: WebFloorRecord): Promise<void> {
+    const health = await this.deps.getFloorHealth(floor);
+    const ptys = health?.ptyCount ?? 0;
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      title: `Stop ${floor.name}`,
+      message: ptys > 0
+        ? `Stop "${floor.name}"? ${ptys} running agent terminal${ptys === 1 ? '' : 's'} will be stopped.`
+        : `Stop "${floor.name}"?`,
+      buttons: ['Stop Company', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1
+    });
+    if (choice !== 0) return;
+    await this.deps.controlFloor(floor, 'quit');
+    this.refreshMenu();
   }
 
   private confirmAndQuit(): void {
@@ -269,6 +282,10 @@ export class AppTrayController {
   }
 
   destroy(): void {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = null;
+    }
     if (this.tray && !this.tray.isDestroyed()) {
       try { this.tray.destroy(); } catch { /* ignore */ }
     }

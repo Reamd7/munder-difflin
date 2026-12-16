@@ -1,9 +1,12 @@
 /**
  * Shared Web Access configuration persisted in `<sharedDataDir>/web-access.json`
  * so all company/floor processes agree on port, bind mode, and access token.
+ *
+ * Uses exclusive creation (`wx`) on initial seed so two processes booting cold
+ * at the same instant never generate two conflicting tokens.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import type { WebAccessConfig, WebAccessConfigPatch, WebBindMode } from '../../shared/webAccess';
 
@@ -30,31 +33,41 @@ function parseBindMode(value: unknown, fallback: WebBindMode): WebBindMode {
 
 function writeAtomic(filePath: string, data: WebAccessConfig): void {
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, filePath);
+  try {
+    writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, filePath);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* ignore */ }
+    throw err;
+  }
 }
 
-/** Read shared Web Access config, seeding a fresh high-entropy token if missing. */
+function parseRawConfig(filePath: string): WebAccessConfig | null {
+  try {
+    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<WebAccessConfig>;
+    if (!raw || typeof raw !== 'object') return null;
+    const token = typeof raw.token === 'string' && raw.token.trim().length >= 16
+      ? raw.token.trim()
+      : '';
+    if (!token) return null;
+    return {
+      enabled: raw.enabled === true,
+      bindMode: parseBindMode(raw.bindMode, 'loopback'),
+      port: clampPort(raw.port, DEFAULT_WEB_ACCESS_PORT),
+      token,
+      allowRemoteFloorLaunch: raw.allowRemoteFloorLaunch !== false
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Read shared Web Access config, atomically seeding a fresh high-entropy token if missing. */
 export function readWebAccessConfig(sharedDir: string): WebAccessConfig {
   const filePath = webAccessConfigPath(sharedDir);
   if (existsSync(filePath)) {
-    try {
-      const raw = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<WebAccessConfig>;
-      const token = typeof raw.token === 'string' && raw.token.trim().length >= 16
-        ? raw.token.trim()
-        : generateWebAccessToken();
-      const cfg: WebAccessConfig = {
-        enabled: raw.enabled === true,
-        bindMode: parseBindMode(raw.bindMode, 'loopback'),
-        port: clampPort(raw.port, DEFAULT_WEB_ACCESS_PORT),
-        token,
-        allowRemoteFloorLaunch: raw.allowRemoteFloorLaunch !== false
-      };
-      if (token !== raw.token) {
-        try { writeAtomic(filePath, cfg); } catch { /* best effort */ }
-      }
-      return cfg;
-    } catch { /* fall through to default */ }
+    const parsed = parseRawConfig(filePath);
+    if (parsed) return parsed;
   }
   const initial: WebAccessConfig = {
     enabled: false,
@@ -65,9 +78,21 @@ export function readWebAccessConfig(sharedDir: string): WebAccessConfig {
   };
   try {
     mkdirSync(sharedDir, { recursive: true });
-    writeAtomic(filePath, initial);
-  } catch { /* best effort */ }
-  return initial;
+    // Exclusive create prevents two racing cold-start floors from overwriting
+    // each other's newly generated token.
+    const fd = openSync(filePath, 'wx', 0o600);
+    try { writeSync(fd, JSON.stringify(initial, null, 2), undefined, 'utf8'); } finally { closeSync(fd); }
+    return initial;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'EEXIST') {
+      const winner = parseRawConfig(filePath);
+      if (winner) return winner;
+      // Corrupted existing file: overwrite atomically with initial
+      try { writeAtomic(filePath, initial); } catch { /* best effort */ }
+    }
+    return initial;
+  }
 }
 
 export function writeWebAccessConfig(sharedDir: string, patch: WebAccessConfigPatch): WebAccessConfig {

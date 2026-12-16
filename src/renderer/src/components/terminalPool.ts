@@ -240,21 +240,16 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
 
   // Subscribe to the pty stream ONCE for the terminal's whole lifetime, so the
   // buffer keeps filling even while this terminal isn't mounted in any view.
+  // Hydrate recent live PTY scrollback (for Web clients AND Desktop windows
+  // reopened from Headless tray) while buffering any live chunks that arrive
+  // mid-flight so fast-streaming TUIs never drop scrollback or paint before
+  // `sizeToProcessGrid` releases `entry.held`.
   let livePainted = false;
-  if (window.cth.isWeb && typeof window.cth.ptyScrollback === 'function') {
-    void window.cth.ptyScrollback(ptyId).then((buf) => {
-      if (buf && !livePainted) {
-        const chunk = normalizePtyChunk(buf);
-        if (chunk) term.write(chunk);
-      }
-    }).catch(() => {});
-  }
-  void window.cth.sleepScreen?.(ptyId).then((screen) => { if (screen && !livePainted) term.write(screen); }).catch(() => {});
-  entry.unsub.push(window.cth.onPtyData(ptyId, (rawChunk) => {
-    livePainted = true;
-    const chunk = normalizePtyChunk(rawChunk);
+  let hydrating = typeof window.cth.ptyScrollback === 'function';
+  const preHydrateLive: string[] = [];
+
+  const paintChunk = (chunk: string) => {
     if (!chunk) return;
-    // The process came after the grid search stopped: look again now.
     if (entry.held && !entry.sizing) void sizeToProcessGrid(entry);
     if (entry.held) { entry.held.push(chunk); entry.onData?.(chunk); return; }
     const active = term.buffer.active;
@@ -265,6 +260,42 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
       }
     });
     entry.onData?.(chunk);
+  };
+
+  if (hydrating) {
+    void window.cth.ptyScrollback(ptyId)
+      .then((buf) => {
+        hydrating = false;
+        const hist = buf ? normalizePtyChunk(buf) : '';
+        if (hist) {
+          livePainted = true;
+          paintChunk(hist);
+        }
+        for (const pendingChunk of preHydrateLive.splice(0)) {
+          // Avoid duplicating the tail chunk if it was already included in scrollback.
+          if (hist && hist.endsWith(pendingChunk)) continue;
+          livePainted = true;
+          paintChunk(pendingChunk);
+        }
+      })
+      .catch(() => {
+        hydrating = false;
+        for (const pendingChunk of preHydrateLive.splice(0)) {
+          livePainted = true;
+          paintChunk(pendingChunk);
+        }
+      });
+  }
+  void window.cth.sleepScreen?.(ptyId).then((screen) => { if (screen && !livePainted) term.write(screen); }).catch(() => {});
+  entry.unsub.push(window.cth.onPtyData(ptyId, (rawChunk) => {
+    const chunk = normalizePtyChunk(rawChunk);
+    if (!chunk) return;
+    if (hydrating) {
+      preHydrateLive.push(chunk);
+      return;
+    }
+    livePainted = true;
+    paintChunk(chunk);
   }));
   // A restart does killPty() then spawnPty() under the SAME pty id, so a stale
   // exit from the killed process could in principle latch `exited` on its
@@ -360,10 +391,12 @@ export function acquireTerminal(ptyId: string, theme?: ThemeMap, fontSize = 14):
    *  preload), so this degrades to the previous behaviour rather than to nothing. */
   const pasteClipboard = (): void => {
     if (entry.exited) return;
-    try {
-      const text = window.cth.readClipboardSync?.();
-      if (typeof text === 'string') { if (text) term.paste(text); return; }
-    } catch { /* fall through to the async path */ }
+    if (!window.cth.isWeb) {
+      try {
+        const text = window.cth.readClipboardSync?.();
+        if (typeof text === 'string') { if (text) term.paste(text); return; }
+      } catch { /* fall through to the async path */ }
+    }
     void window.cth.readClipboard().then((t) => { if (t) term.paste(t); });
   };
   term.attachCustomKeyEventHandler((ev) => {

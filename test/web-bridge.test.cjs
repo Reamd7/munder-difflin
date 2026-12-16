@@ -127,7 +127,11 @@ test('webPolicy blocks destructive host IPCs and suppresses window-only broadcas
   assert.equal(evaluateWebInvokePolicy('app:resetAll').action, 'deny');
   assert.equal(evaluateWebInvokePolicy('app:confirmClose').action, 'deny');
   assert.equal(evaluateWebInvokePolicy('config:changeHome').action, 'deny');
+  assert.equal(evaluateWebInvokePolicy('window:newFloor').action, 'deny');
   assert.equal(evaluateWebInvokePolicy('window:controls').action, 'mock');
+  assert.equal(evaluateWebInvokePolicy('app:openExternal').action, 'mock');
+  assert.equal(evaluateWebInvokePolicy('app:copyToClipboard').action, 'mock');
+  assert.equal(evaluateWebInvokePolicy('app:readClipboard').action, 'mock');
   assert.equal(evaluateWebInvokePolicy('pty:write').action, 'allow');
 
   assert.equal(shouldForwardBroadcastToWeb('window:visibility'), false);
@@ -183,8 +187,9 @@ test('floorRegistry tracks live floors, prunes dead PIDs, merges closed companie
   assert.equal(all.find((c) => c.name === 'CompanyC').running, false);
 
   // Hub election lock failover
-  writeWebHubOwner(sharedDir, { pid: 1001, port: 17899, bindHost: '127.0.0.1', since: new Date().toISOString() });
+  writeWebHubOwner(sharedDir, { pid: 1001, port: 17899, bindHost: '127.0.0.1', secret: 'hubsec', since: new Date().toISOString() });
   assert.equal(readWebHubOwner(sharedDir, isAlive)?.pid, 1001);
+  assert.equal(readWebHubOwner(sharedDir, isAlive)?.secret, 'hubsec');
   aliveSet.delete(1001);
   assert.equal(readWebHubOwner(sharedDir, isAlive), null);
 
@@ -273,6 +278,19 @@ test('E2E: unified WebAccessHub authenticates, serves static assets, and proxies
     getRecentHives: () => [homeA, homeB, homeClosed],
     openCompany: async (h) => {
       openedHomes.push(h);
+      // Simulate the newly spawned floor registering itself in web-floors/<pid>.json
+      livePids.add(9003);
+      registerWebFloor(sharedDir, {
+        id: companyIdForHome(h),
+        pid: 9003,
+        officeNumber: 3,
+        name: 'CompanyClosed',
+        harnessHome: h,
+        port: infoA.port,
+        secret: infoA.secret,
+        isPrimary: false,
+        startedAt: new Date().toISOString()
+      }, isAlive);
       return { ok: true };
     },
     isAlive
@@ -293,11 +311,20 @@ test('E2E: unified WebAccessHub authenticates, serves static assets, and proxies
     const travRes = await httpReq(hubPort, 'GET', '/..%2F..%2Fpackage.json');
     assert.ok(travRes.status === 403 || travRes.status === 404);
 
-    // 2. Unauthenticated API rejected
+    // 2. Unauthenticated API rejected & query-string ?token= is NEVER accepted (P0-6)
     const unauth = await httpReq(hubPort, 'GET', '/api/companies');
     assert.equal(unauth.status, 401);
+    const queryTok = await httpReq(hubPort, 'GET', `/api/companies?token=${encodeURIComponent(enabledCfg.token)}`);
+    assert.equal(queryTok.status, 401);
 
-    // 3. Bad login rejected
+    // 3. Cross-port Origin rejected on mutating POST (P0-6 CSWSH guard)
+    const crossOriginPost = await httpReq(hubPort, 'POST', '/api/auth/login', {
+      headers: { origin: 'http://127.0.0.1:3000' },
+      body: { token: enabledCfg.token }
+    });
+    assert.equal(crossOriginPost.status, 403);
+
+    // 3b. Bad login rejected
     const badLogin = await httpReq(hubPort, 'POST', '/api/auth/login', { body: { token: 'wrong-token' } });
     assert.equal(badLogin.status, 401);
 
@@ -326,6 +353,22 @@ test('E2E: unified WebAccessHub authenticates, serves static assets, and proxies
     assert.equal(bootB.status, 200);
     assert.equal(bootB.json.bootstrap.companyName, 'CompanyB');
     assert.equal(bootB.json.bootstrap.roster.agents[0].id, 'god-b');
+
+    // 6b. Strict company routing: explicit offline company NEVER silently falls back to Company A (P0-4)
+    const bootOffline = await httpReq(hubPort, 'GET', '/api/bootstrap?company=nonexistent12', { headers: { cookie: cookieHeader } });
+    assert.equal(bootOffline.status, 503);
+    assert.equal(bootOffline.json.code, 'company-offline');
+
+    // 6c. Cross-port CSWSH on WS upgrade is rejected with 403 (P0-6)
+    const cswshRejected = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${hubPort}/api/ws?company=${idA}`, {
+        headers: { cookie: cookieHeader, origin: 'http://127.0.0.1:3000' }
+      });
+      ws.once('unexpected-response', (_req, res) => resolve(res.statusCode));
+      ws.once('open', () => { ws.close(); resolve(200); });
+      ws.once('error', () => resolve(-1));
+    });
+    assert.equal(cswshRejected, 403);
 
     // 7. Bidirectional WS RPC proxy to Company A & Company B + broadcast isolation
     const openWs = (companyId) => new Promise((resolve, reject) => {
@@ -397,11 +440,24 @@ test('E2E: unified WebAccessHub authenticates, serves static assets, and proxies
     assert.equal(openRes.json.ok, true);
     assert.deepEqual(openedHomes, [homeClosed]);
 
-    // 9. Kick clients invalidates session cookie & closes sockets
-    const kickedCount = await hub.kickAllClients();
-    assert.ok(kickedCount >= 2);
+    // 9. Kick clients via internal Hub endpoint invalidates session cookie & closes sockets (P1-3)
+    const owner = readWebHubOwner(sharedDir, () => true);
+    assert.ok(owner && owner.secret);
+    const kickRes = await httpReq(hubPort, 'POST', '/internal/hub/kick', {
+      headers: { 'x-hub-secret': owner.secret }
+    });
+    assert.equal(kickRes.status, 200);
+    assert.ok(kickRes.json.kicked >= 2);
     const afterKick = await httpReq(hubPort, 'GET', '/api/companies', { headers: { cookie: cookieHeader } });
     assert.equal(afterKick.status, 401);
+
+    // 9b. Bearer token brute-force is rate-limited (P0-6)
+    let got429 = false;
+    for (let i = 0; i < 12; i++) {
+      const r = await httpReq(hubPort, 'GET', '/api/companies', { headers: { authorization: `Bearer wrong-${i}` } });
+      if (r.status === 429) { got429 = true; break; }
+    }
+    assert.equal(got429, true);
 
     // 10. Rotate token persists a new token
     const rotated = rotateWebAccessToken(sharedDir);

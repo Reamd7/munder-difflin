@@ -1,12 +1,17 @@
 /**
  * WebAccessManager — lifecycle coordinator for Route 2 (Full Web Access).
  *
- * Every company process runs:
- *   1. `FloorInternalBridge` on `127.0.0.1:0` (registered in `web-floors.json`).
- *   2. A lightweight 3s reconcile loop that reads `sharedDataDir()/web-access.json`
- *      and claims/maintains the unified `WebAccessHub` if enabled and no other
- *      live process owns `web-hub.lock` (so if Main Office 1 exits while Main
- *      Office 2 stays open, Main Office 2 seamlessly takes over the unified port!).
+ * Improvements from audit:
+ *   - Registers even before onboarding (`harnessHome === null`, using `'onboarding'`
+ *     company id) so `--headless` before onboarding can still reach the onboarding
+ *     wizard in a browser instead of 503.
+ *   - Forwards `getStatus`, `saveConfig`, `rotateToken`, and `kickClients` from
+ *     secondary floors to the live Hub owner over `/internal/hub/*` so Kick Clients
+ *     really revokes Hub cookies, port changes apply immediately, and EADDRINUSE
+ *     errors + live connectedClients count show accurately in every company window!
+ *   - Triggers `onTrayFailoverNeeded` when the primary process dies EVEN IF Web
+ *     Access is disabled, so a headless secondary floor never becomes an unreachable
+ *     zombie process!
  */
 import { request as httpRequest } from 'node:http';
 import type { WebAccessConfigPatch, WebAccessStatus } from '../../shared/webAccess';
@@ -17,13 +22,20 @@ import {
   readWebHubOwner,
   registerWebFloor,
   unregisterWebFloor,
-  type WebFloorRecord
+  type WebFloorRecord,
+  type WebHubOwner
 } from './floorRegistry';
 import { FloorInternalBridge } from './floorInternalBridge';
 import type { IpcTapRegistry } from './ipcTap';
 import type { PtyClientCoordinator } from './ptyClientCoordinator';
 import { readWebAccessConfig, rotateWebAccessToken, writeWebAccessConfig } from './webConfig';
 import { WebAccessHub } from './webHub';
+
+export interface FloorHealthSnapshot {
+  hasDesktopWindow: boolean;
+  ptyCount: number;
+  clients: number;
+}
 
 export interface WebAccessManagerDeps {
   tap: IpcTapRegistry;
@@ -43,8 +55,44 @@ export interface WebAccessManagerDeps {
   closeToHeadless?: () => void;
   requestQuit?: () => void;
   openCompany?: (harnessHome: string) => Promise<{ ok: boolean; error?: string }>;
-  onHubLeadershipChange?: (isHubHost: boolean) => void;
+  /** Called when this secondary floor needs to take over the unified System Tray
+   *  (either because it became Hub leader OR because the primary exited while
+   *  this floor is still alive!). */
+  onTrayTakeoverNeeded?: () => void;
   log?: (line: string) => void;
+}
+
+function hubInternalCall<T = Record<string, unknown>>(
+  owner: WebHubOwner,
+  method: 'GET' | 'POST',
+  path: string,
+  timeoutMs = 3000
+): Promise<T | null> {
+  if (!owner.secret || !owner.port) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const req = httpRequest({
+      hostname: '127.0.0.1',
+      port: owner.port,
+      path,
+      method,
+      headers: {
+        'x-hub-secret': owner.secret,
+        ...(method === 'POST' ? { 'content-length': '0' } : {})
+      },
+      timeout: timeoutMs
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => {
+        if ((res.statusCode ?? 500) >= 400) { resolve(null); return; }
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T); }
+        catch { resolve(null); }
+      });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.end();
+  });
 }
 
 export class WebAccessManager {
@@ -61,11 +109,11 @@ export class WebAccessManager {
       ptyCoordinator: deps.ptyCoordinator,
       getCompanyId: () => {
         const home = deps.getHarnessHome();
-        return home ? companyIdForHome(home) : 'default';
+        return home ? companyIdForHome(home) : 'onboarding';
       },
       getCompanyName: () => {
         const home = deps.getHarnessHome();
-        return home ? companyDisplayName(home) : 'Munder Difflin';
+        return home ? companyDisplayName(home) : 'Setup';
       },
       getHarnessHome: deps.getHarnessHome,
       getRoster: deps.getRoster,
@@ -87,7 +135,6 @@ export class WebAccessManager {
     });
   }
 
-  /** Forward a direct PTY broadcast even if the desktop window is closed/hidden. */
   emitPtyEvent(channel: string, payload: unknown): void {
     this.internalBridge.emitPtyEvent(channel, payload);
   }
@@ -105,22 +152,22 @@ export class WebAccessManager {
     this.reconcileTimer = setInterval(() => {
       this.syncFloorRegistration();
       void this.reconcileHub();
+      this.checkTrayFailover();
     }, 3000);
     if (typeof this.reconcileTimer.unref === 'function') this.reconcileTimer.unref();
   }
 
-  /** Refresh this floor's entry in `web-floors.json` (e.g. after onboarding sets harnessHome). */
+  /** Refresh this floor's own `<pid>.json` record in `web-floors/`. */
   syncFloorRegistration(): void {
     const info = this.internalBridge.getInfo();
     if (!info) return;
     const home = this.deps.getHarnessHome();
-    if (!home) return;
     registerWebFloor(this.deps.sharedDir(), {
-      id: companyIdForHome(home),
+      id: home ? companyIdForHome(home) : 'onboarding',
       pid: process.pid,
       officeNumber: this.deps.getOfficeNumber(),
-      name: companyDisplayName(home),
-      harnessHome: home,
+      name: home ? companyDisplayName(home) : 'Setup',
+      harnessHome: home ?? '',
       port: info.port,
       secret: info.secret,
       isPrimary: this.deps.isPrimary(),
@@ -128,10 +175,22 @@ export class WebAccessManager {
     });
   }
 
+  /** Ensure a headless secondary floor never becomes an unreachable zombie when
+   *  the primary process exits — even if Web Access is disabled! */
+  private checkTrayFailover(): void {
+    if (this.deps.isPrimary()) return;
+    const live = listLiveWebFloors(this.deps.sharedDir());
+    const hasPrimary = live.some((f) => f.isPrimary);
+    if (!hasPrimary && live.length > 0 && live[0].pid === process.pid) {
+      this.deps.onTrayTakeoverNeeded?.();
+    }
+  }
+
   private async reconcileHub(): Promise<void> {
     const sharedDir = this.deps.sharedDir();
     const cfg = readWebAccessConfig(sharedDir);
     if (!cfg.enabled) {
+      this.hub.clearError();
       if (this.hub.isRunning()) {
         await this.hub.applyConfig(cfg);
       }
@@ -139,20 +198,18 @@ export class WebAccessManager {
     }
 
     const owner = readWebHubOwner(sharedDir);
-    // If another live process already owns the unified Hub, let it keep hosting.
     if (owner && owner.pid !== process.pid) {
+      this.hub.clearError();
       if (this.hub.isRunning()) {
         await this.hub.stop();
-        this.deps.onHubLeadershipChange?.(false);
       }
       return;
     }
 
-    // Either we already own the Hub, or no live owner exists (primary or failover).
     const wasRunning = this.hub.isRunning();
     await this.hub.applyConfig(cfg);
-    if (!wasRunning && this.hub.isRunning()) {
-      this.deps.onHubLeadershipChange?.(true);
+    if (!wasRunning && this.hub.isRunning() && !this.deps.isPrimary()) {
+      this.deps.onTrayTakeoverNeeded?.();
     }
   }
 
@@ -160,7 +217,42 @@ export class WebAccessManager {
     return listLiveWebFloors(this.deps.sharedDir());
   }
 
-  /** Control another (or this) running company floor's desktop window or lifecycle. */
+  async getFloorHealth(floor: WebFloorRecord): Promise<FloorHealthSnapshot | null> {
+    if (floor.pid === process.pid) {
+      return {
+        hasDesktopWindow: this.deps.hasDesktopWindow?.() ?? false,
+        ptyCount: this.deps.getRunningPtyCount?.() ?? 0,
+        clients: this.internalBridge.clientCount()
+      };
+    }
+    return new Promise((resolve) => {
+      const req = httpRequest({
+        hostname: '127.0.0.1',
+        port: floor.port,
+        path: '/internal/health',
+        method: 'GET',
+        headers: { 'x-floor-secret': floor.secret },
+        timeout: 1500
+      }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => {
+          try {
+            const d = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Partial<FloorHealthSnapshot>;
+            resolve({
+              hasDesktopWindow: Boolean(d.hasDesktopWindow),
+              ptyCount: typeof d.ptyCount === 'number' ? d.ptyCount : 0,
+              clients: typeof d.clients === 'number' ? d.clients : 0
+            });
+          } catch { resolve(null); }
+        });
+      });
+      req.on('error', () => resolve(null));
+      req.on('timeout', () => { req.destroy(); resolve(null); });
+      req.end();
+    });
+  }
+
   async controlFloor(floor: WebFloorRecord, action: 'show' | 'hide' | 'quit'): Promise<boolean> {
     if (floor.pid === process.pid) {
       if (action === 'show') this.deps.openDesktopWindow?.();
@@ -189,7 +281,18 @@ export class WebAccessManager {
     });
   }
 
-  getStatus(): WebAccessStatus {
+  getStatusSync(): WebAccessStatus {
+    return this.hub.getStatus();
+  }
+
+  /** Fetch authoritative status (querying the live Hub owner if another floor owns it). */
+  async getStatus(): Promise<WebAccessStatus> {
+    const sharedDir = this.deps.sharedDir();
+    const owner = readWebHubOwner(sharedDir);
+    if (owner && owner.pid !== process.pid) {
+      const remote = await hubInternalCall<{ ok?: boolean; status?: WebAccessStatus }>(owner, 'GET', '/internal/hub/status', 2000);
+      if (remote?.ok && remote.status) return remote.status;
+    }
     return this.hub.getStatus();
   }
 
@@ -197,27 +300,48 @@ export class WebAccessManager {
     const sharedDir = this.deps.sharedDir();
     const next = writeWebAccessConfig(sharedDir, patch);
     const owner = readWebHubOwner(sharedDir);
-    if (!owner || owner.pid === process.pid) {
-      const res = await this.hub.applyConfig(next);
-      if (!res.ok) {
-        return { ok: false, status: this.hub.getStatus(), error: res.error };
+    if (owner && owner.pid !== process.pid) {
+      const remote = await hubInternalCall<{ ok?: boolean; error?: string; status?: WebAccessStatus }>(
+        owner, 'POST', '/internal/hub/apply', 4000
+      );
+      if (remote) {
+        return {
+          ok: remote.ok !== false,
+          status: remote.status ?? await this.getStatus(),
+          ...(remote.error ? { error: remote.error } : {})
+        };
       }
     }
-    return { ok: true, status: this.hub.getStatus() };
+    const res = await this.hub.applyConfig(next);
+    return { ok: res.ok, status: this.hub.getStatus(), ...(res.error ? { error: res.error } : {}) };
   }
 
   async rotateToken(): Promise<{ ok: boolean; status?: WebAccessStatus; error?: string }> {
     const sharedDir = this.deps.sharedDir();
     const next = rotateWebAccessToken(sharedDir);
     const owner = readWebHubOwner(sharedDir);
-    if (!owner || owner.pid === process.pid) {
-      await this.hub.applyConfig(next);
+    if (owner && owner.pid !== process.pid) {
+      const remote = await hubInternalCall<{ ok?: boolean; error?: string; status?: WebAccessStatus }>(
+        owner, 'POST', '/internal/hub/apply', 4000
+      );
+      if (remote) {
+        return { ok: remote.ok !== false, status: remote.status ?? await this.getStatus(), ...(remote.error ? { error: remote.error } : {}) };
+      }
     }
+    await this.hub.applyConfig(next);
     return { ok: true, status: this.hub.getStatus() };
   }
 
   async kickClients(): Promise<{ ok: boolean; kicked: number }> {
-    const hubKicked = await this.hub.kickAllClients();
+    const sharedDir = this.deps.sharedDir();
+    const owner = readWebHubOwner(sharedDir);
+    let hubKicked = 0;
+    if (owner && owner.pid !== process.pid) {
+      const remote = await hubInternalCall<{ ok?: boolean; kicked?: number }>(owner, 'POST', '/internal/hub/kick', 3000);
+      if (typeof remote?.kicked === 'number') hubKicked = remote.kicked;
+    } else {
+      hubKicked = await this.hub.kickAllClients();
+    }
     const localKicked = this.internalBridge.kickAll('Disconnected by host');
     return { ok: true, kicked: Math.max(hubKicked, localKicked) };
   }

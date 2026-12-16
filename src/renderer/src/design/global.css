@@ -188,6 +188,13 @@ canvas, img, svg { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* A gradient bar (Classic, focus mode) is drawn flat in cream 200 off the Mac, the colour it names for the system's
    controls, so the two are one colour with no seam at the top (Pam's limits-bar section G). The Mac keeps the gradient. */
 :root.cth-own-frame .cth-window-bar.cth-window-bar-flat { background: var(--cth-cream-200) !important; }
+/* Browser Web Access mode: reserve 34px for the top WebCompanyBar and remove
+   the 96px macOS traffic-light inset on app title bars. */
+:root.cth-web-mode { --cth-web-top: 34px; }
+:root.cth-web-mode .cth-window-bar {
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
 
 /* In-app tooltip for title-bar controls.
    The native `title` attribute does not reliably render on buttons inside the

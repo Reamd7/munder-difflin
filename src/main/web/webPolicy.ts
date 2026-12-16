@@ -15,11 +15,12 @@ const DENIED_CHANNELS = new Map<string, string>([
   ['app:resetAll', 'Factory reset is disabled over Web Access for safety.'],
   ['config:changeHome', 'Switching the host folder is disabled over Web Access; use the Company Switcher instead.'],
   ['floor:open', 'Opening floors via desktop IPC is routed through the Web Hub /api/companies/open endpoint.'],
+  ['window:newFloor', 'Opening desktop New Floor picker is disabled over Web Access; use the top Company Switcher.'],
   ['update:simulate', 'Update simulation is disabled over Web Access.']
 ]);
 
-/** Channels that rely on native OS dialogs or frameless desktop chrome and
- *  should degrade cleanly without opening invisible dialogs on the host PC. */
+/** Channels that rely on native OS dialogs, host clipboard, or frameless desktop chrome
+ *  and should degrade cleanly without affecting the host PC. */
 const MOCKED_CHANNELS = new Map<string, unknown>([
   ['window:controls', { ok: true }],
   ['appMenu:popup', { ok: false }],
@@ -29,6 +30,9 @@ const MOCKED_CHANNELS = new Map<string, unknown>([
   ['hire:openFile', { ok: false, manifests: [], errors: [], error: 'browser-unsupported' }],
   ['kg:addFiles', { ok: false, added: 0, error: 'browser-unsupported' }],
   ['clipboard:saveImage', { ok: false, error: 'browser-unsupported' }],
+  ['app:copyToClipboard', { ok: true }],
+  ['app:readClipboard', ''],
+  ['app:openExternal', { ok: true }],
   ['shell:openExternal', { ok: true }]
 ]);
 

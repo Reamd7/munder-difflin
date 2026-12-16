@@ -1,17 +1,18 @@
 /**
  * Multi-Company Floor Registry & Unified Hub Election (`sharedDataDir`).
  *
- * Mirrors `floorNumber.ts`: every running company process registers its local
- * loopback internal bridge port + secret in `<sharedDataDir>/web-floors.json`.
- * Stale entries whose PID is no longer alive are pruned automatically on read.
+ * Per-PID record files under `<sharedDataDir>/web-floors/<pid>.json` eliminate
+ * multi-process read-modify-write lost updates and Windows rename contention:
+ * each running company process owns ONLY its own `<pid>.json` file, and dead
+ * PID files are pruned automatically on read.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { WebCompanyInfo } from '../../shared/webAccess';
 import { normaliseHome, pidAlive, samePath } from '../floorLock';
 
-export const WEB_FLOORS_FILE = 'web-floors.json';
+export const WEB_FLOORS_DIR = 'web-floors';
 export const WEB_HUB_LOCK_FILE = 'web-hub.lock';
 
 export interface WebFloorRecord {
@@ -30,11 +31,16 @@ export interface WebHubOwner {
   pid: number;
   port: number;
   bindHost: string;
+  secret: string;
   since: string;
 }
 
-export function webFloorsPath(sharedDir: string): string {
-  return join(sharedDir, WEB_FLOORS_FILE);
+export function webFloorsDir(sharedDir: string): string {
+  return join(sharedDir, WEB_FLOORS_DIR);
+}
+
+export function webFloorRecordPath(sharedDir: string, pid: number): string {
+  return join(webFloorsDir(sharedDir), `${pid}.json`);
 }
 
 export function webHubLockPath(sharedDir: string): string {
@@ -53,92 +59,93 @@ export function companyDisplayName(harnessHome: string): string {
   return basename(norm) || norm;
 }
 
-function readRawFloors(sharedDir: string): Record<string, WebFloorRecord> {
-  const file = webFloorsPath(sharedDir);
-  if (!existsSync(file)) return {};
+function writeAtomicJson(filePath: string, data: unknown): void {
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    const out: Record<string, WebFloorRecord> = {};
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      const r = v as Partial<WebFloorRecord>;
-      if (
-        typeof r?.id === 'string' &&
-        typeof r?.pid === 'number' &&
-        typeof r?.port === 'number' &&
-        typeof r?.secret === 'string' &&
-        typeof r?.harnessHome === 'string'
-      ) {
-        out[k] = {
-          id: r.id,
-          pid: r.pid,
-          officeNumber: typeof r.officeNumber === 'number' ? r.officeNumber : 1,
-          name: typeof r.name === 'string' && r.name ? r.name : companyDisplayName(r.harnessHome),
-          harnessHome: r.harnessHome,
-          port: r.port,
-          secret: r.secret,
-          isPrimary: r.isPrimary === true,
-          startedAt: typeof r.startedAt === 'string' ? r.startedAt : ''
-        };
-      }
-    }
-    return out;
-  } catch {
-    return {};
+    writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, filePath);
+  } catch (err) {
+    try { unlinkSync(tmp); } catch { /* ignore */ }
+    throw err;
   }
 }
 
-function writeRawFloors(sharedDir: string, data: Record<string, WebFloorRecord>): void {
-  mkdirSync(sharedDir, { recursive: true });
-  const file = webFloorsPath(sharedDir);
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, file);
+function parseFloorRecord(filePath: string): WebFloorRecord | null {
+  try {
+    const r = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<WebFloorRecord>;
+    if (
+      typeof r?.id === 'string' &&
+      typeof r?.pid === 'number' &&
+      typeof r?.port === 'number' &&
+      typeof r?.secret === 'string' &&
+      typeof r?.harnessHome === 'string'
+    ) {
+      return {
+        id: r.id,
+        pid: r.pid,
+        officeNumber: typeof r.officeNumber === 'number' ? r.officeNumber : 1,
+        name: typeof r.name === 'string' && r.name ? r.name : companyDisplayName(r.harnessHome),
+        harnessHome: r.harnessHome,
+        port: r.port,
+        secret: r.secret,
+        isPrimary: r.isPrimary === true,
+        startedAt: typeof r.startedAt === 'string' ? r.startedAt : ''
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
-/** Return all live company floor records, pruning dead PIDs. */
+/** Return all live company floor records, pruning dead PID files automatically. */
 export function listLiveWebFloors(
   sharedDir: string,
   alive: (pid: number) => boolean = pidAlive
 ): WebFloorRecord[] {
-  const raw = readRawFloors(sharedDir);
-  const live: WebFloorRecord[] = [];
-  for (const r of Object.values(raw)) {
-    if (alive(r.pid)) live.push(r);
+  const dir = webFloorsDir(sharedDir);
+  if (!existsSync(dir)) return [];
+  const liveById = new Map<string, WebFloorRecord>();
+  let entries: string[];
+  try { entries = readdirSync(dir); } catch { return []; }
+
+  for (const name of entries) {
+    if (!/^\d+\.json$/.test(name)) continue;
+    const full = join(dir, name);
+    const rec = parseFloorRecord(full);
+    if (!rec) continue;
+    if (!alive(rec.pid)) {
+      try { unlinkSync(full); } catch { /* raced away */ }
+      continue;
+    }
+    // Keep the newest record if two PIDs somehow raced for the same id
+    const prev = liveById.get(rec.id);
+    if (!prev || rec.startedAt >= prev.startedAt) {
+      liveById.set(rec.id, rec);
+    }
   }
+  const live = [...liveById.values()];
   live.sort((a, b) => a.officeNumber - b.officeNumber || a.name.localeCompare(b.name));
   return live;
 }
 
-/** Register or update this floor process in `web-floors.json`. */
+/** Register or update this floor process in `<sharedDir>/web-floors/<pid>.json`. */
 export function registerWebFloor(
   sharedDir: string,
   record: WebFloorRecord,
-  alive: (pid: number) => boolean = pidAlive
+  _alive: (pid: number) => boolean = pidAlive
 ): void {
-  const raw = readRawFloors(sharedDir);
-  const next: Record<string, WebFloorRecord> = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (v.pid !== record.pid && alive(v.pid)) {
-      next[k] = v;
-    }
-  }
-  next[record.id] = record;
-  try { writeRawFloors(sharedDir, next); } catch { /* best effort */ }
+  try {
+    mkdirSync(webFloorsDir(sharedDir), { recursive: true });
+    writeAtomicJson(webFloorRecordPath(sharedDir, record.pid), record);
+  } catch { /* best effort */ }
 }
 
-/** Remove this floor process from `web-floors.json` on shutdown. */
+/** Remove this floor process's record file on shutdown. */
 export function unregisterWebFloor(sharedDir: string, pid: number): void {
   try {
-    const raw = readRawFloors(sharedDir);
-    let changed = false;
-    for (const [k, v] of Object.entries(raw)) {
-      if (v.pid === pid) {
-        delete raw[k];
-        changed = true;
-      }
-    }
-    if (changed) writeRawFloors(sharedDir, raw);
+    const file = webFloorRecordPath(sharedDir, pid);
+    if (existsSync(file)) unlinkSync(file);
   } catch { /* best effort */ }
 }
 
@@ -188,6 +195,7 @@ export function readWebHubOwner(
       pid: raw.pid,
       port: raw.port,
       bindHost: typeof raw.bindHost === 'string' ? raw.bindHost : '127.0.0.1',
+      secret: typeof raw.secret === 'string' ? raw.secret : '',
       since: typeof raw.since === 'string' ? raw.since : ''
     };
   } catch {
@@ -198,10 +206,7 @@ export function readWebHubOwner(
 export function writeWebHubOwner(sharedDir: string, owner: WebHubOwner): void {
   try {
     mkdirSync(sharedDir, { recursive: true });
-    const file = webHubLockPath(sharedDir);
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(owner, null, 2), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, file);
+    writeAtomicJson(webHubLockPath(sharedDir), owner);
   } catch { /* best effort */ }
 }
 
