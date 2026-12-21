@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, promises as fsp, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, promises as fsp, type Dirent } from 'node:fs';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { openForRead, safeResolve } from './fs';
 import { unlinkWorktreeDeps } from './worktreeDeps';
-import { agentBranchFor, isPartialCloneAt, safeGit } from '../core/gitSafe';
+import { agentBranchFor, findRepo, isPartialCloneAt, safeGit } from '../core/gitSafe';
 import { recordWorktreeBase } from '../core/worktreeBase';
 
 /** Run git in `cwd` with `args`. Returns stdout text or an error.
@@ -97,6 +97,31 @@ const UNSAFE_BASE = { ok: false as const, error: 'invalid revision' };
 async function addWorktreeFilled(cwd: string, wtPath: string, rest: string[]): Promise<{ ok: true; stdout: string } | { ok: false; error: string }> {
   const added = await runGit(cwd, ['worktree', 'add', '--no-checkout', wtPath, ...rest], 15000);
   if (!added.ok) return added;
+  // safeGit runs git with a private copy of the common dir. On macOS/Linux
+  // (symlink mode) `git worktree add` writes the new worktree's `.git` pointer
+  // to `<private commonDir>/worktrees/<id>`, which is deleted when the run
+  // ends. Point it back at the real admin dir before any later git call (and
+  // before the worktree is handed to an agent).
+  try {
+    const place = findRepo(cwd);
+    if (place && place !== 'refused') {
+      const dotGit = join(wtPath, '.git');
+      const content = readFileSync(dotGit, 'utf8');
+      const m = /^gitdir:\s*(.+?)\s*$/m.exec(content);
+      if (m) {
+        const pointed = m[1].replace(/\\/g, '/');
+        const marker = '/worktrees/';
+        const idx = pointed.lastIndexOf(marker);
+        if (idx >= 0) {
+          const id = pointed.slice(idx + marker.length);
+          const realAdmin = join(place.commonDir, 'worktrees', id);
+          if (existsSync(realAdmin) && realAdmin !== pointed) {
+            writeFileSync(dotGit, `gitdir: ${realAdmin}\n`, 'utf8');
+          }
+        }
+      }
+    }
+  } catch { /* best effort; the reset below reports any remaining problem */ }
   const filled = await runGit(wtPath, ['reset', '--hard', '-q'], 60000);
   if (filled.ok) return added;
   // Not left half made: an empty work tree would read as "every file deleted".
