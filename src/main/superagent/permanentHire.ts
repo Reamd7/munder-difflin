@@ -14,7 +14,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import { inferAgentProvider, type AgentProvider } from '../../shared/agentProvider';
 import { isTempAgentId } from '../../shared/tempAgent';
 import { spawnedCard, type SpawnedCard } from '../../shared/spawnedCard';
@@ -29,6 +29,8 @@ export interface PermanentHireRequest {
   name?: string;
   role?: string;
   cwd?: string;
+  /** Spawn in an isolated git worktree cut from cwd (same as Add Agent's Git isolation checkbox). */
+  isolate?: boolean;
   provider?: AgentProvider | string;
   command?: string;
   model?: string;
@@ -50,6 +52,7 @@ export interface PermanentHireResult {
     model?: string;
     cwd: string;
     command: string;
+    worktreePath?: string;
     remoteMachineId?: string;
     remoteCwd?: string;
   };
@@ -128,6 +131,10 @@ export async function executePermanentHire(
     ? rawRole
     : `Permanent team member (${displayName})`;
 
+  if (req.isolate !== undefined && typeof req.isolate !== 'boolean') {
+    return { ok: false, error: '"isolate" must be a boolean' };
+  }
+
   const existing = deps.getExistingAgents();
   let agentId = sanitizePermanentAgentId(rawId || undefined, displayName);
   if (existing[agentId] && !existing[agentId].archived) {
@@ -204,6 +211,7 @@ export async function executePermanentHire(
     command: launch.bin,
     args: launch.args,
     provider: resolvedProvider,
+    ...(req.isolate === true && !remoteMachine ? { isolate: true } : {}),
     ...(remoteMachine ? { remoteMachineId: remoteMachine.id, remoteCwd: cwd } : {}),
     installNow: true,
     hive: {
@@ -226,14 +234,17 @@ export async function executePermanentHire(
   }
 
   const resolvedCwd = spawned.cwd ?? cwd;
+  const worktreePath = spawned.worktreePath;
   const card = spawnedCard({
     id: agentId,
     name: displayName,
     provider: spawnOpts.provider ?? spawnOpts.hive?.provider,
     cwd: resolvedCwd,
+    project: basename(cwd),
     command: launch.command,
     args: spawnOpts.args,
     role,
+    worktreePath,
     character: typeof req.character === 'string' ? req.character.trim() || undefined : undefined,
     accent: typeof req.accent === 'string' ? req.accent.trim() || undefined : undefined,
     ...(standingGoal ? { standingGoal } : {}),
@@ -248,6 +259,7 @@ export async function executePermanentHire(
     role,
     provider: card.provider,
     cwd: resolvedCwd,
+    ...(worktreePath ? { worktreePath } : {}),
     ...(remoteMachine ? { remoteMachineId: remoteMachine.id } : {})
   });
 
@@ -266,6 +278,7 @@ export async function executePermanentHire(
       model: card.model,
       cwd: resolvedCwd,
       command: launch.command,
+      ...(worktreePath ? { worktreePath } : {}),
       ...(remoteMachine ? { remoteMachineId: remoteMachine.id, remoteCwd: resolvedCwd } : {})
     },
     card

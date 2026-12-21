@@ -18,7 +18,7 @@
 import type { Agent } from '@/store/store';
 
 /** What main sends with `hive:agentSpawned` (shared/spawnedCard.ts), as read here. */
-export interface StartedCard { id: string; ptyId?: string; cwd?: string; command?: string; model?: string; provider?: string; worktreePath?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string }
+export interface StartedCard { id: string; ptyId?: string; cwd?: string; project?: string; command?: string; model?: string; provider?: string; worktreePath?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string }
 
 /** The row is down: no terminal, or the mark of a process that ended. */
 export function rowIsDown(a: Pick<Agent, 'ptyId' | 'exit' | 'sleeping'>): boolean {
@@ -43,6 +43,7 @@ export function startedRowPatch(a: Agent, rec: StartedCard): Partial<Agent> | nu
     ...(rec.provider ? { provider: rec.provider as Agent['provider'] } : {}),
     ...(rec.cwd ? { cwd: rec.cwd } : {}),
     ...(rec.worktreePath ? { worktreePath: rec.worktreePath } : {}),
+    ...(rec.project ? { project: rec.project } : {}),
     ...(rec.remoteMachineId ? { remoteMachineId: rec.remoteMachineId } : {}),
     ...(rec.remoteCwd ? { remoteCwd: rec.remoteCwd } : {}),
     ...(rec.standingGoal ? { standingGoal: rec.standingGoal } : {})

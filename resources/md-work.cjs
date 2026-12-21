@@ -362,7 +362,7 @@ async function main() {
     const name = flags.name || '';
     const id = flags.id || undefined;
     if (!name && !id) {
-      console.error('Usage: md-work hire --name "<Name>" [--id <slug>] [--role "<Role>"] [--cwd "<dir>"] [--provider claude|codex|agy|omp|devin|...] [--model <id>] [--remote <machineId|name>] [--task "<initial task>"] [--character <cast>] [--accent <color>]');
+      console.error('Usage: md-work hire --name "<Name>" [--id <slug>] [--role "<Role>"] [--cwd "<dir>"] [--isolate] [--provider claude|codex|agy|omp|devin|...] [--model <id>] [--remote <machineId|name>] [--task "<initial task>"] [--character <cast>] [--accent <color>]');
       process.exit(2);
     }
     const caps = flags.capabilities ? flags.capabilities.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
@@ -372,6 +372,7 @@ async function main() {
       name: name || undefined,
       role: flags.role || undefined,
       cwd: flags.cwd || undefined,
+      isolate: flags.isolate === true || flags.isolate === 'true' || flags.isolate === '1' ? true : undefined,
       provider: flags.provider || undefined,
       command: flags.command || undefined,
       model: flags.model || undefined,

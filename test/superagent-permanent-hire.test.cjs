@@ -136,6 +136,39 @@ test('executePermanentHire creates local and remote permanent employees with gua
   const badRemote = await executePermanentHire({ name: 'Ghost', remoteMachineId: 'missing-box' }, baseDeps());
   assert.equal(badRemote.ok, false);
   assert.match(badRemote.error, /not found/i);
+
+  // 4) Git isolation: isolate:true forwards isolate to spawnPermanentAgent and
+  //    records the provisioned worktreePath on the card/result (base cwd stays the repo).
+  const wtPath = path.join(repoDir, 'worktrees', 'isolated-dev');
+  const isoCalls = [];
+  const isoCards = [];
+  const iso = await executePermanentHire({
+    id: 'isolated-dev', name: 'Isolated Dev', cwd: repoDir, provider: 'omp', isolate: true
+  }, baseDeps({
+    spawnPermanentAgent: async (opts) => {
+      isoCalls.push(opts);
+      return { ok: true, cwd: wtPath, worktreePath: wtPath };
+    },
+    broadcastAgentSpawned: (card) => { isoCards.push(card); }
+  }));
+  assert.equal(iso.ok, true);
+  assert.equal(isoCalls[0].isolate, true);
+  assert.equal(isoCalls[0].cwd, repoDir);
+  assert.equal(isoCalls[0].hive.cwd, repoDir);
+  assert.equal(iso.card.worktreePath, wtPath);
+  assert.equal(iso.card.cwd, wtPath);
+  assert.equal(iso.agent.worktreePath, wtPath);
+  assert.equal(isoCards[0].worktreePath, wtPath);
+
+  // isolate is optional/boolean only; a non-boolean request is rejected.
+  const badIso = await executePermanentHire({ name: 'Bad Iso', isolate: 'yes' }, baseDeps());
+  assert.equal(badIso.ok, false);
+  assert.match(badIso.error, /isolate.*boolean/i);
+  const isoRemote = await executePermanentHire({
+    name: 'Remote Iso', remoteMachineId: 'gpu-box', provider: 'devin', isolate: true
+  }, baseDeps());
+  assert.equal(isoRemote.ok, true);
+  assert.equal(isoRemote.card.worktreePath, undefined);
 });
 
 test('POST /work/hire enforces god-only caller guard and works end-to-end via md-work.cjs hire', async (t) => {

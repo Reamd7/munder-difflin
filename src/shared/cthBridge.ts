@@ -1410,7 +1410,7 @@ export function createCthBridge(transport: CthTransport) {
    *  the floor card from this descriptor since it didn't initiate the hire itself. */
   onHiveAgentSpawned: (
     cb: (rec: {
-      id: string; ptyId?: string; name: string; provider?: string; cwd: string;
+      id: string; ptyId?: string; name: string; provider?: string; cwd: string; project?: string;
       command?: string; model?: string; role?: string; worktreePath?: string;
       character?: string; accent?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string;
     }) => void

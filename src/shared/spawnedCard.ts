@@ -24,6 +24,8 @@ export interface SpawnedCardInput {
   /** The request's or the registry's provider, if any. Explicit wins. */
   provider?: unknown;
   cwd?: string;
+  /** Base project name (the repo folder), even when cwd is an isolated worktree. */
+  project?: string;
   /** The command LINE as authored (may carry flags). */
   command?: string;
   /** argv main actually spawned with, when it differs from the command line. */
@@ -43,6 +45,7 @@ export interface SpawnedCard {
   name: string;
   provider: AgentProvider;
   cwd: string;
+  project?: string;
   command?: string;
   model?: string;
   role?: string;
@@ -77,6 +80,7 @@ export function spawnedCard(input: SpawnedCardInput): SpawnedCard {
     name: input.name?.trim() || input.id,
     provider: inferAgentProvider(input.command, input.provider),
     cwd: input.cwd ?? '',
+    ...(input.project ? { project: input.project } : {}),
     command: input.command,
     // The command line is what a restore replays, so it is asked first.
     model: modelFromArgs(tokens.slice(1)) ?? modelFromArgs(input.args ?? []),
