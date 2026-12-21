@@ -9,8 +9,9 @@
  * 127.0.0.1 port and uses an in-memory bearer token (MD_WORK_TOKEN) that changes
  * every app restart. Its built-in A2A endpoint (`/.well-known/agent.json` and
  * `/a2a`) is reachable on the same loopback server without that token, so this
- * bridge discovers the live Super-Agent port via lsof + agent card and never
- * stores MD_WORK_TOKEN. If the app restarts, the next discovery finds the new port.
+ * bridge discovers the live Super-Agent port via lsof (Unix) / netstat (Windows)
+ * + agent card and never stores MD_WORK_TOKEN. If the app restarts, the next
+ * discovery finds the new port.
  *
  * Requires:
  *   - hifox CLI (preview-v2 external-agent build) with a logged-in --agent-profile
@@ -51,13 +52,31 @@ function scrub(s) {
   return String(s ?? '').replace(/\b(hfa|hfx|xwa|sk)_[A-Za-z0-9_-]+/g, '<redacted>');
 }
 
+function killChildTree(child) {
+  if (process.platform === 'win32' && child.pid) {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    killer.on('error', () => {
+      try { child.kill(); } catch { /* already exited */ }
+    });
+    return;
+  }
+  child.kill('SIGTERM');
+}
+
 function run(cmd, args, { input, env, timeoutMs = 60_000 } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { env: env ?? hifoxEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, {
+      env: env ?? hifoxEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeoutMs);
+    const timer = setTimeout(() => { timedOut = true; killChildTree(child); }, timeoutMs);
     child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
     child.on('error', (err) => { clearTimeout(timer); resolve({ code: -1, stdout, stderr: String(err), timedOut }); });
@@ -121,6 +140,36 @@ function parseJsonLoose(text) {
 let mdBase = null;
 let mdLastLookup = 0;
 
+function parseNetstatLoopbackPorts(output) {
+  const ports = new Set();
+  for (const line of String(output ?? '').split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 4 || parts[0].toUpperCase() !== 'TCP') continue;
+    const local = parts[1];
+    const foreign = parts[2];
+    const state = (parts[3] || '').toUpperCase();
+    // Matching foreign 0.0.0.0:0 / [::]:0 avoids relying on localized Windows state strings.
+    const isListening = foreign === '0.0.0.0:0' || foreign === '[::]:0' || state === 'LISTENING';
+    if (!isListening) continue;
+    const m = local.match(/^(?:127\.0\.0\.1|\[::1\]):(\d+)$/);
+    if (m) ports.add(Number(m[1]));
+  }
+  return [...ports];
+}
+
+function windowsLoopbackPorts() {
+  return new Promise((resolve) => {
+    const child = spawn('netstat', ['-ano'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d.toString(); });
+    child.on('error', () => resolve([]));
+    child.on('close', () => resolve(parseNetstatLoopbackPorts(out)));
+  });
+}
+
 function lsofLoopbackPorts() {
   return new Promise((resolve) => {
     const child = spawn('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fn'], { stdio: ['ignore', 'pipe', 'ignore'] });
@@ -129,7 +178,7 @@ function lsofLoopbackPorts() {
     child.on('error', () => resolve([]));
     child.on('close', () => {
       const ports = new Set();
-      for (const line of out.split('\n')) {
+      for (const line of out.split(/\r?\n/)) {
         if (!line.startsWith('n')) continue;
         const m = line.match(/^n(?:127\.0\.0\.1|\[::1\]):(\d+)$/);
         if (m) ports.add(Number(m[1]));
@@ -137,6 +186,10 @@ function lsofLoopbackPorts() {
       resolve([...ports]);
     });
   });
+}
+
+function listLoopbackPorts() {
+  return process.platform === 'win32' ? windowsLoopbackPorts() : lsofLoopbackPorts();
 }
 
 async function probeSuperAgent(base) {
@@ -153,12 +206,17 @@ async function probeSuperAgent(base) {
 }
 
 async function discoverMunderBase() {
-  const candidates = [];
   const envBase = (process.env.MD_WORK_ENDPOINT || '').replace(/\/+$/, '');
-  if (envBase) candidates.push(envBase);
-  for (const port of await lsofLoopbackPorts()) candidates.push(`http://127.0.0.1:${port}`);
-  for (const base of [...new Set(candidates)]) {
-    if (await probeSuperAgent(base)) return base;
+  if (envBase && await probeSuperAgent(envBase)) return envBase;
+  const candidates = [...new Set(
+    (await listLoopbackPorts()).map((port) => `http://127.0.0.1:${port}`)
+  )].filter((base) => base !== envBase);
+  const batchSize = 8;
+  for (let i = 0; i < candidates.length; i += batchSize) {
+    const batch = candidates.slice(i, i + batchSize);
+    const hits = await Promise.all(batch.map(async (base) => ((await probeSuperAgent(base)) ? base : null)));
+    const found = hits.find(Boolean);
+    if (found) return found;
   }
   return null;
 }
@@ -531,7 +589,8 @@ async function drainLoop() {
   }
 }
 
-for (const sig of ['SIGINT', 'SIGTERM']) {
+const signals = process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM'];
+for (const sig of signals) {
   process.on(sig, () => {
     if (stopping) process.exit(0);
     stopping = true;
