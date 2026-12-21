@@ -23,6 +23,7 @@ import { type ContextRule } from '../../../shared/triggers';
 import type { AgentProvider } from '../../../shared/agentProvider';
 import { bridgeOf, providerPreset } from '../../../shared/agentProvider';
 import { isDurableRole, preferredAgentRole, roleForHiveSpawn } from '../../../shared/agentRole';
+import { leadConfigsEqual } from '@shared/orgHierarchy';
 import { inboxNudgeText, isInboxNudge, wakesReceiver } from '../../../shared/hiveNudge';
 import { isHandoffRequest } from '../../../shared/switchClear';
 import { isSteer } from '../../../shared/inboxThread';
@@ -478,11 +479,27 @@ export function useHive(config: HarnessConfig | null): void {
     const read = () => { void window.cth.hiveRegistry().then((reg) => {
       if (stopped) return;
       for (const row of useStore.getState().agents) {
-        const fact = reg.agents[row.id] as { sleeping?: boolean; waking?: boolean } | undefined;
+        const fact = reg.agents[row.id] as {
+          sleeping?: boolean;
+          waking?: boolean;
+          parentId?: string | null;
+          tier?: import('@shared/orgHierarchy').AgentTier;
+          departmentId?: string | null;
+          leadConfig?: import('@shared/orgHierarchy').HiveLeadConfig;
+        } | undefined;
         const asleep = fact?.sleeping === true;
         const waking = fact?.waking === true;
-        if (row.sleeping !== asleep || !!row.waking !== waking) useStore.getState().updateAgent(row.id, {
-          sleeping: asleep, waking, ...(asleep ? { exit: undefined, status: 'sleeping', action: 'Sleeping' } : row.status === 'sleeping' ? { status: 'idle', action: 'idle' } : {})
+        const orgChanged = !!fact && (
+          row.parentId !== fact.parentId ||
+          row.tier !== fact.tier ||
+          row.departmentId !== fact.departmentId ||
+          !leadConfigsEqual(row.leadConfig, fact.leadConfig)
+        );
+        if (row.sleeping !== asleep || !!row.waking !== waking || orgChanged) useStore.getState().updateAgent(row.id, {
+          sleeping: asleep,
+          waking,
+          ...(fact ? { parentId: fact.parentId, tier: fact.tier, departmentId: fact.departmentId, leadConfig: fact.leadConfig } : {}),
+          ...(asleep ? { exit: undefined, status: 'sleeping', action: 'Sleeping' } : row.status === 'sleeping' ? { status: 'idle', action: 'idle' } : {})
         });
       }
     }).catch(() => {}); };

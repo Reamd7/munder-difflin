@@ -33,6 +33,8 @@ import { useHasTerminalDraft, disposeTerminal, reflowTerminal, notifyThemeChange
 import { useAppTheme, toggleAppTheme } from '@/design/theme';
 import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
+import type { HiveDepartment } from '@shared/orgHierarchy';
+import { OrgRosterView, RosterModeSwitcher, WorktreeRosterView, readRosterViewMode, saveRosterViewMode, type RosterViewMode } from './OrgRosterView';
 import { windowBarRef } from '@/design/windowChrome';
 
 /** Roster rail width. A fixed 232px is right on a 14" laptop but reads as a
@@ -208,6 +210,28 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
       return next;
     });
   };
+  const [rosterMode, setRosterMode] = useState<RosterViewMode>(() => readRosterViewMode());
+  const changeRosterMode = (next: RosterViewMode): void => {
+    setRosterMode(next);
+    saveRosterViewMode(next);
+  };
+  const [hiveDepts, setHiveDepts] = useState<HiveDepartment[]>([]);
+  const [hiveGodId, setHiveGodId] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const loadReg = () => {
+      window.cth.hiveRegistry?.().then((reg) => {
+        if (!alive || !reg) return;
+        setHiveDepts(Array.isArray(reg.departments) ? reg.departments : []);
+        setHiveGodId(reg.godId ?? null);
+      }).catch(() => { /* best-effort */ });
+    };
+    loadReg();
+    const onChanged = () => loadReg();
+    window.addEventListener('cth:hive-registry-changed', onChanged);
+    const iv = setInterval(loadReg, 5000);
+    return () => { alive = false; window.removeEventListener('cth:hive-registry-changed', onChanged); clearInterval(iv); };
+  }, []);
   // One function each for the life of the screen (the rows are memoised):
   // the drop reads the dragged id off a ref rather than closing over state.
   const dragIdRef = useRef<string | null>(null);
@@ -483,39 +507,56 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
             </button>
           </div>
 
+          <RosterModeSwitcher mode={rosterMode} onChange={changeRosterMode} />
+
           {menu.element}
           <div className="cth-scroll-hidden" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 0' }}>
-            {/* The god agent runs the floor rather than a checkout, so it gets no
-                repository header — it sits alone at the top of the roster. */}
-            {gods.map(rowFor)}
-            {groups.map(([repoKey, { label, members }]) => (
-              // Repos are the roster's real structure, so they get real
-              // separation — a hairline plus air above, not just a label.
-              <div key={repoKey} style={{ marginTop: 16, paddingTop: 10, borderTop: '1px solid var(--cth-ink-300)' }}>
-                <div
-                  title={repoKey}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 6,
-                    padding: '0 10px 6px',
-                    fontFamily: 'var(--cth-font-label)',
-                    fontSize: scale.group, lineHeight: 1.5,
-                    color: 'var(--cth-ink-500)'
-                  }}
-                >
-                  {/* Native 16px, never a fraction of it: this is pixel art on
-                      a 16-unit grid, so squeezing it to match a 7px label
-                      merged the outline into mush. Dimmed instead of shrunk. */}
-                  <span style={{ flexShrink: 0, display: 'inline-flex', opacity: 0.7 }}>
-                    <Icon name="folder" size={scale.group >= 13 ? 2 : 1} />
-                  </span>
-                  <span style={{
-                    minWidth: 0,
-                    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
-                  }}>{label.toUpperCase()}</span>
-                </div>
-                {members.map(rowFor)}
-              </div>
-            ))}
+            {rosterMode === 'org' ? (
+              <OrgRosterView
+                departments={hiveDepts}
+                godId={hiveGodId}
+                activeId={agent?.id ?? null}
+                renderFullRow={rowFor}
+                onOpen={openAgent}
+                onContextMenu={menu.open}
+              />
+            ) : rosterMode === 'worktree' ? (
+              <WorktreeRosterView renderFullRow={rowFor} />
+            ) : (
+              <>
+                {/* The god agent runs the floor rather than a checkout, so it gets no
+                    repository header — it sits alone at the top of the roster. */}
+                {gods.map(rowFor)}
+                {groups.map(([repoKey, { label, members }]) => (
+                  // Repos are the roster's real structure, so they get real
+                  // separation — a hairline plus air above, not just a label.
+                  <div key={repoKey} style={{ marginTop: 16, paddingTop: 10, borderTop: '1px solid var(--cth-ink-300)' }}>
+                    <div
+                      title={repoKey}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 6,
+                        padding: '0 10px 6px',
+                        fontFamily: 'var(--cth-font-label)',
+                        fontSize: scale.group, lineHeight: 1.5,
+                        color: 'var(--cth-ink-500)'
+                      }}
+                    >
+                      {/* Native 16px, never a fraction of it: this is pixel art on
+                          a 16-unit grid, so squeezing it to match a 7px label
+                          merged the outline into mush. Dimmed instead of shrunk. */}
+                      <span style={{ flexShrink: 0, display: 'inline-flex', opacity: 0.7 }}>
+                        <Icon name="folder" size={scale.group >= 13 ? 2 : 1} />
+                      </span>
+                      <span style={{
+                        minWidth: 0,
+                        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
+                      }}>{label.toUpperCase()}</span>
+                    </div>
+                    {members.map(rowFor)}
+                  </div>
+                ))}
+              </>
+            )}
           </div>
 
           {/* Last session's team, same as the floor strip — pinned to the bottom

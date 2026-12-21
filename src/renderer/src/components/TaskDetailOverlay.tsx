@@ -96,6 +96,8 @@ export function TaskDetailOverlay() {
       task={task}
       all={tasks}
       assigneeName={nameFor(task.assignee)}
+      nameFor={nameFor}
+      onOpenTask={(id) => useStore.getState().openTaskDetail(id)}
       superagentDetail={saDetail}
       onRedispatch={saDetail ? () => void redispatch() : undefined}
       onRefreshSuperagent={saDetail ? () => void refresh() : undefined}

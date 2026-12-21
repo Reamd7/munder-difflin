@@ -127,6 +127,11 @@ export interface Agent {
   remoteMachineId?: string;
   remoteMachineName?: string;
   remoteMachineMode?: 'ssh' | 'agent';
+  /** Optional multi-level org hierarchy fields mirrored from hive registry.json. */
+  parentId?: string | null;
+  tier?: import('@shared/orgHierarchy').AgentTier;
+  departmentId?: string | null;
+  leadConfig?: import('@shared/orgHierarchy').HiveLeadConfig;
 }
 
 export interface FeedEntry {

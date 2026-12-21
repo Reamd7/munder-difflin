@@ -19,6 +19,7 @@
 
 import { isLive } from './agentLive';
 import { askClosed } from './humanAsk';
+import { isWithinSubtree, type HiveDepartment, type OrgAgentLike } from './orgHierarchy';
 
 /** The one field of a humanQA entry the scoping reads besides its state. */
 export interface AskEntryLike { q?: unknown; a?: string; dismissedAt?: string; from?: string }
@@ -93,4 +94,46 @@ export function asksFor<T extends WaitingTaskLike>(waiting: readonly T[], agentI
 
 export function askMeBadge(waiting: readonly WaitingTaskLike[], agentId: string, agentName?: string, isGod = false): AskMeBadge {
   return { total: waiting.length, mine: asksFor(waiting, agentId, agentName, isGod).length };
+}
+
+/**
+ * Escalation-aware Ask Me scoping for multi-level orgs:
+ *   - `god`: owns global/unassigned asks + its own asks.
+ *   - `lead`: owns its own asks PLUS asks from any agent strictly within its subtree/department.
+ *   - regular member: owns only its own asks.
+ */
+export function asksForSubtree<T extends WaitingTaskLike>(
+  waiting: readonly T[],
+  agentId: string,
+  agents: Record<string, OrgAgentLike>,
+  departments: readonly HiveDepartment[] = [],
+  agentName?: string,
+  isGod = false
+): T[] {
+  const me = agents[agentId];
+  const isLead = !isGod && me?.tier === 'lead';
+  return waiting.filter((w) => {
+    if (ownsAsk(w, agentId, agentName ?? me?.name, isGod)) return true;
+    if (!isLead) return false;
+    const who = askerOf(w);
+    if (!who) return false;
+    const whoLow = who.toLowerCase();
+    const matched = Object.keys(agents).find((id) => id.toLowerCase() === whoLow)
+      ?? Object.keys(agents).find((id) => (agents[id]?.name ?? '').trim().toLowerCase() === whoLow);
+    return matched ? isWithinSubtree(agents, agentId, matched, departments) : false;
+  });
+}
+
+export function askMeBadgeForSubtree(
+  waiting: readonly WaitingTaskLike[],
+  agentId: string,
+  agents: Record<string, OrgAgentLike>,
+  departments: readonly HiveDepartment[] = [],
+  agentName?: string,
+  isGod = false
+): AskMeBadge {
+  return {
+    total: waiting.length,
+    mine: asksForSubtree(waiting, agentId, agents, departments, agentName, isGod).length
+  };
 }

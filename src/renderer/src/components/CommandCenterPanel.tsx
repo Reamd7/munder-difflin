@@ -17,6 +17,8 @@ import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool'
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
+import { AgentOrgEditor, DepartmentsManager } from './OrgConfigSection';
+import type { HiveDepartment } from '@shared/orgHierarchy';
 import { useFleetTelemetry } from '@/hooks/useTelemetry';
 import { COMMAND_GROUPS } from '@shared/claudeCommands';
 import { roleForHiveSpawn } from '@shared/agentRole';
@@ -703,6 +705,22 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
     });
   };
 
+  const [departments, setDepartments] = useState<HiveDepartment[]>([]);
+  const [hiveGodId, setHiveGodId] = useState<string>('god');
+  const reloadDepartments = () => {
+    void window.cth.hiveRegistry?.().then((reg) => {
+      if (!reg) return;
+      setDepartments(Array.isArray(reg.departments) ? reg.departments : []);
+      if (reg.godId) setHiveGodId(reg.godId);
+    }).catch(() => { /* best-effort */ });
+  };
+  useEffect(() => {
+    reloadDepartments();
+    const onChanged = () => reloadDepartments();
+    window.addEventListener('cth:hive-registry-changed', onChanged);
+    return () => window.removeEventListener('cth:hive-registry-changed', onChanged);
+  }, []);
+
   return (
     <Scroll>
       <Section title={t('commandCenter.dispatchViaMichael', { godName: godName.toUpperCase() })}>
@@ -734,6 +752,12 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       </Section>
 
       <Section title={t('commandCenter.agents')}>
+        <DepartmentsManager
+          agents={agents}
+          departments={departments}
+          godId={hiveGodId}
+          onChanged={reloadDepartments}
+        />
         {agents.map((a) => {
           const agentProvider = inferAgentProvider(a.command, a.provider);
           const agentPreset = providerPreset(agentProvider);
@@ -1055,6 +1079,13 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                 </PixelButton>
               </div>
             )}
+            <AgentOrgEditor
+              agent={a}
+              agents={agents}
+              departments={departments}
+              godId={hiveGodId}
+              onSaved={reloadDepartments}
+            />
           </div>
           );
         })}

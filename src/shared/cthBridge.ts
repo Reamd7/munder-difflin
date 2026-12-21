@@ -128,6 +128,10 @@ export interface HiveAgentMeta {
   isAssistant?: boolean;
   remoteMachineId?: string;
   remoteCwd?: string;
+  parentId?: string | null;
+  tier?: import('./orgHierarchy').AgentTier;
+  departmentId?: string | null;
+  leadConfig?: import('./orgHierarchy').HiveLeadConfig;
 }
 
 export interface HiveMessage {
@@ -168,6 +172,7 @@ export interface VoiceMessage {
 
 export interface HiveRegistry {
   godId: string | null;
+  departments?: import('./orgHierarchy').HiveDepartment[];
   /** `archived` agents have had their terminal closed — retained + flagged, not
    *  deleted; only live-PTY agents are 'active'. */
   agents: Record<string, HiveAgentMeta & {
@@ -1147,6 +1152,20 @@ export function createCthBridge(transport: CthTransport) {
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:patchAgentRole', id, role),
+  /** Update an agent's optional org hierarchy metadata (`parentId`, `tier`, `departmentId`, `leadConfig`). */
+  hiveSetAgentOrg: (
+    id: string,
+    patch: {
+      parentId?: string | null;
+      tier?: import('./orgHierarchy').AgentTier;
+      departmentId?: string | null;
+      leadConfig?: import('./orgHierarchy').HiveLeadConfig | null;
+    }
+  ): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('hive:setAgentOrg', id, patch),
+  /** Save the optional departments / squads list in hive registry.json. */
+  hiveSaveDepartments: (departments: import('./orgHierarchy').HiveDepartment[]): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('hive:saveDepartments', departments),
   /** Rename an agent's display name. Its id, hive directory, and PTY are unchanged. */
   hiveRenameAgent: (id: string, name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
     ipcRenderer.invoke('hive:renameAgent', id, name),

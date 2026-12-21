@@ -73,6 +73,16 @@ import { codexAgentConfig } from '../shared/codexAgentConfig';
 import { codexNetworkToml, codexWritableRootsToml } from '../shared/codexRemote';
 import { codexWindowsSandboxToml } from '../shared/codexWindowsSandbox';
 import { resolveGodName } from '../shared/godIdentity';
+import {
+  buildLeadPromptLines,
+  isWithinSubtree,
+  resolveBounceTarget,
+  validateAgentOrgPatch,
+  validateDepartments,
+  type AgentTier,
+  type HiveDepartment,
+  type HiveLeadConfig
+} from '../shared/orgHierarchy';
 import { injectManagedSkillsFromDir } from './superagent/managedSkills';
 import {
   AGENT_IGNORE_LINES, HIVE_IGNORE_LINES, REPO_SIZE_WARN_BYTES, boundGcMemory, ignoreOversized,
@@ -230,6 +240,12 @@ export interface HiveTask {
    *  done-summary reply is posted back into. Consumed OUTBOUND only; populating
    *  it is the inbound/kanban side's job and does not affect routing. */
   slack?: { channel: string; thread_ts: string };
+  /** Optional parent task id for native sub-task hierarchies (roll-up only; never auto-closes parent). */
+  parentId?: string | null;
+  /** Optional department / squad id that owns this task. */
+  departmentId?: string | null;
+  /** Optional external ticket reference (e.g. HiFox `HF-17890`). */
+  externalKey?: string;
   /** Set when this task originated from a generic webhook POST. Stores the SHA-256
    *  of the capability token (never the raw token — that's returned to the caller
    *  once and never persisted), so a GET status lookup can match by hashing the
@@ -253,6 +269,14 @@ export interface AgentMeta {
   remoteMachineId?: string;
   /** Working directory on the remote host (never expanded against local Windows/macOS paths). */
   remoteCwd?: string;
+  /** Optional org hierarchy parent agent id (`godId` for direct reports, a lead id for squad members). */
+  parentId?: string | null;
+  /** Optional org hierarchy tier (`root`, `lead`, `member`, `temp`). */
+  tier?: AgentTier;
+  /** Optional department / squad id (unset = boss direct report when `parentId === godId`). */
+  departmentId?: string | null;
+  /** Optional default engine/model/concurrency settings for a lead's direct children. */
+  leadConfig?: HiveLeadConfig;
 }
 
 export interface RegistryAgent extends AgentMeta {
@@ -307,6 +331,8 @@ export interface RegistryAgent extends AgentMeta {
 export interface Registry {
   godId: string | null;
   agents: Record<string, RegistryAgent>;
+  /** Optional departments / squads (orthogonal to repo checkout / worktree). */
+  departments?: HiveDepartment[];
   /** 'person' once the 0.5.7 archived flags were moved to the 0.5.8 meaning
    *  (migrateArchivedMeaning). Absent on a registry 0.5.8 has not opened yet. */
   archivedMeaning?: 'person';
@@ -1636,7 +1662,16 @@ export class HiveManager {
       meta = { ...meta, cwd: expandTilde(meta.cwd) };
     }
     const role = preferredAgentRole(meta.role, prev?.role, !!meta.isGod);
-    meta = { ...meta, role };
+    // Preserve org hierarchy metadata from `prev` BEFORE writing identity.md so a
+    // respawn never wipes a lead's scope/governance lines from identity.md.
+    meta = {
+      ...meta,
+      role,
+      parentId: meta.parentId !== undefined ? meta.parentId : prev?.parentId,
+      tier: meta.tier !== undefined ? meta.tier : prev?.tier,
+      departmentId: meta.departmentId !== undefined ? meta.departmentId : prev?.departmentId,
+      leadConfig: meta.leadConfig !== undefined ? meta.leadConfig : prev?.leadConfig
+    };
 
     const identity = join(dir, 'identity.md');
     writeFileSync(identity, this.identityText(meta), 'utf8'); // refresh on each spawn
@@ -2002,6 +2037,94 @@ export class HiveManager {
       writeFileSync(join(this.agentDir(id), 'identity.md'), this.identityText(agent), 'utf8');
       this.appendLog({ kind: 'role', agentId: id, role: next });
       this.commit(`hive: role ${id}`);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** Update an agent's optional org hierarchy fields (`parentId`, `tier`, `departmentId`, `leadConfig`). */
+  setAgentOrg(
+    id: string,
+    patch: { parentId?: string | null; tier?: AgentTier; departmentId?: string | null; leadConfig?: HiveLeadConfig | null }
+  ): { ok: boolean; error?: string } {
+    const root = this.root();
+    if (!root) return { ok: false, error: 'hive disabled' };
+    try {
+      const reg = this.registry();
+      const validated = validateAgentOrgPatch(reg.agents, id, patch, reg.godId);
+      if (!validated.ok) return { ok: false, error: validated.error };
+      const { clean } = validated;
+      const agent = reg.agents[id];
+      const prevParent = agent.parentId;
+      const prevDept = agent.departmentId;
+      if ('parentId' in clean) agent.parentId = clean.parentId ?? undefined;
+      if ('tier' in clean) agent.tier = clean.tier;
+      if ('departmentId' in clean) agent.departmentId = clean.departmentId ?? undefined;
+      if ('leadConfig' in clean) agent.leadConfig = clean.leadConfig ?? undefined;
+      agent.lastSeen = Date.now();
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
+      const refreshIds = new Set<string>([id]);
+      if (prevParent && reg.agents[prevParent]?.tier === 'lead') refreshIds.add(prevParent);
+      if (agent.parentId && reg.agents[agent.parentId]?.tier === 'lead') refreshIds.add(agent.parentId);
+      for (const d of reg.departments ?? []) {
+        if (d.leadId && (d.id === prevDept || d.id === agent.departmentId)) refreshIds.add(d.leadId);
+      }
+      for (const rid of refreshIds) {
+        try {
+          const dir = this.agentDir(rid);
+          if (existsSync(dir) && reg.agents[rid]) {
+            writeFileSync(join(dir, 'identity.md'), this.identityText(reg.agents[rid], reg), 'utf8');
+          }
+        } catch { /* best-effort */ }
+      }
+      this.commit(`hive: org ${id}`);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** Replace the optional departments list in registry.json, clearing dangling `departmentId`s
+   *  on removed departments so they never resurrect as implicit broken departments. */
+  saveDepartments(departments: HiveDepartment[]): { ok: boolean; error?: string } {
+    const root = this.root();
+    if (!root) return { ok: false, error: 'hive disabled' };
+    try {
+      const reg = this.registry();
+      const validated = validateDepartments(departments, reg.agents);
+      if (!validated.ok) return { ok: false, error: validated.error };
+      const prevDepts = reg.departments ?? [];
+      const prevIds = new Set(prevDepts.map((d) => d.id));
+      const nextIds = new Set(validated.departments.map((d) => d.id));
+      const removedIds = new Set([...prevIds].filter((id) => !nextIds.has(id)));
+      reg.departments = validated.departments;
+
+      const refreshIds = new Set<string>();
+      for (const d of prevDepts) {
+        if (d.leadId && reg.agents[d.leadId]) refreshIds.add(d.leadId);
+      }
+      for (const d of validated.departments) {
+        if (d.leadId && reg.agents[d.leadId]) refreshIds.add(d.leadId);
+      }
+      if (removedIds.size > 0) {
+        for (const [id, agent] of Object.entries(reg.agents)) {
+          if (agent.departmentId && removedIds.has(agent.departmentId)) {
+            agent.departmentId = undefined;
+            refreshIds.add(id);
+          }
+        }
+      }
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
+      for (const rid of refreshIds) {
+        try {
+          const dir = this.agentDir(rid);
+          if (existsSync(dir) && reg.agents[rid]) {
+            writeFileSync(join(dir, 'identity.md'), this.identityText(reg.agents[rid], reg), 'utf8');
+          }
+        } catch { /* best-effort */ }
+      }
+      this.commit('hive: departments');
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -2637,7 +2760,7 @@ export class HiveManager {
     return true;
   }
 
-  private identityText(meta: AgentMeta): string {
+  private identityText(meta: AgentMeta, regOverride?: Registry): string {
     const caps = (meta.capabilities ?? []).join(', ') || '—';
     return [
       `# ${meta.name} (${meta.id})`,
@@ -2647,6 +2770,22 @@ export class HiveManager {
       `- Working directory: ${meta.cwd}`,
       meta.isGod ? '- You are the **god / orchestrator**. You run the floor — keep awareness of the whole team, delegate execution, and personally own only the important calls (decomposition, sign-offs, conflicts, integration), not the grunt work.' : '',
       meta.isGod ? '- Monitor the team with `fleet.json` (live per-agent status/tokens/cost/breaker) and `registry.json`; full command reference in `COMMANDS.md`. `claude agents` does NOT list your hive siblings.' : '',
+      ...(!meta.isGod && meta.tier === 'lead'
+        ? (() => {
+            const reg = regOverride ?? this.registry();
+            const depts = reg.departments ?? [];
+            // Only include live, non-archived, non-stopped, non-temp direct members to avoid prompt bloat.
+            const liveDirectTeam = Object.values(reg.agents).filter((a) =>
+              isLive(a) &&
+              a.role !== 'temp' &&
+              a.tier !== 'temp' &&
+              !isTempAgentId(a.id) &&
+              isWithinSubtree(reg.agents, meta.id, a.id, depts) &&
+              (a.parentId === meta.id || (!a.parentId && !!a.departmentId && depts.some((d) => d.leadId === meta.id && d.id === a.departmentId)))
+            );
+            return buildLeadPromptLines({ agent: meta, departments: depts, directMembers: liveDirectTeam, godId: reg.godId ?? 'god' });
+          })()
+        : []),
       ''
     ].filter(Boolean).join('\n');
   }
@@ -2915,7 +3054,7 @@ export class HiveManager {
    *  Agents cannot move hops past the cap (normalize clamps what they wrote),
    *  so this fuse fires only on a real relay loop, a bounced mail that keeps
    *  coming back undeliverable (public #563). */
-  private bounceToGod(msg: HiveMessage, godId: string, subject: string): void {
+  private bounceToGod(msg: HiveMessage, godId: string, subject: string, reg?: Registry): void {
     const hops = msg.hops + 1;
     if (hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
@@ -2923,7 +3062,24 @@ export class HiveManager {
       this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
       return;
     }
-    this.deliver({ ...msg, hops, to: godId, subject }, godId);
+    const target = reg
+      ? resolveBounceTarget(
+          reg.agents,
+          msg.from,
+          godId,
+          reg.departments,
+          (provider) => canReceiveInbox(provider as AgentProvider | undefined),
+          (id) => Boolean(reg.agents[id] && this.hasNoSession(id, reg.agents[id]))
+        )
+      : godId;
+    const ok = this.deliver({ ...msg, hops, to: target, subject }, target);
+    // If bouncing to a non-god lead failed (e.g. missing inbox), fall back to god so mail is never lost.
+    if (!ok && target !== godId) {
+      const godOk = this.deliver({ ...msg, hops, to: godId, subject }, godId);
+      if (!godOk) this.appendLog({ kind: 'drop', reason: 'no-inbox', from: msg.from, to: godId, id: msg.id });
+    } else if (!ok) {
+      this.appendLog({ kind: 'drop', reason: 'no-inbox', from: msg.from, to: target, id: msg.id });
+    }
   }
 
   /** Inject a message directly (used by the orchestrator / UI / tests). */
@@ -2964,7 +3120,7 @@ export class HiveManager {
       // unread for hours). Bounce such mail to god instead, so the sender's intent
       // surfaces immediately and nothing is silently lost.
       if (reg.agents[t]?.isAssistant) {
-        this.bounceToGod(msg, godId, `[bounced — "${t}" is the send-only prep assistant; route work to a real agent] ${msg.subject}`);
+        this.bounceToGod(msg, godId, `[bounced — "${t}" is the send-only prep assistant; route work to a real agent] ${msg.subject}`, reg);
         continue;
       }
       // An ARCHIVED recipient (its terminal is gone) still has an inbox, so the
@@ -3017,7 +3173,7 @@ export class HiveManager {
       // (the bounce target).
       if (!demandDelivery && t !== godId && !canReceiveInbox(reg.agents[t]?.provider)) {
         if (!this.emitTerminalHandoff(msg, t)) {
-          this.bounceToGod(msg, godId, `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a hookless CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`);
+          this.bounceToGod(msg, godId, `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a hookless CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`, reg);
         } else delivered.push(t);
         continue;
       }
@@ -3029,7 +3185,7 @@ export class HiveManager {
       const proxyDesc = bridgeOf(reg.agents[t]?.provider);
       if (!demandDelivery && t !== godId && proxyDesc?.kind === 'proxy' && proxyDesc.inboxDelivery === 'terminal') {
         if (!this.emitTerminalHandoff(msg, t)) {
-          this.bounceToGod(msg, godId, `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a proxy-tier CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`);
+          this.bounceToGod(msg, godId, `[undeliverable — "${t}" runs ${reg.agents[t]?.provider ?? 'a proxy-tier CLI'} and the terminal handoff failed (renderer unavailable); relay this to it] ${msg.subject}`, reg);
         } else delivered.push(t);
         continue;
       }
@@ -3043,7 +3199,7 @@ export class HiveManager {
       // hop-cap one and bounce to god, mirroring the undeliverable bounces above.
       this.appendLog({ kind: 'drop', reason: 'no-inbox', from: msg.from, to: t, id: msg.id });
       if (t !== godId) {
-        this.bounceToGod(msg, godId, `[undeliverable — no agent "${t}" on this floor; check the id against the roster] ${msg.subject}`);
+        this.bounceToGod(msg, godId, `[undeliverable — no agent "${t}" on this floor; check the id against the roster] ${msg.subject}`, reg);
       }
     }
     this.appendLog({ kind: 'message', from: msg.from, to: msg.to, act: msg.act, subject: msg.subject, id: msg.id, delivered });

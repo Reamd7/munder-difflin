@@ -103,6 +103,7 @@ import { SlackSocketClient, slackConnectionsOpenTest } from './slackSocket';
 import { SlackStartRetry, slackStartFailedText } from './slackStartRetry';
 import { SLACK_BOT_SCOPES, SLACK_LINE_OFF_REASON, SLACK_MODES, SLACK_PROACTIVE_OFF_REASON, resolveCatchupSeconds, resolvePollSeconds, resolveSlackChannels, resolveSlackMode, type SlackMode, type SlackStatus, type SlackTestDraft, type SlackTestResult } from '../shared/slackMode';
 import { selectBroadcastTargets } from '../shared/broadcast';
+import { applyLeadChildDefaults, checkLeadRequestGovernance, resolveLeadChildDefaults } from '../shared/orgHierarchy';
 import { memoryContextBlock, writeMemoryIndex } from './memoryIndex';
 import { appendWorkerHistory, listWorkerHistory, setWorkerHistoryWorktree } from './workerHistory';
 import { startTaskHygiene, stopTaskHygiene } from './taskHygiene';
@@ -1090,15 +1091,22 @@ function askedHandoffFor(agentId: string): string | null {
  *  waiting (a window that was reloading misses a send; each keeps one per agent). */
 function runClearRequests(): void {
   if (!hive.enabled()) return;
-  const dir = clearRequestsDir();
-  if (!dir) return;
-  let names: string[] = [];
-  try { names = readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { names = []; }
-  if (names.length) {
-    const reg = hive.registry();
-    const live = new Set(ptyToAgent.values());
+  const root = hive.root();
+  const rootDir = clearRequestsDir();
+  if (!root || !rootDir) return;
+  const reg = hive.registry();
+  const queues: Array<{ dir: string; requesterId: string }> = [{ dir: rootDir, requesterId: ORCHESTRATOR_ASKER }];
+  for (const [id, meta] of Object.entries(reg.agents)) {
+    if (id !== reg.godId && !meta?.isGod && isLive(meta) && !meta?.isAssistant) {
+      queues.push({ dir: join(root, 'agents', id, CLEAR_REQUESTS_DIR), requesterId: id });
+    }
+  }
+  const live = new Set(ptyToAgent.values());
+  for (const q of queues) {
+    let names: string[] = [];
+    try { names = readdirSync(q.dir).filter((n) => n.endsWith('.json')); } catch { names = []; }
     for (const name of names) {
-      const path = join(dir, name);
+      const path = join(q.dir, name);
       let raw: unknown = null;
       let error: string | null = null;
       try {
@@ -1110,7 +1118,17 @@ function runClearRequests(): void {
       } catch { error = error ?? 'The file is not valid JSON.'; }
       const parsed = error ? { ok: false as const, error } : parseClearRequest(raw, name);
       let refusal: string | null = parsed.ok ? null : parsed.error;
-      if (parsed.ok && reg.agents[parsed.agent]?.sleeping) refusal = 'agent is sleeping; its context is already released';
+      if (parsed.ok && !refusal && q.requesterId !== ORCHESTRATOR_ASKER) {
+        const gov = checkLeadRequestGovernance({
+          agents: reg.agents,
+          requesterId: q.requesterId,
+          targetId: parsed.agent,
+          godId: reg.godId,
+          departments: reg.departments
+        });
+        if (!gov.allowed) refusal = gov.reason ?? 'not permitted';
+      }
+      if (parsed.ok && !refusal && reg.agents[parsed.agent]?.sleeping) refusal = 'agent is sleeping; its context is already released';
       if (parsed.ok && !refusal && localDemandAllowed(parsed.agent, reg.agents[parsed.agent], roster.read(), reg.godId) && !live.has(parsed.agent)) {
         wakeDemand(parsed.agent);
         continue;
@@ -1127,17 +1145,17 @@ function runClearRequests(): void {
       const kept = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
       const body = refusal ? { ...kept, error: refusal } : { ...kept, acceptedAt: new Date().toISOString() };
       try {
-        const to = join(dir, refusal ? '.failed' : '.done');
+        const to = join(q.dir, refusal ? '.failed' : '.done');
         mkdirSync(to, { recursive: true });
         writeFileSync(join(to, `${Date.now()}-${name}`), JSON.stringify(body, null, 2));
         unlinkSync(path);
       } catch { continue; }
       if (refusal || !parsed.ok) {
-        try { hive.appendLog({ kind: 'clear-request-refused', agentId: parsed.ok ? parsed.agent : undefined, error: refusal }); } catch { /* best-effort */ }
+        try { hive.appendLog({ kind: 'clear-request-refused', agentId: parsed.ok ? parsed.agent : undefined, requesterId: q.requesterId, error: refusal }); } catch { /* best-effort */ }
         continue;
       }
       askedClear.ask(parsed.agent);
-      try { hive.appendLog({ kind: 'clear-requested', agentId: parsed.agent, reason: parsed.reason }); } catch { /* best-effort */ }
+      try { hive.appendLog({ kind: 'clear-requested', agentId: parsed.agent, requesterId: q.requesterId, reason: parsed.reason }); } catch { /* best-effort */ }
     }
   }
   for (const agentId of askedClear.waiting()) {
@@ -1160,15 +1178,22 @@ function compactRequestsDir(): string | null {
 }
 function runCompactRequests(): void {
   if (!hive.enabled()) return;
-  const dir = compactRequestsDir();
-  if (!dir) return;
-  let names: string[] = [];
-  try { names = readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { names = []; }
-  if (names.length) {
-    const reg = hive.registry();
-    const live = new Set(ptyToAgent.values());
+  const root = hive.root();
+  const rootDir = compactRequestsDir();
+  if (!root || !rootDir) return;
+  const reg = hive.registry();
+  const queues: Array<{ dir: string; requesterId: string }> = [{ dir: rootDir, requesterId: ORCHESTRATOR_ASKER }];
+  for (const [id, meta] of Object.entries(reg.agents)) {
+    if (id !== reg.godId && !meta?.isGod && isLive(meta) && !meta?.isAssistant) {
+      queues.push({ dir: join(root, 'agents', id, COMPACT_REQUESTS_DIR), requesterId: id });
+    }
+  }
+  const live = new Set(ptyToAgent.values());
+  for (const q of queues) {
+    let names: string[] = [];
+    try { names = readdirSync(q.dir).filter((n) => n.endsWith('.json')); } catch { names = []; }
     for (const name of names) {
-      const path = join(dir, name);
+      const path = join(q.dir, name);
       let raw: unknown = null;
       let error: string | null = null;
       try {
@@ -1180,33 +1205,47 @@ function runCompactRequests(): void {
       } catch { error = error ?? 'The file is not valid JSON.'; }
       const parsed = error ? { ok: false as const, error } : parseClearRequest(raw, name);
       let refusal: string | null = parsed.ok ? null : parsed.error;
-      if (parsed.ok && reg.agents[parsed.agent]?.sleeping) refusal = 'agent is sleeping; nothing to compact';
+      if (parsed.ok && !refusal && q.requesterId !== ORCHESTRATOR_ASKER) {
+        const gov = checkLeadRequestGovernance({
+          agents: reg.agents,
+          requesterId: q.requesterId,
+          targetId: parsed.agent,
+          godId: reg.godId,
+          departments: reg.departments
+        });
+        if (!gov.allowed) refusal = gov.reason ?? 'not permitted';
+      }
+      if (parsed.ok && !refusal && reg.agents[parsed.agent]?.sleeping) refusal = 'agent is sleeping; nothing to compact';
       if (parsed.ok && !refusal && localDemandAllowed(parsed.agent, reg.agents[parsed.agent], roster.read(), reg.godId) && !live.has(parsed.agent)) {
         wakeDemand(parsed.agent);
         continue;
       }
       if (parsed.ok && !refusal) {
         const a = reg.agents[parsed.agent];
-        refusal = askedCompact.refusal(parsed.agent, {
-          known: isLive(a),
-          live: live.has(parsed.agent),
-          canCompact: compactionCommandForProvider(inferAgentProvider(undefined, a?.provider)) !== null
-        });
+        if (q.requesterId !== ORCHESTRATOR_ASKER && (parsed.agent === reg.godId || a?.isGod)) {
+          refusal = 'only the root god agent may compact itself';
+        } else {
+          refusal = askedCompact.refusal(parsed.agent, {
+            known: isLive(a),
+            live: live.has(parsed.agent),
+            canCompact: compactionCommandForProvider(inferAgentProvider(undefined, a?.provider)) !== null
+          });
+        }
       }
       const kept = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
       const body = refusal ? { ...kept, error: refusal } : { ...kept, acceptedAt: new Date().toISOString() };
       try {
-        const to = join(dir, refusal ? '.failed' : '.done');
+        const to = join(q.dir, refusal ? '.failed' : '.done');
         mkdirSync(to, { recursive: true });
         writeFileSync(join(to, `${Date.now()}-${name}`), JSON.stringify(body, null, 2));
         unlinkSync(path);
       } catch { continue; }
       if (refusal || !parsed.ok) {
-        try { hive.appendLog({ kind: 'compact-request-refused', agentId: parsed.ok ? parsed.agent : undefined, error: refusal }); } catch { /* best-effort */ }
+        try { hive.appendLog({ kind: 'compact-request-refused', agentId: parsed.ok ? parsed.agent : undefined, requesterId: q.requesterId, error: refusal }); } catch { /* best-effort */ }
         continue;
       }
       askedCompact.ask(parsed.agent);
-      try { hive.appendLog({ kind: 'compact-requested', agentId: parsed.agent, reason: parsed.reason }); } catch { /* best-effort */ }
+      try { hive.appendLog({ kind: 'compact-requested', agentId: parsed.agent, requesterId: q.requesterId, reason: parsed.reason }); } catch { /* best-effort */ }
     }
   }
   for (const agentId of askedCompact.waiting()) {
@@ -6340,6 +6379,17 @@ ipcMain.handle('hive:patchAgentRole', (_evt, id: unknown, role: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   return hive.patchAgentRole(id, role);
 });
+ipcMain.handle('hive:setAgentOrg', (_evt, id: unknown, patch: unknown) => {
+  if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid id' };
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return { ok: false, error: 'invalid patch' };
+  if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
+  return hive.setAgentOrg(id, patch as Parameters<typeof hive.setAgentOrg>[1]);
+});
+ipcMain.handle('hive:saveDepartments', (_evt, departments: unknown) => {
+  if (!Array.isArray(departments)) return { ok: false, error: 'invalid departments' };
+  if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
+  return hive.saveDepartments(departments as Parameters<typeof hive.saveDepartments>[0]);
+});
 ipcMain.handle('hive:archivedAtBoot', () => bootGate.snapshot());
 ipcMain.handle('hive:heldAtBoot', () => bootGate.heldAtBoot());
 ipcMain.handle('hive:history', (_evt, req: unknown) => historyService.page(req));
@@ -8240,7 +8290,11 @@ function hireRequestsDir(): string | null {
   return root ? join(root, 'hire-requests') : null;
 }
 
-async function hirePermanentAgentFromRouter(req: PermanentHireRequest): Promise<PermanentHireResult> {
+async function hirePermanentAgentFromRouter(
+  req: PermanentHireRequest,
+  sender = 'god',
+  onBeforeNotify?: (agentId: string) => void
+): Promise<PermanentHireResult> {
   await launchEnvReady();
   const cfg = readConfig();
   return executePermanentHire(req, {
@@ -8259,14 +8313,20 @@ async function hirePermanentAgentFromRouter(req: PermanentHireRequest): Promise<
       const hit = all.find((m) => m.id === idOrName.trim() || m.name.trim().toLowerCase() === q);
       return hit ? { id: hit.id, name: hit.name, enabled: hit.enabled, defaultCwd: hit.defaultCwd } : null;
     },
-    spawnPermanentAgent: (opts) => spawnAgentCore(opts, null),
+    spawnPermanentAgent: async (opts) => {
+      const res = await spawnAgentCore(opts, null);
+      if (res.ok && opts.id) {
+        try { onBeforeNotify?.(opts.id); } catch { /* logged by callback */ }
+      }
+      return res;
+    },
     broadcastAgentSpawned: (card) => {
       try { emitRenderer('hive:agentSpawned', card); } catch { /* window torn down */ }
     },
     sendInitialTask: (agentId, subject, body) => {
       try {
         if (!hive.enabled()) return;
-        hive.send({ to: agentId, act: 'request', subject, body }, 'god');
+        hive.send({ to: agentId, act: 'request', subject, body }, sender);
         wakeDemand(agentId);
       } catch (e) {
         console.error('[hire] failed to send initial task:', e);
@@ -8278,29 +8338,57 @@ async function hirePermanentAgentFromRouter(req: PermanentHireRequest): Promise<
   });
 }
 
-async function processHireRequest(filePath: string): Promise<void> {
+async function processHireRequest(filePath: string, from: string = ORCHESTRATOR_ASKER): Promise<void> {
   let raw: PermanentHireRequest;
   try {
     raw = JSON.parse(readFileSync(filePath, 'utf8')) as PermanentHireRequest;
     if (!raw || typeof raw !== 'object') throw new Error('not a JSON object');
   } catch (e) {
     console.error('[hire] unparseable hire-request:', filePath, e);
-    informTempAsker(ORCHESTRATOR_ASKER, '[permanent hire rejected] unparseable request', `Could not parse hire-request ${basename(filePath)} — ${String(e)}`);
+    informTempAsker(from, '[permanent hire rejected] unparseable request', `Could not parse hire-request ${basename(filePath)} — ${String(e)}`);
     archiveRequest(filePath, '.failed');
     return;
   }
-  const res = await hirePermanentAgentFromRouter(raw);
+  const reg = hive.registry();
+  if (from !== ORCHESTRATOR_ASKER) {
+    const requester = reg.agents[from];
+    if (!requester || requester.tier !== 'lead') {
+      const reason = `agent "${from}" is not a lead (tier: 'lead') and cannot hire permanent employees`;
+      archiveRequest(filePath, '.failed');
+      informTempAsker(from, `[permanent hire rejected] ${reason}`, `Hire-request ${basename(filePath)} rejected: ${reason}.`);
+      return;
+    }
+    const leadDefs = resolveLeadChildDefaults(reg.agents, from, reg.departments);
+    raw = applyLeadChildDefaults(raw, leadDefs, false);
+  }
+  const res = await hirePermanentAgentFromRouter(
+    raw,
+    from === ORCHESTRATOR_ASKER ? 'god' : from,
+    from === ORCHESTRATOR_ASKER ? undefined : (newAgentId) => {
+      // Stamp org metadata BEFORE broadcastAgentSpawned and sendInitialTask run!
+      const freshReg = hive.registry();
+      const requester = freshReg.agents[from];
+      const orgRes = hive.setAgentOrg(newAgentId, {
+        parentId: from,
+        departmentId: requester?.departmentId ?? undefined,
+        tier: 'member'
+      });
+      if (!orgRes.ok) {
+        try { hive.appendLog({ kind: 'org-assign-failed', agentId: newAgentId, parentId: from, error: orgRes.error }); } catch { /* log only */ }
+      }
+    }
+  );
   if (res.ok && res.agent) {
     archiveRequest(filePath, '.done', `${res.agent.id}.json`);
     informTempAsker(
-      ORCHESTRATOR_ASKER,
+      from,
       `[permanent employee hired] ${res.agent.name} (${res.agent.id})`,
       `Hired permanent agent "${res.agent.name}" (id: ${res.agent.id}, provider: ${res.agent.provider}${res.agent.model ? `, model: ${res.agent.model}` : ''}, cwd: ${res.agent.cwd}${res.agent.remoteMachineId ? `, remote: ${res.agent.remoteMachineId}` : ''}). It is live on the office floor and ready for inbox dispatches.`
     );
   } else {
     archiveRequest(filePath, '.failed');
     informTempAsker(
-      ORCHESTRATOR_ASKER,
+      from,
       `[permanent hire rejected] ${res.error ?? 'failed'}`,
       `Hire-request ${basename(filePath)} rejected: ${res.error ?? 'unknown error'}.`
     );
@@ -8611,6 +8699,19 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   const objective = typeof raw.objective === 'string' ? raw.objective.trim() : '';
   if (!objective) { fail('missing "objective"'); return; }
 
+  // Check lead/department concurrency cap BEFORE any filesystem/folder side effects.
+  const regForLead = hive.registry();
+  const leadDefs = from !== ORCHESTRATOR_ASKER
+    ? resolveLeadChildDefaults(regForLead.agents, from, regForLead.departments)
+    : null;
+  if (from !== ORCHESTRATOR_ASKER && leadDefs?.maxConcurrentChildren && leadDefs.maxConcurrentChildren > 0) {
+    const runningForLead = [...liveWorkers.values()].filter((w) => w.from === from).length;
+    if (runningForLead >= leadDefs.maxConcurrentChildren) {
+      // Defer without failing or touching disk — retries once a slot frees.
+      return;
+    }
+  }
+
   // One id, one temp, across every queue (0.5.6): the id names the temp's
   // folder, its branch and its mailbox, so an id that is live or was filed
   // before is refused rather than started on top of what the first one left.
@@ -8700,7 +8801,8 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   // and model, read from its saved card (the registry has the provider alone),
   // unless the request names an engine itself.
   const cfgSpawn = readConfig();
-  const engine = cloneEngine(raw, clone ? { ...cloneCard, provider: cloneCard?.provider ?? clone.provider } : null);
+  const rawWithLeadDefaults = applyLeadChildDefaults(raw, leadDefs, Boolean(clone));
+  const engine = cloneEngine(rawWithLeadDefaults, clone ? { ...cloneCard, provider: cloneCard?.provider ?? clone.provider } : null);
   const provider = engine.provider as AgentProvider | undefined;
   const launch = buildWorkerLaunch({
     requestCommand: engine.command,
@@ -8821,9 +8923,22 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
 
   // Register for done-scan / idle-reap / token-cap / safe teardown (pty id == workerId).
   // tokenCap is optional plumbing (default unlimited) — only a positive finite cap is kept.
+  const leadCap = leadDefs?.childTokenCap && leadDefs.childTokenCap > 0 ? leadDefs.childTokenCap : undefined;
   const tokenCap = typeof raw.tokenCap === 'number' && Number.isFinite(raw.tokenCap) && raw.tokenCap > 0
-    ? raw.tokenCap : undefined;
-  liveWorkers.set(workerId, { workerId, reqId, name: meta.name, slack, baseBranch, spawnedAt: Date.now(), tokenCap, request: raw, job: objective, provider: spawnOpts.provider ?? provider, model: modelFromArgs(spawnOpts.args ?? []), effort: effortFromArgs(spawnOpts.args ?? []), from, cloneOf: clone?.id });
+    ? raw.tokenCap : leadCap;
+  liveWorkers.set(workerId, { workerId, reqId, name: meta.name, slack, baseBranch, spawnedAt: Date.now(), tokenCap, request: rawWithLeadDefaults, job: objective, provider: spawnOpts.provider ?? provider, model: modelFromArgs(spawnOpts.args ?? []), effort: effortFromArgs(spawnOpts.args ?? []), from, cloneOf: clone?.id });
+  if (from !== ORCHESTRATOR_ASKER) {
+    // Re-read fresh registry after await so stale pre-spawn departmentId is never persisted.
+    const freshReg = hive.registry();
+    const orgRes = hive.setAgentOrg(workerId, {
+      parentId: from,
+      departmentId: freshReg.agents[from]?.departmentId ?? undefined,
+      tier: 'temp'
+    });
+    if (!orgRes.ok) {
+      try { hive.appendLog({ kind: 'org-assign-failed', agentId: workerId, parentId: from, error: orgRes.error }); } catch { /* log only */ }
+    }
+  }
   if (from === ORCHESTRATOR_ASKER && (raw.origin === 'inbound' || raw.origin === 'slack')) inboundTemps.add(workerId);
 
   // Dispatch the objective via the standard inbox path (zero new transport),
@@ -9117,12 +9232,26 @@ async function ephemeralWorkerTick(): Promise<void> {
     }
 
     // (2b) Process permanent employee hire requests written by god into HIVE_ROOT/hire-requests/
+    //      or by tier:'lead' agents into HIVE_ROOT/agents/<leadId>/hire-requests/.
+    const hireQueues: Array<{ dir: string; from: string }> = [];
     const hireDir = hireRequestsDir();
-    if (maySpawn && hireDir && existsSync(hireDir)) {
-      let hireFiles: string[] = [];
-      try { hireFiles = readdirSync(hireDir).filter((f) => f.endsWith('.json')).sort(); } catch { /* dir vanished */ }
-      for (const f of hireFiles) {
-        await processHireRequest(join(hireDir, f));
+    if (hireDir) hireQueues.push({ dir: hireDir, from: ORCHESTRATOR_ASKER });
+    const hRoot = hive.root();
+    if (hRoot) {
+      for (const [id, agentMeta] of Object.entries(hive.registry().agents)) {
+        if (agentMeta.tier === 'lead' && !agentMeta.isGod && isLive(agentMeta) && !agentMeta.isAssistant) {
+          hireQueues.push({ dir: join(hRoot, 'agents', id, 'hire-requests'), from: id });
+        }
+      }
+    }
+    if (maySpawn) {
+      for (const hq of hireQueues) {
+        if (!existsSync(hq.dir)) continue;
+        let hireFiles: string[] = [];
+        try { hireFiles = readdirSync(hq.dir).filter((f) => f.endsWith('.json')).sort(); } catch { /* dir vanished */ }
+        for (const f of hireFiles) {
+          await processHireRequest(join(hq.dir, f), hq.from);
+        }
       }
     }
 

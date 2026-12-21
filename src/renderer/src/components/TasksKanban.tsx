@@ -7,6 +7,7 @@ import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { TicketDeliverySection } from './TicketDeliverySection';
 import { useRtl } from '@/i18n/useDirection';
 import { openQuestion as openAsk, waitsOnHuman as waitsOnHumanShared } from '@shared/humanAsk';
+import { buildTaskTree, computeSubtaskProgress, type HiveDepartment, type SubtaskProgress } from '@shared/orgHierarchy';
 import type { TicketDetailView, TicketRow } from '@shared/superagent';
 import { PixelButton } from './PixelButton';
 import { PixelPanel } from './PixelPanel';
@@ -72,6 +73,12 @@ export interface HiveTask {
   archivedAt?: string;
   archiveReason?: 'done' | 'stale';
   archiveNote?: string;
+  /** Optional parent task id for sub-task hierarchy (roll-up only; never auto-closes parent). */
+  parentId?: string | null;
+  /** Optional department / squad id that owns this task. */
+  departmentId?: string | null;
+  /** Optional external ticket reference (e.g. HiFox `HF-17890`). */
+  externalKey?: string;
 }
 
 /** The card's currently open question for the human, if any. An entry the human
@@ -158,6 +165,9 @@ export function parseTasks(raw: unknown): HiveTask[] {
       // Set only when the card carries one, for the same reason as the stamps:
       // an explicit `undefined` riding a spread would erase the god's own text.
       ...(typeof t.result === 'string' && t.result.trim() ? { result: t.result } : {}),
+      ...(typeof t.parentId === 'string' && t.parentId.trim() ? { parentId: t.parentId.trim() } : {}),
+      ...(typeof t.departmentId === 'string' && t.departmentId.trim() ? { departmentId: t.departmentId.trim() } : {}),
+      ...(typeof t.externalKey === 'string' && t.externalKey.trim() ? { externalKey: t.externalKey.trim() } : {}),
       humanQA: Array.isArray(t.humanQA)
         ? (t.humanQA as unknown[])
           .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object' && typeof (e as { q?: unknown }).q === 'string')
@@ -196,6 +206,8 @@ export function TasksKanban() {
   const agents = useStore((s) => s.agents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
   const [saTickets, setSaTickets] = useState<TicketRow[]>([]);
+  const [departments, setDepartments] = useState<HiveDepartment[]>([]);
+  const [showSubtasks, setShowSubtasks] = useState(false);
   // Detail view: cards show just the title — clicking one opens the full
   // breakdown as an APP-WIDE overlay over the office floor (see
   // TaskDetailOverlay) — the content grows (contracts, deps, human Q&A), so it
@@ -206,6 +218,10 @@ export function TasksKanban() {
   const refresh = useCallback(async () => {
     try { setTasks(parseTasks(await window.cth.hiveTasks())); } catch { /* keep last good */ }
     try { setSaTickets(await window.cth.superagentTickets({ limit: 120 })); } catch { /* best-effort */ }
+    try {
+      const reg = await window.cth.hiveRegistry();
+      setDepartments(Array.isArray(reg?.departments) ? reg.departments : []);
+    } catch { /* best-effort */ }
   }, []);
 
   // Dismiss a card off the board (human-initiated). The kanban is otherwise the
@@ -237,6 +253,21 @@ export function TasksKanban() {
         ?? id)
       : undefined;
 
+  const deptNameFor = (id?: string | null): string | undefined =>
+    id ? (departments.find((d) => d.id === id)?.name ?? id) : undefined;
+
+  const taskTree = buildTaskTree(tasks);
+  const topLevelIds = new Set(taskTree.topLevel.map((x) => x.id));
+  const hasAnySubtasks = taskTree.childrenByParent.size > 0;
+  // Never hide blocked / awaiting-human sub-tasks even when sub-task collapse is on.
+  const visibleTasks = showSubtasks || !hasAnySubtasks
+    ? tasks
+    : tasks.filter((item) => {
+        if (topLevelIds.has(item.id)) return true;
+        return item.status === 'blocked' || waitsOnHuman(item);
+      });
+  const hiddenCount = tasks.length - visibleTasks.length;
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--cth-paper-200)', position: 'relative' }}>
       {/* Toolbar — read-only: the god is the ledger's writer. New work enters
@@ -247,8 +278,15 @@ export function TasksKanban() {
         borderBottom: '1px solid var(--cth-ink-300)'
       }}>
         <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
-          {t('kanban.count', { count: tasks.length })}
+          {t('kanban.count', { count: visibleTasks.length })}
+          {hiddenCount > 0 ? ` (${t('kanban.hiddenSubtasks', { count: hiddenCount })})` : ''}
         </span>
+        {hasAnySubtasks && (
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', cursor: 'pointer' }}>
+            <input type="checkbox" checked={showSubtasks} onChange={(e) => setShowSubtasks(e.target.checked)} />
+            <span>{t('kanban.showSubtasks')}</span>
+          </label>
+        )}
         <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
           {t('kanban.newWorkHint')}
         </span>
@@ -259,7 +297,7 @@ export function TasksKanban() {
         flex: 1, minHeight: 0, display: 'flex', gap: 8, padding: 10, overflowX: 'auto'
       }}>
         {COLUMNS.map((col) => {
-          const cards = tasks.filter((t) => t.status === col.key);
+          const cards = visibleTasks.filter((t) => t.status === col.key);
           return (
             <div key={col.key} style={{
               flex: '1 1 0', minWidth: 170, display: 'flex', flexDirection: 'column',
@@ -279,11 +317,14 @@ export function TasksKanban() {
                 )}
                 {cards.map((t) => {
                   const ticket = saTickets.find((st) => st.id === t.id || st.hiveTaskId === t.id);
+                  const prog = computeSubtaskProgress(t.id, taskTree);
                   return (
                     <TaskCard
                       key={t.id}
                       task={t}
                       ticket={ticket}
+                      subtaskProgress={prog.total > 0 ? prog : undefined}
+                      departmentName={deptNameFor(t.departmentId)}
                       accent={ticket?.status === 'failed' ? 'var(--cth-coral)' : col.accent}
                       assigneeName={nameFor(t.assignee)}
                       onOpen={() => openTaskDetail(t.id)}
@@ -306,9 +347,11 @@ export function TasksKanban() {
 // lives in the detail view a click away: a kanban card can carry little more
 // than a title.
 
-function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
+function TaskCard({ task, ticket, subtaskProgress, departmentName, accent, assigneeName, onOpen, onDismiss }: {
   task: HiveTask;
   ticket?: TicketRow;
+  subtaskProgress?: SubtaskProgress;
+  departmentName?: string;
   accent: string;
   assigneeName?: string;
   onOpen: () => void;
@@ -340,7 +383,17 @@ function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
             fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)',
             color: 'var(--cth-ink-500)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap'
           }}>
-            <span>{task.id}</span>
+            <span>{task.externalKey ? `${task.id} · ${task.externalKey}` : task.id}</span>
+            {task.departmentId && (
+              <span style={{ padding: '0 4px', background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: '10px', fontFamily: 'var(--cth-font-label)', color: 'var(--cth-ink-700)' }}>
+                {departmentName ?? task.departmentId}
+              </span>
+            )}
+            {subtaskProgress && (
+              <span style={{ padding: '0 4px', background: subtaskProgress.blocked > 0 ? 'var(--cth-coral-light)' : 'var(--cth-mint-light, #d9eed9)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: '10px', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-900)' }}>
+                ↳ {subtaskProgress.done}/{subtaskProgress.total}{subtaskProgress.blocked > 0 ? ` · ${subtaskProgress.blocked}!` : ''}
+              </span>
+            )}
             {ticket?.channel && (
               <span style={{ padding: '0 4px', background: 'var(--cth-sky-light)', boxShadow: 'inset 0 0 0 1px var(--cth-sky)', fontSize: 'var(--cth-text-xs)', fontFamily: 'var(--cth-font-label)', color: 'var(--cth-ink-900)' }}>
                 {ticket.channel.toUpperCase()}
@@ -399,10 +452,12 @@ function TaskCard({ task, ticket, accent, assigneeName, onOpen, onDismiss }: {
 // the big stage instead of the narrow side panel. Exported for App's
 // TaskDetailOverlay; opened via the store's openTaskDetail from anywhere.
 
-export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedispatch, onRefreshSuperagent, onMove, onAssign, onClose }: {
+export function TaskDetail({ task, all, assigneeName, nameFor, onOpenTask, superagentDetail, onRedispatch, onRefreshSuperagent, onMove, onAssign, onClose }: {
   task: HiveTask;
   all: HiveTask[];
   assigneeName?: string;
+  nameFor?: (id?: string) => string | undefined;
+  onOpenTask?: (id: string) => void;
   superagentDetail?: TicketDetailView | null;
   onRedispatch?: () => void;
   onRefreshSuperagent?: () => void;
@@ -413,6 +468,10 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
   const { t } = useTranslation();
   const rtl = useRtl();
   const col = COLUMNS.find((c) => c.key === task.status) ?? COLUMNS[0];
+  const tree = buildTaskTree(all);
+  const parentTask = task.parentId ? tree.byId.get(task.parentId) : undefined;
+  const childTasks = tree.childrenByParent.get(task.id) ?? [];
+  const childProgress = computeSubtaskProgress(task.id, tree);
   // Belt + suspenders: parseTasks normalizes these, but the ledger is a
   // hand-written file — never trust a card's shape at the point of use.
   const deps = (task.dependsOn ?? [])
@@ -513,6 +572,73 @@ export function TaskDetail({ task, all, assigneeName, superagentDetail, onRedisp
             )}
 
             {/* Dependencies, resolved to titles */}
+            {task.parentId && !parentTask && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
+                  {t('kanban.parentTask')}
+                </span>
+                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
+                  {task.parentId} ({t('kanban.orphanParent')})
+                </span>
+              </div>
+            )}
+            {parentTask && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
+                  {t('kanban.parentTask')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenTask?.(parentTask.id)}
+                  style={{
+                    border: 'none', padding: '2px 6px', cursor: onOpenTask ? 'pointer' : 'default',
+                    background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                    fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)'
+                  }}
+                >
+                  {parentTask.id}: {parentTask.title}
+                </button>
+              </div>
+            )}
+
+            {childTasks.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
+                    {t('kanban.subtasks')}
+                  </span>
+                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
+                    {t('kanban.subtaskProgress', { done: childProgress.done, total: childProgress.total })}
+                    {childProgress.total !== childTasks.length
+                      ? ` · ${t('kanban.directSubtasks', { count: childTasks.length })}`
+                      : ''}
+                  </span>
+                </div>
+                {childTasks.map((st) => {
+                  const sc = COLUMNS.find((c) => c.key === st.status) ?? COLUMNS[0];
+                  const who = nameFor ? nameFor(st.assignee) : st.assignee;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => onOpenTask?.(st.id)}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 6, padding: '4px 6px',
+                        border: 'none', textAlign: 'left', cursor: onOpenTask ? 'pointer' : 'default',
+                        background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                        fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-900)'
+                      }}
+                    >
+                      <span style={{ width: 8, height: 8, background: sc.accent, boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', flexShrink: 0 }} />
+                      <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)', flexShrink: 0 }}>{st.id}</span>
+                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{st.title}</span>
+                      {who && <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: '10px', color: 'var(--cth-ink-500)', flexShrink: 0 }}>{who}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {deps.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
