@@ -37,7 +37,7 @@ export type BrandMarkId =
   | 'slack' | 'github' | 'linear' | 'telegram' | 'jira' | 'confluence' | 'notion' | 'stripe'
   | 'sentry' | 'hubspot' | 'razorpay' | 'monday'
   | 'anthropic' | 'openai' | 'gemini' | 'openrouter' | 'groq'
-  | 'gmail' | 'googlecalendar' | 'googledrive';
+  | 'gmail' | 'googlecalendar' | 'googledrive' | 'hifox';
 
 export interface BrandMark {
   /** The brand colour, #RRGGBB. */
@@ -119,5 +119,6 @@ export const BRAND_MARKS: Record<BrandMarkId, BrandMark> = {
   // The accounts an agent connects: a letter by design, not a product mark.
   gmail: { initial: 'G', hex: '#4285F4' },
   googlecalendar: { initial: 'G', hex: '#4285F4' },
-  googledrive: { initial: 'G', hex: '#4285F4' }
+  googledrive: { initial: 'G', hex: '#4285F4' },
+  hifox: { initial: 'H', hex: '#F97316' }
 };

@@ -6,6 +6,7 @@
 export type SuperAgentChannel =
   | 'cli'
   | 'feishu'
+  | 'hifox'
   | 'imessage'
   | 'github'
   | 'slack'
@@ -16,6 +17,7 @@ export type SuperAgentChannel =
 export const SUPERAGENT_CHANNELS: readonly SuperAgentChannel[] = [
   'cli',
   'feishu',
+  'hifox',
   'slack',
   'github',
   'webhook',
@@ -471,6 +473,69 @@ export interface SuperAgentStatusSnapshot {
   channels: Record<SuperAgentChannel, { configured: boolean; label: string; note?: string }>;
 }
 
+export type HifoxEventType = 'task_assigned' | 'task_comment' | 'chat';
+
+export interface HifoxChannelConfig {
+  enabled?: boolean;
+  /** External Agent profile name saved by `hifox agent login`. */
+  profile?: string;
+  /** Optional explicit path to the `hifox` CLI binary. */
+  cliPath?: string;
+  /** Optional HiFox server URL override. */
+  serverUrl?: string;
+  /** Event categories accepted by ingress. Defaults to all three. */
+  events?: HifoxEventType[];
+  /** `inbox wait` long-poll timeout in seconds (default 25). */
+  waitTimeoutSec?: number;
+}
+
+export interface HifoxProfileSummary {
+  profile: string;
+  serverUrl?: string;
+  agentId?: string;
+  agentName?: string;
+  organizationId?: string;
+  externalSetupState?: string;
+  roleCeiling?: string;
+  raw?: Record<string, unknown>;
+}
+
+export type HifoxConnectionState =
+  | 'off'
+  | 'missing_cli'
+  | 'needs_login'
+  | 'starting'
+  | 'live'
+  | 'error'
+  | 'auth_error';
+
+export interface HifoxActivityEntry {
+  at: number;
+  kind: 'info' | 'inbound' | 'outbound' | 'ack' | 'error';
+  message: string;
+}
+
+export interface HifoxCliInfo {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+}
+
+export interface HifoxRuntimeStatus {
+  state: HifoxConnectionState;
+  cliPath: string | null;
+  cliVersion: string | null;
+  profile: string | null;
+  serverUrl: string | null;
+  agentId: string | null;
+  agentName: string | null;
+  externalSetupState: string | null;
+  roleCeiling: string | null;
+  lastEventAt: number | null;
+  lastError: string | null;
+  activity: HifoxActivityEntry[];
+}
+
 export interface FeishuChannelConfig {
   enabled?: boolean;
   appId?: string;
@@ -496,6 +561,7 @@ export interface CliChannelConfig {
 export interface SuperAgentConfig {
   routingPolicies?: Partial<Record<SuperAgentChannel, RoutingPolicy>>;
   feishu?: FeishuChannelConfig;
+  hifox?: HifoxChannelConfig;
   a2a?: A2AChannelConfig;
   cli?: CliChannelConfig;
   batchWindowMs?: number;

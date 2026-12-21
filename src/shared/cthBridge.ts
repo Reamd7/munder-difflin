@@ -2080,6 +2080,35 @@ export function createCthBridge(transport: CthTransport) {
     ipcRenderer.invoke('superagent:saveConfig', payload),
   superagentFeishuTest: (): Promise<{ ok: boolean; botName?: string; openId?: string; error?: string }> =>
     ipcRenderer.invoke('superagent:feishuTest'),
+  superagentHifoxStatus: (): Promise<{
+    status: import('./superagent').HifoxRuntimeStatus;
+    cli: import('./superagent').HifoxCliInfo;
+    profiles: import('./superagent').HifoxProfileSummary[];
+    profilesError?: string;
+  }> =>
+    ipcRenderer.invoke('superagent:hifoxStatus'),
+  superagentHifoxTest: (profile?: string): Promise<{
+    ok: boolean;
+    agentId?: string;
+    agentName?: string;
+    externalSetupState?: string;
+    roleCeiling?: string;
+    authError?: boolean;
+    error?: string;
+  }> =>
+    ipcRenderer.invoke('superagent:hifoxTest', profile),
+  superagentHifoxLogin: (payload: { profile: string; token: string; serverUrl?: string }): Promise<{
+    ok: boolean;
+    profile?: string;
+    agentName?: string;
+    agentId?: string;
+    error?: string;
+  }> =>
+    ipcRenderer.invoke('superagent:hifoxLogin', payload),
+  superagentHifoxLogout: (profile: string): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('superagent:hifoxLogout', profile),
+  superagentHifoxReconnect: (): Promise<{ ok: boolean; status?: import('./superagent').HifoxRuntimeStatus; error?: string }> =>
+    ipcRenderer.invoke('superagent:hifoxReconnect'),
   superagentVerifyTicket: (ticketId: string, commands?: string[]): Promise<VerifyDeliveryActionResult> =>
     ipcRenderer.invoke('superagent:verifyTicket', ticketId, commands),
   superagentRefreshDelivery: (ticketId: string): Promise<VerifyDeliveryActionResult> =>

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { RoutingPolicyMode, SuperAgentChannel, SuperAgentConfig, VerifyMode } from '@shared/superagent';
 import { PixelButton } from '../PixelButton';
 
-const POLICY_CHANNELS: SuperAgentChannel[] = ['feishu', 'slack', 'github', 'webhook', 'a2a', 'cli', 'routine'];
+const POLICY_CHANNELS: SuperAgentChannel[] = ['feishu', 'hifox', 'slack', 'github', 'webhook', 'a2a', 'cli', 'routine'];
 
 export function SuperAgentChannelsSection({ onSummary }: { onSummary?: (summary: string) => void }) {
   const { t } = useTranslation();

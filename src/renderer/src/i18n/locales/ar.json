@@ -1610,6 +1610,7 @@
       },
       "name": {
         "slackApp": "تطبيق Slack",
+        "hifox": "قناة hifox (xwings)",
         "githubGit": "GitHub لـ git و gh"
       },
       "list": {
@@ -1686,6 +1687,40 @@
         "unset": "غير معيّن"
       }
     },
+    "hifox": {
+      "title": "قناة hifox (xwings)",
+      "subtitle": "استقبل المهام والتعليقات والمحادثات من hifox مباشرة عبر Super-Agent Ingress وأجب عبر Outbox.",
+      "enableToggle": "تفعيل قناة hifox",
+      "connectedAs": "متصل باسم {{name}}",
+      "test": "اختبار",
+      "reconnect": "إعادة الاتصال",
+      "refresh": "تحديث",
+      "saved": "تم الحفظ",
+      "reconnected": "تمت إعادة الاتصال",
+      "loggedOut": "تم تسجيل الخروج",
+      "testOk": "متصل باسم {{name}}",
+      "loginOk": "تم التحقق باسم {{name}}",
+      "stepCli": "1. أداة hifox CLI",
+      "cliFound": "تم العثور على CLI",
+      "cliMissing": "لم يتم العثور على hifox CLI في PATH أو ~/.hifox/bin/. ثبّتها ثم اضغط تحديث.",
+      "stepProfile": "2. ملف تعريف الوكيل الخارجي",
+      "selectProfile": "اختر ملف تعريف…",
+      "bindNew": "ربط ملف جديد",
+      "logout": "تسجيل الخروج",
+      "profileNamePlaceholder": "اسم الملف (مثل default)",
+      "serverPlaceholder": "عنوان الخادم (اختياري)",
+      "tokenPlaceholder": "رمز الوكيل الخارجي",
+      "tokenHint": "يُمرر الرمز عبر --token-stdin مباشرة إلى hifox CLI ولا يُخزَّن نصيًا في Munder Difflin.",
+      "bindSubmit": "تسجيل الدخول والاختيار",
+      "stepRouting": "3. من يجيب والأحداث",
+      "activity": "النشاط الأخير",
+      "noActivity": "لا يوجد نشاط بعد.",
+      "event": {
+        "task_assigned": "تعيين مهمة",
+        "task_comment": "تعليقات المهمة",
+        "chat": "رسائل الدردشة"
+      }
+    },
     "screen": {
       "title": "التكاملات",
       "orchestrator": "المنسّق",
@@ -1712,6 +1747,15 @@
           "down": "غير متصل",
           "starting": "يبدأ",
           "moved": "في مكتب"
+        },
+        "hifox": {
+          "off": "متوقف",
+          "missing_cli": "CLI مفقود",
+          "needs_login": "يتطلب تسجيل الدخول",
+          "starting": "يبدأ",
+          "live": "مباشر",
+          "error": "خطأ",
+          "auth_error": "انتهت الصلاحية"
         },
         "hook": {
           "unsaved": "غير محفوظ",
@@ -2602,6 +2646,7 @@
       "pinned": "تفضيل عامل ثابت",
       "channelsTitle": "قنوات الوكيل الفائق",
       "feishu": "فيشو",
+      "hifox": "قناة hifox (xwings)",
       "cli": "الطرفية المحلية",
       "a2a": "بروتوكول التبادل بين الوكلاء",
       "imessage": "الرسائل على ماك فقط"

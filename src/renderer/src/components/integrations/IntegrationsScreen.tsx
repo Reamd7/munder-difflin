@@ -32,6 +32,7 @@ import { useStore } from '@/store/store';
 import { integrationsClient, type IntegrationRecordView, type IntegrationTemplate } from '@/integrations/registryClient';
 import { authTypeNeedsSecret, resolveTemplate } from '@shared/integrations';
 import type { SlackStatus } from '@shared/slackMode';
+import type { HifoxCliInfo, HifoxProfileSummary, HifoxRuntimeStatus } from '@shared/superagent';
 import { blankInboundForm, type InboundWebhookForm } from '@shared/inboundWebhook';
 import { GITHUB_WEBHOOK_EVENTS, type WebhookSource, type WebhookTrigger } from '@shared/triggers';
 import { secretTaskId } from '@shared/customSecrets';
@@ -50,9 +51,9 @@ import { AddSecretSetup, CustomSecretSetup, ProviderKeySetup } from '../settings
 import { PROVIDER_KEY_BACKENDS, keyTaskId } from '../settings/providerKeys';
 import { ServiceLogo, logoIdFor, type ServiceLogoId } from './ServiceLogo';
 import {
-  CONN_TONE, GITHUB_ITEM, HOOK_TONE, KEYS_ITEM, KEY_TONE, NEW_SECRET_ITEM, PROVIDERS_ITEM, SLACK_ITEM, SLACK_TONE,
-  connCode, connItem, connNeedsLook, hookNeedsLook, itemRef, matchesQuery, newConnItem, pickItem, secretItem, slackCode,
-  slackNeedsLook, webhookItem, type HookCode, type IntegrationGroup, type LookTone
+  CONN_TONE, GITHUB_ITEM, HIFOX_ITEM, HIFOX_TONE, HOOK_TONE, KEYS_ITEM, KEY_TONE, NEW_SECRET_ITEM, PROVIDERS_ITEM, SLACK_ITEM, SLACK_TONE,
+  connCode, connItem, connNeedsLook, hifoxNeedsLook, hookNeedsLook, itemRef, matchesQuery, newConnItem, pickItem, secretItem, slackCode,
+  slackNeedsLook, webhookItem, type HifoxCode, type HookCode, type IntegrationGroup, type LookTone
 } from './integrationsModel';
 import {
   GITHUB_EVENT_WORD, githubEventsAfter, githubEventsOn, githubRecords, kindShown, serviceKind, workingFirst,
@@ -61,6 +62,7 @@ import {
 import { INTEGRATIONS_EVENT, peekWantedIntegration, takeWantedIntegration } from './integrationsNav';
 import { useConnTests } from './integrationsStore';
 import { IntegrationActivity } from './IntegrationActivity';
+import { HifoxPane } from './HifoxPane';
 
 /** Which tab an item is on: a door may name any of them. */
 function hubTabOf(key: string | null): HubTab {
@@ -121,9 +123,12 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
   /* ---- what the list is made of ----------------------------------------- */
   const [live, setLive] = useState<SlackStatus | null>(null);
   const readSlack = () => { window.cth.slackStatus().then(setLive).catch(() => { /* keep the last */ }); };
+  const [hifoxLive, setHifoxLive] = useState<{ status: HifoxRuntimeStatus; cli: HifoxCliInfo; profiles: HifoxProfileSummary[]; profilesError?: string } | null>(null);
+  const readHifox = () => { window.cth.superagentHifoxStatus().then(setHifoxLive).catch(() => { /* keep the last */ }); };
   useEffect(() => {
     readSlack();
-    const id = window.setInterval(readSlack, 5000);
+    readHifox();
+    const id = window.setInterval(() => { readSlack(); readHifox(); }, 5000);
     return () => window.clearInterval(id);
   }, []);
   const [gen, setGen] = useState(0);
@@ -189,6 +194,17 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
     const slackRow: Row = { key: SLACK_ITEM, group: 'chat', kind: 'in', part: 'preset', name: t('integrations.hub.name.slackApp'), logo: 'slack', line: kindWord('in'), tone: 'off', chip: '', attn: false };
     if (slackListed) rows.push({ ...slackRow, line: slackLine, tone: SLACK_TONE[sCode], chip: t(`integrations.screen.chip.slack.${sCode}`), attn: slackNeedsLook(sCode) });
     else otherRows.push(slackRow);
+
+    const hCode: HifoxCode = hifoxLive?.status?.state ?? 'off';
+    const hListed = hCode !== 'off' || Boolean(hifoxLive?.status?.profile);
+    const hLine = hCode === 'live' && (hifoxLive?.status?.agentName || hifoxLive?.status?.profile)
+      ? t('integrations.hifox.connectedAs', { name: hifoxLive.status.agentName ?? hifoxLive.status.profile })
+      : hCode === 'error' || hCode === 'auth_error'
+        ? (hifoxLive?.status?.lastError || kindWord('both'))
+        : kindWord('both');
+    const hifoxRow: Row = { key: HIFOX_ITEM, group: 'chat', kind: 'both', part: 'preset', name: t('integrations.hub.name.hifox'), logo: 'hifox', line: hLine, tone: 'off', chip: '', attn: false };
+    if (hListed) rows.push({ ...hifoxRow, tone: HIFOX_TONE[hCode], chip: t(`integrations.screen.chip.hifox.${hCode}`), attn: hifoxNeedsLook(hCode) });
+    else otherRows.push(hifoxRow);
 
     for (const w of inbound.hooks) {
       const s = sourceOf(w);
@@ -403,6 +419,7 @@ function Body({ config, draft }: { config: HarnessConfig; draft: SettingsDraft }
       key={`${shownKey}:${paneGen}`}
       itemKey={shownKey} row={shown} foot={foot} narrow={narrow}
       config={config} godName={godName} live={live} onRecheck={readSlack}
+      hifoxLive={hifoxLive} onRecheckHifox={readHifox}
       inbound={inbound} records={records} templates={templates} hasKey={hasKey} secrets={secrets}
       keyRows={keyRows} onPick={select}
       onSaved={(key) => setSelected(key)} onGone={() => setSelected(null)} onChanged={reload} onAddHook={() => setAddingHook(true)}
@@ -606,6 +623,8 @@ interface Foot { dirty: boolean; saving: boolean; note: { bad: boolean; text: st
 interface PaneProps {
   itemKey: string; row: Row; foot: Foot; narrow: boolean;
   config: HarnessConfig; godName: string; live: SlackStatus | null; onRecheck: () => void;
+  hifoxLive: { status: HifoxRuntimeStatus; cli: HifoxCliInfo; profiles: HifoxProfileSummary[]; profilesError?: string } | null;
+  onRecheckHifox: () => void;
   inbound: InboundHooks;
   records: IntegrationRecordView[]; templates: IntegrationTemplate[]; hasKey: Record<string, boolean>; secrets: string[];
   /** The key pages' rows, and a pick. */
@@ -623,6 +642,7 @@ function Pane(p: PaneProps) {
   if (!ref) return null;
   switch (ref.kind) {
     case 'slack': return <SlackPane {...p} />;
+    case 'hifox': return <HifoxPane status={p.hifoxLive?.status ?? null} cli={p.hifoxLive?.cli ?? null} profiles={p.hifoxLive?.profiles ?? []} profilesError={p.hifoxLive?.profilesError} onRefresh={p.onRecheckHifox} onChanged={p.onChanged} />;
     case 'webhook': return <WebhookPane {...p} id={ref.id} />;
     case 'conn': return <ConnPane {...p} id={ref.id} />;
     case 'newConn': return <ConnPane {...p} templateId={ref.templateId} />;

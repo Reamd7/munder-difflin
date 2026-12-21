@@ -1610,6 +1610,7 @@
       },
       "name": {
         "slackApp": "Slack 应用",
+        "hifox": "hifox (xwings)",
         "githubGit": "用于 git 和 gh 的 GitHub"
       },
       "list": {
@@ -1686,6 +1687,40 @@
         "unset": "未设置"
       }
     },
+    "hifox": {
+      "title": "hifox (xwings)",
+      "subtitle": "直接将 hifox 的任务、评论与聊天接入 Super-Agent Ingress，并通过持久化 Outbox 回复。",
+      "enableToggle": "启用 hifox 通道",
+      "connectedAs": "已连接：{{name}}",
+      "test": "测试连接",
+      "reconnect": "重连",
+      "refresh": "刷新",
+      "saved": "已保存",
+      "reconnected": "已重连",
+      "loggedOut": "已退出登录",
+      "testOk": "连接成功：{{name}}",
+      "loginOk": "登录成功：{{name}}",
+      "stepCli": "1. hifox CLI 检测",
+      "cliFound": "已检测到 CLI",
+      "cliMissing": "在 PATH 或 ~/.hifox/bin/ 下未检测到 hifox CLI，请安装后点击刷新。",
+      "stepProfile": "2. 外部 Agent 身份（Profile）",
+      "selectProfile": "选择一个 Profile…",
+      "bindNew": "绑定新 Profile",
+      "logout": "退出登录",
+      "profileNamePlaceholder": "Profile 名称（例如 default）",
+      "serverPlaceholder": "服务器 URL（可选）",
+      "tokenPlaceholder": "外部 Agent 凭证 Token",
+      "tokenHint": "Token 仅通过 --token-stdin 传给 hifox CLI，Munder Difflin 不会保存明文 Token。",
+      "bindSubmit": "登录并选用",
+      "stepRouting": "3. 谁来响应与监听事件",
+      "activity": "最近动态",
+      "noActivity": "暂无记录。",
+      "event": {
+        "task_assigned": "任务指派",
+        "task_comment": "任务评论",
+        "chat": "聊天消息"
+      }
+    },
     "screen": {
       "title": "集成",
       "orchestrator": "协调者",
@@ -1712,6 +1747,15 @@
           "down": "未连接",
           "starting": "启动中",
           "moved": "在办公室"
+        },
+        "hifox": {
+          "off": "关闭",
+          "missing_cli": "未安装 CLI",
+          "needs_login": "待登录",
+          "starting": "启动中",
+          "live": "在线",
+          "error": "错误",
+          "auth_error": "凭证过期"
         },
         "hook": {
           "unsaved": "未保存",
@@ -2602,6 +2646,7 @@
       "pinned": "优先指定固定 Worker/临时工",
       "channelsTitle": "Super-Agent 渠道接入",
       "feishu": "飞书",
+      "hifox": "hifox (xwings)",
       "cli": "本地 CLI",
       "a2a": "A2A 协议",
       "imessage": "iMessage（仅 macOS）"

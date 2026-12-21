@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type {
   A2AChannelConfig,
+  HifoxChannelConfig,
   MemoryConsolidationResult,
   RoutingPolicy,
   SuperAgentChannel,
@@ -26,6 +27,7 @@ import {
 import { A2AChannelAdapter } from './channels/a2a';
 import { FeishuChannelAdapter, type FeishuAdapterConfig } from './channels/feishu';
 import { GitHubChannelAdapter, type GitHubAdapterConfig } from './channels/github';
+import { HifoxChannelAdapter } from './channels/hifox';
 import { IMessageChannelAdapter } from './channels/imessage';
 import { SuperAgentIngress } from './ingress';
 import { detectExternalTaint, normalizeSourceType, SuperAgentMemory } from './memory';
@@ -66,6 +68,7 @@ export interface SuperAgentRuntimeOptions {
   killWorkerTree?: WatchdogDeps['killWorkerTree'];
   onWatchdogAlert?: (alert: WatchdogAlert) => void;
   getFeishuConfig?: () => FeishuAdapterConfig;
+  getHifoxConfig?: () => HifoxChannelConfig;
   getGitHubConfig?: () => GitHubAdapterConfig;
   getA2AConfig?: () => A2AChannelConfig;
   fetchImpl?: typeof fetch;
@@ -146,6 +149,7 @@ export class SuperAgentRuntime {
   readonly channels: ChannelRegistry;
   readonly cliAdapter: LocalCliChannelAdapter;
   readonly feishuAdapter: FeishuChannelAdapter;
+  readonly hifoxAdapter: HifoxChannelAdapter;
   readonly githubAdapter: GitHubChannelAdapter;
   readonly a2aAdapter: A2AChannelAdapter;
   readonly imessageAdapter: IMessageChannelAdapter;
@@ -229,6 +233,13 @@ export class SuperAgentRuntime {
       fetchImpl: opts.fetchImpl,
       now: opts.now
     });
+    this.hifoxAdapter = new HifoxChannelAdapter({
+      getConfig: () => opts.getHifoxConfig?.() ?? { enabled: false },
+      getIngress: () => this.ingress,
+      getDb: opts.getDb,
+      now: opts.now,
+      onUpdated: () => this.opts.onUpdated?.()
+    });
     this.githubAdapter = new GitHubChannelAdapter({
       getConfig: () => opts.getGitHubConfig?.() ?? { enabled: false },
       getIngress: () => this.ingress,
@@ -244,6 +255,7 @@ export class SuperAgentRuntime {
     this.imessageAdapter = new IMessageChannelAdapter();
 
     this.channels.register(this.feishuAdapter);
+    this.channels.register(this.hifoxAdapter);
     this.channels.register(this.githubAdapter);
     this.channels.register(this.a2aAdapter);
     this.channels.register(this.imessageAdapter);
@@ -369,11 +381,14 @@ export class SuperAgentRuntime {
       if (typeof this.outboxTimer.unref === 'function') this.outboxTimer.unref();
     }
 
+    void this.hifoxAdapter.syncLifecycle();
+
     return { endpoint: this.endpointUrl! };
   }
 
   async stop(): Promise<void> {
     this.router.stop();
+    await this.hifoxAdapter.stop();
     if (this.outboxTimer) {
       clearInterval(this.outboxTimer);
       this.outboxTimer = null;

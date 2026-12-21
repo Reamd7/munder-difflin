@@ -1394,6 +1394,7 @@ const superagent = new SuperAgentRuntime({
     const sec = persist.getKv<{ appSecret?: string; encryptKey?: string; verificationToken?: string }>('superagent.feishu.secrets') ?? {};
     return { ...f, ...sec };
   },
+  getHifoxConfig: () => readConfig().superagent?.hifox ?? { enabled: false },
   getGitHubConfig: () => ({
     enabled: true,
     token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN || undefined
@@ -6731,6 +6732,9 @@ ipcMain.handle('superagent:saveConfig', (_evt, payload: unknown) => {
     if (p.config && typeof p.config === 'object') {
       const cur = readConfig();
       writeConfig({ ...cur, superagent: { ...(cur.superagent ?? {}), ...p.config } });
+      if (p.config.hifox !== undefined) {
+        void superagent.hifoxAdapter.syncLifecycle();
+      }
     }
     if (p.feishuSecrets && typeof p.feishuSecrets === 'object') {
       const prev = persist.getKv<{ appSecret?: string; encryptKey?: string; verificationToken?: string }>('superagent.feishu.secrets') ?? {};
@@ -6750,6 +6754,89 @@ ipcMain.handle('superagent:saveConfig', (_evt, payload: unknown) => {
 ipcMain.handle('superagent:feishuTest', async () => {
   try { return await superagent.feishuAdapter.checkConnection(); }
   catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:hifoxStatus', async () => {
+  try {
+    const cli = await superagent.hifoxAdapter.detectCli();
+    const profilesRes = cli.found ? await superagent.hifoxAdapter.listProfiles() : { ok: false, profiles: [], error: 'hifox CLI not found' };
+    return {
+      status: superagent.hifoxAdapter.status(),
+      cli,
+      profiles: profilesRes.profiles,
+      ...(profilesRes.ok ? {} : { profilesError: profilesRes.error })
+    };
+  } catch (e) {
+    return {
+      status: superagent.hifoxAdapter.status(),
+      cli: { found: false, path: null, version: null },
+      profiles: [],
+      profilesError: e instanceof Error ? e.message : String(e)
+    };
+  }
+});
+ipcMain.handle('superagent:hifoxTest', async (_evt, profile?: unknown) => {
+  const p = typeof profile === 'string' && profile.trim() ? profile.trim() : undefined;
+  try { return await superagent.hifoxAdapter.checkConnection(p); }
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+});
+ipcMain.handle('superagent:hifoxLogin', async (_evt, payload: unknown) => {
+  const p = (payload && typeof payload === 'object' ? payload : {}) as {
+    profile?: unknown;
+    token?: unknown;
+    serverUrl?: unknown;
+  };
+  const profile = typeof p.profile === 'string' ? p.profile.trim() : '';
+  const token = typeof p.token === 'string' ? p.token.trim() : '';
+  const serverUrl = typeof p.serverUrl === 'string' && p.serverUrl.trim() ? p.serverUrl.trim() : undefined;
+  try {
+    const res = await superagent.hifoxAdapter.loginProfile({ profile, token, serverUrl });
+    if (res.ok) {
+      const cur = readConfig();
+      const prevHifox = cur.superagent?.hifox ?? {};
+      const nextHifox = {
+        ...prevHifox,
+        profile,
+        ...(serverUrl ? { serverUrl } : {})
+      };
+      writeConfig({ ...cur, superagent: { ...(cur.superagent ?? {}), hifox: nextHifox } });
+      await superagent.hifoxAdapter.syncLifecycle();
+      notifySuperagentUpdated();
+    }
+    return res;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:hifoxLogout', async (_evt, profile?: unknown) => {
+  const p = typeof profile === 'string' ? profile.trim() : '';
+  try {
+    const res = await superagent.hifoxAdapter.logoutProfile(p);
+    if (res.ok) {
+      const cur = readConfig();
+      if (cur.superagent?.hifox?.profile?.trim() === p) {
+        writeConfig({
+          ...cur,
+          superagent: {
+            ...(cur.superagent ?? {}),
+            hifox: { ...(cur.superagent?.hifox ?? {}), enabled: false, profile: undefined }
+          }
+        });
+      }
+      notifySuperagentUpdated();
+    }
+    return res;
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+});
+ipcMain.handle('superagent:hifoxReconnect', async () => {
+  try {
+    await superagent.hifoxAdapter.reconnect();
+    notifySuperagentUpdated();
+    return { ok: true, status: superagent.hifoxAdapter.status() };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 });
 ipcMain.handle('superagent:verifyTicket', async (_evt, ticketId: unknown, commands?: unknown) => {
   if (typeof ticketId !== 'string' || !ticketId) return { ok: false, error: 'invalid ticketId' };

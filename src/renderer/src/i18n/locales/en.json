@@ -1610,6 +1610,7 @@
       },
       "name": {
         "slackApp": "Slack app",
+        "hifox": "hifox (xwings)",
         "githubGit": "GitHub for git and gh"
       },
       "list": {
@@ -1686,6 +1687,40 @@
         "unset": "Not set"
       }
     },
+    "hifox": {
+      "title": "hifox (xwings)",
+      "subtitle": "Receive tasks, comments, and chats from hifox directly in Super-Agent Ingress and reply through the durable Outbox.",
+      "enableToggle": "Enable hifox channel",
+      "connectedAs": "Connected as {{name}}",
+      "test": "Test",
+      "reconnect": "Reconnect",
+      "refresh": "Refresh",
+      "saved": "Saved",
+      "reconnected": "Reconnected",
+      "loggedOut": "Logged out",
+      "testOk": "Connected as {{name}}",
+      "loginOk": "Authenticated as {{name}}",
+      "stepCli": "1. hifox CLI",
+      "cliFound": "CLI detected",
+      "cliMissing": "hifox CLI not found on PATH or ~/.hifox/bin/. Install it and click Refresh.",
+      "stepProfile": "2. External Agent Profile",
+      "selectProfile": "Select a profile…",
+      "bindNew": "Bind new profile",
+      "logout": "Log out",
+      "profileNamePlaceholder": "Profile name (e.g. default)",
+      "serverPlaceholder": "Server URL (optional)",
+      "tokenPlaceholder": "External Agent token",
+      "tokenHint": "Piped via --token-stdin straight into hifox CLI. Munder Difflin never stores the raw token.",
+      "bindSubmit": "Authenticate & select",
+      "stepRouting": "3. Who answers & events",
+      "activity": "Recent activity",
+      "noActivity": "No activity yet.",
+      "event": {
+        "task_assigned": "Task assigned",
+        "task_comment": "Task comments",
+        "chat": "Chat messages"
+      }
+    },
     "screen": {
       "title": "Integrations",
       "orchestrator": "the orchestrator",
@@ -1712,6 +1747,15 @@
           "down": "Not connected",
           "starting": "Starting",
           "moved": "In office"
+        },
+        "hifox": {
+          "off": "Off",
+          "missing_cli": "CLI missing",
+          "needs_login": "Needs login",
+          "starting": "Starting",
+          "live": "Live",
+          "error": "Error",
+          "auth_error": "Auth expired"
         },
         "hook": {
           "unsaved": "Not saved",
@@ -2602,6 +2646,7 @@
       "pinned": "Prefer fixed worker/temp",
       "channelsTitle": "Super-Agent Channels",
       "feishu": "Feishu",
+      "hifox": "hifox (xwings)",
       "cli": "Local CLI",
       "a2a": "A2A Protocol",
       "imessage": "iMessage (macOS only)"

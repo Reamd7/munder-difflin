@@ -28,7 +28,7 @@ export type ServiceLogoId =
   | 'slack' | 'github' | 'linear' | 'telegram' | 'jira' | 'confluence' | 'notion' | 'stripe'
   | 'sentry' | 'hubspot' | 'razorpay' | 'monday'
   | 'anthropic' | 'openai' | 'gemini' | 'openrouter' | 'groq'
-  | 'gmail' | 'googlecalendar' | 'googledrive'
+  | 'gmail' | 'googlecalendar' | 'googledrive' | 'hifox'
   | 'webhook' | 'rest' | 'key';
 
 type GenericId = 'webhook' | 'rest' | 'key';
@@ -44,7 +44,7 @@ const LABEL: Record<ServiceLogoId, string> = {
   slack: 'Slack', github: 'GitHub', linear: 'Linear', telegram: 'Telegram', jira: 'Jira', confluence: 'Confluence',
   notion: 'Notion', stripe: 'Stripe', sentry: 'Sentry', hubspot: 'HubSpot', razorpay: 'Razorpay', monday: 'monday.com',
   anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Google Gemini', openrouter: 'OpenRouter', groq: 'Groq',
-  gmail: 'Gmail', googlecalendar: 'Google Calendar', googledrive: 'Google Drive',
+  gmail: 'Gmail', googlecalendar: 'Google Calendar', googledrive: 'Google Drive', hifox: 'hifox',
   webhook: 'Webhook', rest: 'REST API', key: 'Key'
 };
 

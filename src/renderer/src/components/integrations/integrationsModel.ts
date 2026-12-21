@@ -27,6 +27,7 @@ import type { RowAddressState } from '@shared/inboundWebhook';
 export type IntegrationGroup = 'chat' | 'webhooks' | 'apps' | 'keys';
 
 export const SLACK_ITEM = 'slack';
+export const HIFOX_ITEM = 'hifox';
 export const NEW_SECRET_ITEM = 'new:secret';
 export const KEYS_ITEM = 'keys';
 export const PROVIDERS_ITEM = 'providers';
@@ -39,6 +40,7 @@ export const newConnItem = (templateId: string): string => `new:conn:${templateI
 /** What kind of thing a key names, and its id. */
 export type ItemRef =
   | { kind: 'slack' }
+  | { kind: 'hifox' }
   | { kind: 'webhook'; id: string }
   | { kind: 'conn'; id: string }
   | { kind: 'secret'; name: string }
@@ -50,6 +52,7 @@ export type ItemRef =
 
 export function itemRef(key: string): ItemRef | null {
   if (key === SLACK_ITEM) return { kind: 'slack' };
+  if (key === HIFOX_ITEM) return { kind: 'hifox' };
   if (key === NEW_SECRET_ITEM) return { kind: 'newSecret' };
   if (key === KEYS_ITEM) return { kind: 'keys' };
   if (key === PROVIDERS_ITEM) return { kind: 'providers' };
@@ -87,6 +90,22 @@ export function slackCode(s: SlackLookInput): SlackCode {
 export const SLACK_TONE: Record<SlackCode, LookTone> = { off: 'off', needs: 'warn', events: 'warn', live: 'ok', down: 'bad', starting: 'off' };
 const SLACK_ATTN: ReadonlySet<SlackCode> = new Set<SlackCode>(['needs', 'events', 'down']);
 export const slackNeedsLook = (c: SlackCode): boolean => SLACK_ATTN.has(c);
+
+/* ---- hifox (xwings) --------------------------------------------------------- */
+
+export type HifoxCode = 'off' | 'missing_cli' | 'needs_login' | 'starting' | 'live' | 'error' | 'auth_error';
+
+export const HIFOX_TONE: Record<HifoxCode, LookTone> = {
+  off: 'off',
+  missing_cli: 'warn',
+  needs_login: 'warn',
+  starting: 'off',
+  live: 'ok',
+  error: 'bad',
+  auth_error: 'bad'
+};
+const HIFOX_ATTN: ReadonlySet<HifoxCode> = new Set<HifoxCode>(['missing_cli', 'needs_login', 'error', 'auth_error']);
+export const hifoxNeedsLook = (c: HifoxCode): boolean => HIFOX_ATTN.has(c);
 
 /* ---- one inbound webhook --------------------------------------------------- */
 

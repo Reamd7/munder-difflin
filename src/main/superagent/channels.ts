@@ -37,6 +37,7 @@ export class ChannelRegistry {
     const defaults: Record<SuperAgentChannel, { configured: boolean; label: string; note?: string }> = {
       cli: { configured: true, label: 'Local CLI' },
       feishu: { configured: false, label: 'Feishu' },
+      hifox: { configured: false, label: 'hifox' },
       slack: { configured: false, label: 'Slack' },
       github: { configured: false, label: 'GitHub' },
       webhook: { configured: false, label: 'Webhook' },

@@ -387,7 +387,7 @@ const SECTIONS: { key: Source; labelKey: string; blurbKey: string }[] = [
 
 /* ──────────────────────────────── the tab ────────────────────────────────── */
 
-const SA_CHANNELS: Array<SuperAgentChannel | 'all'> = ['all', 'cli', 'feishu', 'slack', 'github', 'webhook', 'a2a', 'routine'];
+const SA_CHANNELS: Array<SuperAgentChannel | 'all'> = ['all', 'cli', 'feishu', 'hifox', 'slack', 'github', 'webhook', 'a2a', 'routine'];
 
 export function TriggerHistoryTab() {
   const { t } = useTranslation();
