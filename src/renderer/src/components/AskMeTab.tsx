@@ -9,6 +9,8 @@ import { saveAnswer, saveDismissal, sendAnswerNotice, withDismissal } from './as
 import { picksKey, recordAnswer } from './humanQuestion';
 import { AskClosed, AskNotSentRow, AskOptions, AskTags, AskText, askAnswerState, askButtonLabel, draftFor, failedOn, nextPicks, openAsksKey, settleNotSents, takeClosedUnsents, takeStrandedAnswers, waitingById, withClosedAsks, type AskNotSent } from './AskChoices';
 import { isComposingKey } from '@shared/imeGuard';
+import { asksForSubtree } from '@shared/askMeBadge';
+import type { HiveDepartment, OrgAgentLike } from '@shared/orgHierarchy';
 import type { AttentionItem } from '@shared/superagent';
 import { useRtl } from '@/i18n/useDirection';
 
@@ -47,7 +49,16 @@ function dependentsTree(id: string, all: HiveTask[], seen = new Set<string>()): 
   return direct.flatMap((d) => [d, ...dependentsTree(d.id, all, seen)]);
 }
 
-export function AskMeTab() {
+export interface AskMeTabProps {
+  /** When mounted inside a Lead Workspace, scope asks to this lead + its subtree via `asksForSubtree`. */
+  leadScope?: {
+    leadId: string;
+    leadName?: string;
+    departments: readonly HiveDepartment[];
+  };
+}
+
+export function AskMeTab({ leadScope }: AskMeTabProps = {}) {
   const { t: translate } = useTranslation();
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
@@ -68,8 +79,12 @@ export function AskMeTab() {
 
   const refresh = useCallback(async () => {
     try { setTasks(parse(await window.cth.hiveTasks())); } catch { /* keep last good */ }
-    try { setAttention(await window.cth.superagentAttention()); } catch { /* best-effort */ }
-  }, []);
+    if (!leadScope) {
+      try { setAttention(await window.cth.superagentAttention()); } catch { /* best-effort */ }
+    } else {
+      setAttention([]);
+    }
+  }, [leadScope]);
 
   useEffect(() => {
     refresh();
@@ -117,8 +132,23 @@ export function AskMeTab() {
   // ranked by comes from openQuestion() — the same predicate waitsOnHuman uses
   // — and only this OUTER list is sorted; a card's humanQA history stays
   // chronological (see askMeOrder.ts).
-  const waiting = tasks
-    .filter(waitsOnHuman)
+  const rawWaiting = tasks.filter(waitsOnHuman);
+  const scopedWaiting = (() => {
+    if (!leadScope) return rawWaiting;
+    const agentsMap: Record<string, OrgAgentLike> = {};
+    for (const a of restorable) agentsMap[a.id] = a;
+    for (const a of agents) agentsMap[a.id] = a;
+    return asksForSubtree(
+      rawWaiting,
+      leadScope.leadId,
+      agentsMap,
+      leadScope.departments,
+      leadScope.leadName,
+      false
+    );
+  })();
+  const waiting = scopedWaiting
+    .slice()
     .sort((a, b) => compareByNewestAsk(openQuestion(a), openQuestion(b)));
 
   // Why a card's last answer was not sent: until it sends or its
@@ -307,7 +337,9 @@ export function AskMeTab() {
         <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--cth-ink-500)', fontSize: 'var(--cth-text-base)' }}>
           {translate('askMe.emptyTitle')}<br />
           <span style={{ fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
-            {translate('askMe.emptySub')}
+            {leadScope
+              ? translate('askMe.emptyLeadSub', { name: leadScope.leadName ?? leadScope.leadId })
+              : translate('askMe.emptySub')}
           </span>
         </div>
       )}

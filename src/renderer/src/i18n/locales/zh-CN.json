@@ -94,6 +94,7 @@
   "askMe": {
     "emptyTitle": "现在没有需要你的事。🌿",
     "emptySub": "当团队把任务卡在你的输入上——要回答的问题，或只有你能完成的待办——就会出现在这里（也会出现在楼层的「问我」看板上）。",
+    "emptyLeadSub": "{{name}} 团队当前没有待你回答的问题。",
     "openDetail": "打开完整任务详情",
     "dismissTitle": "忽略——不回答，把它从「问我」看板清掉（历史记录保留）",
     "dismissAria": "忽略此提问",
@@ -1860,7 +1861,10 @@
     "subtaskProgress": "已完成 {{done}}/{{total}}",
     "hiddenSubtasks": "已隐藏 {{count}} 个子任务",
     "orphanParent": "已移除或已归档",
-    "directSubtasks": "{{count}} 个直属"
+    "directSubtasks": "{{count}} 个直属",
+    "filterDepartment": "按部门筛选",
+    "allDepartments": "全部部门",
+    "noDepartmentFilter": "无部门（老板直属）"
   },
   "orgRoster": {
     "modeOrg": "部门",
@@ -1879,7 +1883,8 @@
     "idle": "空闲",
     "sleeping": "休眠中",
     "inferred": "自动",
-    "inferredTip": "根据旧版扁平花名册自动预览分组（只读，不会修改 registry.json）"
+    "inferredTip": "根据旧版扁平花名册自动预览分组（只读，不会修改 registry.json）",
+    "askCountTitle": "本部门有 {{count}} 条待回答问题"
   },
   "orgConfig": {
     "sectionLabel": "组织与主管",
@@ -1893,6 +1898,7 @@
     "department": "所属部门",
     "noDepartment": "无（上级直属）",
     "leadDefaults": "子团队默认配置（下属继承）",
+    "deptDefaults": "部门子员工默认配置（未单独覆盖时由下属继承）",
     "inheritDefault": "默认引擎",
     "modelPlaceholder": "子员工默认模型",
     "maxConcPlaceholder": "最大并发数",
@@ -1913,6 +1919,30 @@
     "invalidMaxConc": "最大并发数必须是 1 到 10 的整数",
     "invalidTokenCap": "Token 上限必须是非负整数",
     "partialSaveFailed": "部门已保存，但有 {{count}} 个员工归属更新失败"
+  },
+  "leadWorkspace": {
+    "tabTerminal": "终端",
+    "tabTasks": "部门任务",
+    "tabHuman": "问我",
+    "tabTeam": "团队与配置",
+    "importPrivateBtn": "导入私有账本 (+{{count}})",
+    "importTitle": "预览导入私有子任务",
+    "importHint": "只读读取 agents/{{agentId}}/tasks.json（不会修改原文件）",
+    "importParentLabel": "默认父任务：",
+    "importParentAuto": "自动匹配或作为部门顶层卡",
+    "importOverrideParent": "覆盖自动匹配的父卡",
+    "importSelectActive": "仅未完成",
+    "importSelectAll": "全选",
+    "importSelectNone": "清空",
+    "importConfirm": "导入选中 ({{count}})",
+    "importImporting": "正在导入…",
+    "importDone": "已导入 {{imported}} 条子任务（跳过 {{skipped}} 条）",
+    "importAlready": "已导入",
+    "importEmpty": "私有账本中暂无任务。",
+    "deptScopeTitle": "部门作用域",
+    "teamMatrixTitle": "直属团队（{{count}} 人）",
+    "noMembersYet": "当前主管下暂无在线成员。",
+    "jumpToAgent": "切换到该成员终端"
   },
   "queueComposer": {
     "recording": "● 录音中——点击停止转写",

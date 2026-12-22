@@ -1166,6 +1166,21 @@ export function createCthBridge(transport: CthTransport) {
   /** Save the optional departments / squads list in hive registry.json. */
   hiveSaveDepartments: (departments: import('./orgHierarchy').HiveDepartment[]): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:saveDepartments', departments),
+  /** Preview a lead's private `agents/<agentId>/tasks.json` for sub-task import. */
+  hivePreviewPrivateTasks: (agentId: string): Promise<
+    { ok: true; preview: import('./orgHierarchy').PrivateTaskImportPreview } | { ok: false; error: string }
+  > => ipcRenderer.invoke('hive:previewPrivateTasks', agentId),
+  /** Import selected private tasks from `agents/<agentId>/tasks.json` into global `tasks.json`. */
+  hiveImportPrivateTasks: (
+    agentId: string,
+    opts?: {
+      selectedIds?: string[];
+      defaultParentId?: string | null;
+      overrideParent?: boolean;
+      departmentId?: string | null;
+    }
+  ): Promise<{ ok: boolean; imported: number; skipped: number; error?: string }> =>
+    ipcRenderer.invoke('hive:importPrivateTasks', agentId, opts ?? {}),
   /** Rename an agent's display name. Its id, hive directory, and PTY are unchanged. */
   hiveRenameAgent: (id: string, name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
     ipcRenderer.invoke('hive:renameAgent', id, name),

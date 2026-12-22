@@ -35,6 +35,7 @@ import type { HarnessConfig } from '@/store/config';
 import { useRtl } from '@/i18n/useDirection';
 import type { HiveDepartment } from '@shared/orgHierarchy';
 import { OrgRosterView, RosterModeSwitcher, WorktreeRosterView, readRosterViewMode, saveRosterViewMode, type RosterViewMode } from './OrgRosterView';
+import { LeadWorkspace } from './LeadWorkspace';
 import { windowBarRef } from '@/design/windowChrome';
 
 /** Roster rail width. A fixed 232px is right on a 14" laptop but reads as a
@@ -651,30 +652,49 @@ export function FullscreenTerminal({ config }: FullscreenTerminalProps) {
                 <EditAgentModal agent={agent} onClose={() => setEditAgentOpen(false)} />
               )}
 
-              {/* #7C — pause / halt / steer. These only existed in the docked
-                  sidebar, so going fullscreen took the operator controls away. */}
-              <AgentControlStrip key={agent.id} agentId={agent.id} />
+              {(() => {
+                const ptyId = agent.ptyId;
+                const renderTerminal = () => (
+                  <>
+                    {/* #7C — pause / halt / steer. These only existed in the docked
+                        sidebar, so going fullscreen took the operator controls away. */}
+                    <AgentControlStrip key={agent.id} agentId={agent.id} />
 
-              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-                  <PtyTerminalView
-                    key={terminalInstanceKey(agent.ptyId, agent.terminalGeneration)}
-                    ptyId={agent.ptyId}
-                    provider={agent.provider}
-                    onStreamData={parser}
-                    onUserPrompt={(t) => {
-                      updateAgent(agent.id, { lastPrompt: t });
-                      if (t.trim().toLowerCase() === '/clear') {
-                        updateAgent(agent.id, { contextTokens: 0, contextLimit: undefined, progress: 0 });
-                      }
-                      void window.cth.historyAdd({ agentId: agent.id, cwd: agent.cwd, text: t });
-                    }}
-                    onToggleFullscreen={() => setFullscreen(null)}
-                    fullscreen
-                  />
-                </div>
-                <MessageQueueComposer agent={agent} />
-              </div>
+                    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+                        <PtyTerminalView
+                          key={terminalInstanceKey(ptyId, agent.terminalGeneration)}
+                          ptyId={ptyId}
+                          provider={agent.provider}
+                          onStreamData={parser}
+                          onUserPrompt={(t) => {
+                            updateAgent(agent.id, { lastPrompt: t });
+                            if (t.trim().toLowerCase() === '/clear') {
+                              updateAgent(agent.id, { contextTokens: 0, contextLimit: undefined, progress: 0 });
+                            }
+                            void window.cth.historyAdd({ agentId: agent.id, cwd: agent.cwd, text: t });
+                          }}
+                          onToggleFullscreen={() => setFullscreen(null)}
+                          fullscreen
+                        />
+                      </div>
+                      <MessageQueueComposer agent={agent} />
+                    </div>
+                  </>
+                );
+                if (agent.tier === 'lead' || hiveDepts.some((d) => d.leadId === agent.id)) {
+                  return (
+                    <LeadWorkspace
+                      agent={agent}
+                      departments={hiveDepts}
+                      godId={hiveGodId ?? 'god'}
+                      onOpenAgent={openAgent}
+                      renderTerminal={renderTerminal}
+                    />
+                  );
+                }
+                return renderTerminal();
+              })()}
             </>
           )}
         </div>

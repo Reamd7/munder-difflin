@@ -74,14 +74,17 @@ import { codexNetworkToml, codexWritableRootsToml } from '../shared/codexRemote'
 import { codexWindowsSandboxToml } from '../shared/codexWindowsSandbox';
 import { resolveGodName } from '../shared/godIdentity';
 import {
+  buildImportedSubtasks,
   buildLeadPromptLines,
   isWithinSubtree,
+  previewPrivateTaskImport,
   resolveBounceTarget,
   validateAgentOrgPatch,
   validateDepartments,
   type AgentTier,
   type HiveDepartment,
-  type HiveLeadConfig
+  type HiveLeadConfig,
+  type PrivateTaskImportPreview
 } from '../shared/orgHierarchy';
 import { injectManagedSkillsFromDir } from './superagent/managedSkills';
 import {
@@ -3675,6 +3678,95 @@ export class HiveManager {
     if (!hit || next.length === tasks.length) return false;
     this.writeTasks(next);
     return true;
+  }
+
+  /** Validate an agent ID before touching `agents/<id>/tasks.json` (no path traversal). */
+  private resolvePrivateTasksPath(agentId: string): { ok: true; path: string } | { ok: false; error: string } {
+    const root = this.root();
+    if (!root) return { ok: false, error: 'hive disabled' };
+    if (!agentId || /[/\\]|\.\./.test(agentId)) return { ok: false, error: 'invalid agent id' };
+    const reg = this.registry();
+    if (!reg.agents[agentId]) return { ok: false, error: `unknown agent "${agentId}"` };
+    return { ok: true, path: join(this.agentDir(agentId), 'tasks.json') };
+  }
+
+  /** Read-only preview of a lead's private `agents/<agentId>/tasks.json` against the global ledger. */
+  previewPrivateTasks(agentId: string): { ok: true; preview: PrivateTaskImportPreview } | { ok: false; error: string } {
+    const target = this.resolvePrivateTasksPath(agentId);
+    if (!target.ok) return target;
+    if (!existsSync(target.path)) {
+      return { ok: true, preview: previewPrivateTaskImport(agentId, null, [], { exists: false }) };
+    }
+    try {
+      const rawPrivate = JSON.parse(readFileSync(target.path, 'utf8'));
+      const ledger = this.tasks() as { tasks?: Array<{ id?: unknown; alias?: unknown }> };
+      const globalTasks = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+      return { ok: true, preview: previewPrivateTaskImport(agentId, rawPrivate, globalTasks, { exists: true }) };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /**
+   * Import selected cards from `agents/<agentId>/tasks.json` into global `hive/tasks.json`
+   * as `parentId` sub-tasks. Strictly read-only on the private file; idempotent by id/alias.
+   */
+  importPrivateTasks(
+    agentId: string,
+    opts: {
+      selectedIds?: string[];
+      defaultParentId?: string | null;
+      overrideParent?: boolean;
+      departmentId?: string | null;
+    } = {}
+  ): { ok: boolean; imported: number; skipped: number; error?: string } {
+    const target = this.resolvePrivateTasksPath(agentId);
+    if (!target.ok) return { ok: false, imported: 0, skipped: 0, error: target.error };
+    if (!existsSync(target.path)) {
+      return { ok: false, imported: 0, skipped: 0, error: 'private tasks.json not found' };
+    }
+    try {
+      const rawPrivate = JSON.parse(readFileSync(target.path, 'utf8'));
+      const root = this.root()!;
+      const globalPath = join(root, 'tasks.json');
+      const current = this.readLedgerForWrite(globalPath) as { tasks?: unknown };
+      const onDisk = Array.isArray(current?.tasks) ? (current.tasks as Array<{ id?: unknown; alias?: unknown; parentId?: unknown }>) : [];
+      const preview = previewPrivateTaskImport(agentId, rawPrivate, onDisk, { exists: true });
+      const { cards, skipped } = buildImportedSubtasks(preview, onDisk, opts);
+      if (cards.length === 0) {
+        return { ok: true, imported: 0, skipped };
+      }
+      // Write once via writeLedger so assignTicketKeys runs, then normalize any intra-batch alias parentIds.
+      const combined = [...onDisk, ...cards];
+      const keyed = this.writeLedger(globalPath, current, combined);
+      const aliasToKey = new Map<string, string>();
+      for (const entry of keyed) {
+        if (!entry || typeof entry !== 'object') continue;
+        const rec = entry as { id?: unknown; alias?: unknown };
+        if (typeof rec.id === 'string' && typeof rec.alias === 'string' && rec.alias) {
+          aliasToKey.set(rec.alias, rec.id);
+        }
+      }
+      let remapped = false;
+      const normalized = keyed.map((entry) => {
+        if (!entry || typeof entry !== 'object') return entry;
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.parentId === 'string' && aliasToKey.has(rec.parentId)) {
+          remapped = true;
+          return { ...rec, parentId: aliasToKey.get(rec.parentId) };
+        }
+        return entry;
+      });
+      if (remapped) {
+        const refreshed = this.readLedgerForWrite(globalPath) as { tasks?: unknown };
+        this.writeLedger(globalPath, refreshed, normalized);
+      }
+      this.appendLog({ kind: 'tasks-import-private', agentId, imported: cards.length, skipped });
+      this.commit(`hive: import ${cards.length} sub-tasks from ${agentId}`);
+      return { ok: true, imported: cards.length, skipped };
+    } catch (e) {
+      return { ok: false, imported: 0, skipped: 0, error: e instanceof Error ? e.message : String(e) };
+    }
   }
   memory(id: string): string {
     const p = join(this.agentDir(id), 'memory.md');

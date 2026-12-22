@@ -7,7 +7,15 @@ import { MarkdownPreview } from '@/markdown/MarkdownPreview';
 import { TicketDeliverySection } from './TicketDeliverySection';
 import { useRtl } from '@/i18n/useDirection';
 import { openQuestion as openAsk, waitsOnHuman as waitsOnHumanShared } from '@shared/humanAsk';
-import { buildTaskTree, computeSubtaskProgress, type HiveDepartment, type SubtaskProgress } from '@shared/orgHierarchy';
+import {
+  buildTaskTree,
+  computeLeadSubtreeIds,
+  computeSubtaskProgress,
+  filterTasksForScope,
+  type HiveDepartment,
+  type OrgAgentLike,
+  type SubtaskProgress
+} from '@shared/orgHierarchy';
 import type { TicketDetailView, TicketRow } from '@shared/superagent';
 import { PixelButton } from './PixelButton';
 import { PixelPanel } from './PixelPanel';
@@ -201,13 +209,29 @@ export function parseTasks(raw: unknown): HiveTask[] {
  * is the ledger's writer: new work enters via the dispatch box (mailed to the
  * god), never by the human inserting cards the orchestrator never heard about.
  */
-export function TasksKanban() {
+export interface TasksKanbanProps {
+  /** Fixed department/subtree scope (used by Lead Workspace). */
+  scope?: {
+    leadId: string;
+    departmentIds: string[];
+    memberIds: ReadonlySet<string>;
+    label?: string;
+  };
+  /** Optional extra control placed in the toolbar (e.g. private ledger import trigger). */
+  toolbarExtra?: React.ReactNode;
+  /** Increment to force an immediate ledger reload after external mutations. */
+  refreshKey?: number;
+}
+
+export function TasksKanban({ scope, toolbarExtra, refreshKey }: TasksKanbanProps = {}) {
   const { t } = useTranslation();
   const agents = useStore((s) => s.agents);
   const [tasks, setTasks] = useState<HiveTask[]>([]);
   const [saTickets, setSaTickets] = useState<TicketRow[]>([]);
   const [departments, setDepartments] = useState<HiveDepartment[]>([]);
-  const [showSubtasks, setShowSubtasks] = useState(false);
+  const [showSubtasks, setShowSubtasks] = useState(Boolean(scope));
+  const [deptFilter, setDeptFilter] = useState<string>('all');
+  const [godId, setGodId] = useState<string>('god');
   // Detail view: cards show just the title — clicking one opens the full
   // breakdown as an APP-WIDE overlay over the office floor (see
   // TaskDetailOverlay) — the content grows (contracts, deps, human Q&A), so it
@@ -221,6 +245,7 @@ export function TasksKanban() {
     try {
       const reg = await window.cth.hiveRegistry();
       setDepartments(Array.isArray(reg?.departments) ? reg.departments : []);
+      if (reg?.godId) setGodId(reg.godId);
     } catch { /* best-effort */ }
   }, []);
 
@@ -238,9 +263,14 @@ export function TasksKanban() {
 
   useEffect(() => {
     refresh();
+    const onRegChanged = () => { void refresh(); };
+    window.addEventListener('cth:hive-registry-changed', onRegChanged);
     timer.current = setInterval(refresh, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
-  }, [refresh]);
+    return () => {
+      window.removeEventListener('cth:hive-registry-changed', onRegChanged);
+      if (timer.current) clearInterval(timer.current);
+    };
+  }, [refresh, refreshKey]);
 
   const restorableAgents = useStore((s) => s.restorableAgents);
   /** Resolve an assignee id to a display name — falls back to the restorable
@@ -256,17 +286,66 @@ export function TasksKanban() {
   const deptNameFor = (id?: string | null): string | undefined =>
     id ? (departments.find((d) => d.id === id)?.name ?? id) : undefined;
 
-  const taskTree = buildTaskTree(tasks);
+  const agentsById: Record<string, OrgAgentLike> = {};
+  for (const a of restorableAgents) agentsById[a.id] = a;
+  for (const a of agents) agentsById[a.id] = a;
+
+  const scopedTasks = (() => {
+    if (scope) {
+      return filterTasksForScope(tasks, {
+        departmentIds: scope.departmentIds,
+        memberIds: scope.memberIds
+      });
+    }
+    if (deptFilter === 'all') return tasks;
+    if (deptFilter === 'none') {
+      const knownDeptMembers = new Set<string>();
+      for (const d of departments) {
+        if (d.leadId) {
+          for (const id of computeLeadSubtreeIds(agentsById, d.leadId, departments, godId)) {
+            knownDeptMembers.add(id);
+          }
+        }
+      }
+      for (const a of Object.values(agentsById)) {
+        if (a.departmentId) knownDeptMembers.add(a.id);
+      }
+      return filterTasksForScope(tasks, {
+        unassignedDepartmentOnly: true,
+        knownDepartmentMemberIds: knownDeptMembers
+      });
+    }
+    const dept = departments.find((d) => d.id === deptFilter);
+    const members = new Set<string>();
+    if (dept?.leadId) {
+      for (const id of computeLeadSubtreeIds(agentsById, dept.leadId, departments, godId)) {
+        members.add(id);
+      }
+    }
+    for (const a of Object.values(agentsById)) {
+      if (a.departmentId === deptFilter) members.add(a.id);
+    }
+    return filterTasksForScope(tasks, { departmentIds: [deptFilter], memberIds: members });
+  })();
+
+  const implicitDeptIds = [...new Set(
+    tasks
+      .map((item) => item.departmentId)
+      .filter((id): id is string => Boolean(id && !departments.some((d) => d.id === id)))
+  )];
+  const showDeptFilter = !scope && (departments.length > 0 || implicitDeptIds.length > 0);
+
+  const taskTree = buildTaskTree(scopedTasks);
   const topLevelIds = new Set(taskTree.topLevel.map((x) => x.id));
   const hasAnySubtasks = taskTree.childrenByParent.size > 0;
   // Never hide blocked / awaiting-human sub-tasks even when sub-task collapse is on.
   const visibleTasks = showSubtasks || !hasAnySubtasks
-    ? tasks
-    : tasks.filter((item) => {
+    ? scopedTasks
+    : scopedTasks.filter((item) => {
         if (topLevelIds.has(item.id)) return true;
         return item.status === 'blocked' || waitsOnHuman(item);
       });
-  const hiddenCount = tasks.length - visibleTasks.length;
+  const hiddenCount = scopedTasks.length - visibleTasks.length;
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: 'var(--cth-paper-200)', position: 'relative' }}>
@@ -275,21 +354,51 @@ export function TasksKanban() {
           inserting cards the orchestrator never heard about. */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', flexShrink: 0,
-        borderBottom: '1px solid var(--cth-ink-300)'
+        borderBottom: '1px solid var(--cth-ink-300)', flexWrap: 'wrap'
       }}>
         <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-500)' }}>
+          {scope?.label ? `${scope.label} · ` : ''}
           {t('kanban.count', { count: visibleTasks.length })}
           {hiddenCount > 0 ? ` (${t('kanban.hiddenSubtasks', { count: hiddenCount })})` : ''}
         </span>
+        {showDeptFilter && (
+          <select
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            aria-label={t('kanban.filterDepartment')}
+            style={{
+              padding: '2px 6px', background: 'var(--cth-paper-100)', border: 'none',
+              boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+              fontFamily: 'var(--cth-font-ui)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)', cursor: 'pointer'
+            }}
+          >
+            <option value="all">{t('kanban.allDepartments')}</option>
+            {departments.map((d) => {
+              const leadName = d.leadId ? nameFor(d.leadId) : undefined;
+              return (
+                <option key={d.id} value={d.id}>
+                  {d.name}{leadName && leadName !== d.name ? ` (${leadName})` : ''}
+                </option>
+              );
+            })}
+            {implicitDeptIds.map((id) => (
+              <option key={id} value={id}>{id}</option>
+            ))}
+            <option value="none">{t('kanban.noDepartmentFilter')}</option>
+          </select>
+        )}
         {hasAnySubtasks && (
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)', cursor: 'pointer' }}>
             <input type="checkbox" checked={showSubtasks} onChange={(e) => setShowSubtasks(e.target.checked)} />
             <span>{t('kanban.showSubtasks')}</span>
           </label>
         )}
-        <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
-          {t('kanban.newWorkHint')}
-        </span>
+        {toolbarExtra}
+        {!scope && (
+          <span style={{ marginLeft: 'auto', fontSize: 'var(--cth-text-sm)', color: 'var(--cth-ink-300)' }}>
+            {t('kanban.newWorkHint')}
+          </span>
+        )}
       </div>
 
       {/* Columns */}
@@ -384,6 +493,11 @@ function TaskCard({ task, ticket, subtaskProgress, departmentName, accent, assig
             color: 'var(--cth-ink-500)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap'
           }}>
             <span>{task.externalKey ? `${task.id} · ${task.externalKey}` : task.id}</span>
+            {task.parentId && (
+              <span title={t('kanban.parentTask')} style={{ padding: '0 4px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: '10px', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-500)' }}>
+                ↑ {task.parentId}
+              </span>
+            )}
             {task.departmentId && (
               <span style={{ padding: '0 4px', background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: '10px', fontFamily: 'var(--cth-font-label)', color: 'var(--cth-ink-700)' }}>
                 {departmentName ?? task.departmentId}

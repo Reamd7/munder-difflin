@@ -94,6 +94,7 @@
   "askMe": {
     "emptyTitle": "لا شيء يحتاجك الآن. 🌿",
     "emptySub": "عندما يوقف الفريق مهمة بانتظار ردّك — سؤال تجيب عنه أو أمر لا يقدر عليه سواك — يظهر هنا (وعلى لوحة \"اسألني\" في الأرضية).",
+    "emptyLeadSub": "لا توجد أسئلة مفتوحة من فريق {{name}} حاليًا.",
     "openDetail": "افتح تفاصيل المهمة كاملة",
     "dismissTitle": "تجاهل — أزِل هذا من لوحة \"اسألني\" دون إجابة (يبقى في السجل)",
     "dismissAria": "تجاهل هذا الطلب",
@@ -1860,7 +1861,10 @@
     "subtaskProgress": "منجز {{done}}/{{total}}",
     "hiddenSubtasks": "مخفي {{count}} مهام فرعية",
     "orphanParent": "مفقودة أو مؤرشفة",
-    "directSubtasks": "{{count}} مباشرة"
+    "directSubtasks": "{{count}} مباشرة",
+    "filterDepartment": "تصفية حسب القسم",
+    "allDepartments": "كل الأقسام",
+    "noDepartmentFilter": "بدون قسم (تقارير مباشرة)"
   },
   "orgRoster": {
     "modeOrg": "الأقسام",
@@ -1879,7 +1883,8 @@
     "idle": "خامل",
     "sleeping": "نائم",
     "inferred": "تلقائي",
-    "inferredTip": "معاينة تجميع تلقائي للسجل القديم دون تعديل registry.json"
+    "inferredTip": "معاينة تجميع تلقائي للسجل القديم دون تعديل registry.json",
+    "askCountTitle": "{{count}} أسئلة مفتوحة في هذا القسم"
   },
   "orgConfig": {
     "sectionLabel": "التنظيم والقيادة",
@@ -1893,6 +1898,7 @@
     "department": "القسم",
     "noDepartment": "بدون (تقرير مباشر)",
     "leadDefaults": "إعدادات الفريق الفرعي الافتراضية",
+    "deptDefaults": "إعدادات القسم الافتراضية للوكلاء الفرعيين",
     "inheritDefault": "المحرك الافتراضي",
     "modelPlaceholder": "نموذج الوكلاء الفرعيين",
     "maxConcPlaceholder": "أقصى توازي",
@@ -1913,6 +1919,30 @@
     "invalidMaxConc": "يجب أن يكون أقصى توازي عددًا صحيحًا بين 1 و10",
     "invalidTokenCap": "يجب أن يكون حد الرموز عددًا صحيحًا غير سالب",
     "partialSaveFailed": "تم حفظ الأقسام، لكن فشل تحديث {{count}} من تعيينات الوكلاء"
+  },
+  "leadWorkspace": {
+    "tabTerminal": "الطرفية",
+    "tabTasks": "مهام القسم",
+    "tabHuman": "اسألني",
+    "tabTeam": "الفريق والإعدادات",
+    "importPrivateBtn": "استيراد السجل الخاص (+{{count}})",
+    "importTitle": "معاينة استيراد المهام الفرعية",
+    "importHint": "قراءة فقط من agents/{{agentId}}/tasks.json (لا يتم تعديل الملف الأصلي)",
+    "importParentLabel": "المهمة الأم الافتراضية:",
+    "importParentAuto": "مطابقة تلقائية أو بطاقة رئيسية للقسم",
+    "importOverrideParent": "استبدال المطابقة التلقائية للمهمة الأم",
+    "importSelectActive": "النشطة فقط",
+    "importSelectAll": "الكل",
+    "importSelectNone": "مسح",
+    "importConfirm": "استيراد المحدد ({{count}})",
+    "importImporting": "جارٍ الاستيراد…",
+    "importDone": "تم استيراد {{imported}} مهمة فرعية (تم تخطي {{skipped}})",
+    "importAlready": "تم الاستيراد",
+    "importEmpty": "لا توجد مهام في هذا السجل الخاص.",
+    "deptScopeTitle": "نطاق القسم",
+    "teamMatrixTitle": "الفريق المباشر ({{count}})",
+    "noMembersYet": "لا يوجد أعضاء نشطون تحت هذا القائد بعد.",
+    "jumpToAgent": "الانتقال إلى طرفية هذا العضو"
   },
   "queueComposer": {
     "recording": "● يسجّل — انقر إيقاف للتفريغ النصي",

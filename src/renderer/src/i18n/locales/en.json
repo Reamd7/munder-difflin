@@ -94,6 +94,7 @@
   "askMe": {
     "emptyTitle": "Nothing needs you right now. 🌿",
     "emptySub": "When the team blocks a task on your input — a question to answer or a to-do only you can perform — it shows up here (and on the ASK ME board on the floor).",
+    "emptyLeadSub": "No open questions from {{name}}'s team right now.",
     "openDetail": "open the full task detail",
     "dismissTitle": "dismiss — clear this off the ASK ME board without answering (history kept)",
     "dismissAria": "dismiss this ask",
@@ -1860,7 +1861,10 @@
     "subtaskProgress": "{{done}}/{{total}} done",
     "hiddenSubtasks": "+{{count}} sub-tasks hidden",
     "orphanParent": "missing or archived",
-    "directSubtasks": "{{count}} direct"
+    "directSubtasks": "{{count}} direct",
+    "filterDepartment": "Filter by department",
+    "allDepartments": "All departments",
+    "noDepartmentFilter": "No department (Boss direct)"
   },
   "orgRoster": {
     "modeOrg": "Depts",
@@ -1879,7 +1883,8 @@
     "idle": "idle",
     "sleeping": "sleeping",
     "inferred": "auto",
-    "inferredTip": "Auto-grouped preview for legacy flat registry (read-only; registry.json is untouched)"
+    "inferredTip": "Auto-grouped preview for legacy flat registry (read-only; registry.json is untouched)",
+    "askCountTitle": "{{count}} open question(s) in this department"
   },
   "orgConfig": {
     "sectionLabel": "Org & Lead",
@@ -1893,6 +1898,7 @@
     "department": "Department",
     "noDepartment": "None (direct report)",
     "leadDefaults": "Sub-team defaults (inherited by children)",
+    "deptDefaults": "Department child defaults (inherited unless overridden by lead)",
     "inheritDefault": "Default engine",
     "modelPlaceholder": "Default child model",
     "maxConcPlaceholder": "Max parallel",
@@ -1913,6 +1919,30 @@
     "invalidMaxConc": "Max parallel must be an integer from 1 to 10",
     "invalidTokenCap": "Token cap must be a non-negative integer",
     "partialSaveFailed": "Saved departments, but {{count}} agent assignment(s) failed"
+  },
+  "leadWorkspace": {
+    "tabTerminal": "Terminal",
+    "tabTasks": "Dept Tasks",
+    "tabHuman": "Ask Me",
+    "tabTeam": "Team & Config",
+    "importPrivateBtn": "Import private ledger (+{{count}})",
+    "importTitle": "Import Private Sub-tasks",
+    "importHint": "Read-only from agents/{{agentId}}/tasks.json (source file stays untouched)",
+    "importParentLabel": "Default parent:",
+    "importParentAuto": "Auto-match or department top-level",
+    "importOverrideParent": "Override auto-matched parents",
+    "importSelectActive": "Active only",
+    "importSelectAll": "All",
+    "importSelectNone": "Clear",
+    "importConfirm": "Import selected ({{count}})",
+    "importImporting": "Importing…",
+    "importDone": "Imported {{imported}} sub-task(s) ({{skipped}} skipped)",
+    "importAlready": "imported",
+    "importEmpty": "No tasks found in this private ledger.",
+    "deptScopeTitle": "DEPARTMENT SCOPE",
+    "teamMatrixTitle": "DIRECT TEAM ({{count}})",
+    "noMembersYet": "No live members assigned under this lead yet.",
+    "jumpToAgent": "Switch to this member's terminal"
   },
   "queueComposer": {
     "recording": "● recording — click stop to transcribe",

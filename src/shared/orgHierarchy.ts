@@ -116,6 +116,7 @@ export interface WorktreeGroup<T extends OrgAgentLike> {
 
 export interface TaskNodeLike {
   id: string;
+  alias?: string;
   status: 'todo' | 'doing' | 'blocked' | 'done';
   parentId?: string | null;
 }
@@ -570,7 +571,16 @@ export function buildOrgView<T extends OrgAgentLike>(
 /** Build a cycle-safe task tree preserving insertion order; tracks dangling `parentId` orphans. */
 export function buildTaskTree<T extends TaskNodeLike>(tasks: readonly T[]): TaskTree<T> {
   const byId = new Map<string, T>();
-  for (const t of tasks) byId.set(t.id, t);
+  const byAlias = new Map<string, string>();
+  for (const t of tasks) {
+    byId.set(t.id, t);
+    if (t.alias && !byAlias.has(t.alias)) byAlias.set(t.alias, t.id);
+  }
+  const resolvePid = (raw?: string | null): string | null => {
+    if (!raw) return null;
+    if (byId.has(raw)) return raw;
+    return byAlias.get(raw) ?? null;
+  };
 
   const createsCycle = (taskId: string, parentId: string): boolean => {
     const seen = new Set<string>([taskId]);
@@ -578,7 +588,7 @@ export function buildTaskTree<T extends TaskNodeLike>(tasks: readonly T[]): Task
     while (cur) {
       if (seen.has(cur)) return true;
       seen.add(cur);
-      cur = byId.get(cur)?.parentId;
+      cur = resolvePid(byId.get(cur)?.parentId);
     }
     return false;
   };
@@ -588,14 +598,15 @@ export function buildTaskTree<T extends TaskNodeLike>(tasks: readonly T[]): Task
   const orphans: T[] = [];
 
   for (const t of tasks) {
-    const pid = t.parentId && t.parentId !== t.id ? t.parentId : null;
-    if (pid && byId.has(pid) && !createsCycle(t.id, pid)) {
+    const rawPid = t.parentId && t.parentId !== t.id ? t.parentId : null;
+    const pid = resolvePid(rawPid);
+    if (pid && pid !== t.id && byId.has(pid) && !createsCycle(t.id, pid)) {
       const list = childrenByParent.get(pid);
       if (list) list.push(t);
       else childrenByParent.set(pid, [t]);
     } else {
       topLevel.push(t);
-      if (pid && !byId.has(pid)) orphans.push(t);
+      if (rawPid && !pid) orphans.push(t);
     }
   }
 
@@ -1041,4 +1052,385 @@ export function validateDepartments(
     out.push(dept);
   }
   return { ok: true, departments: out };
+}
+
+// ─── Scoped Task Filtering & Private Sub-task Ledger Import ──────────────────
+
+export interface ScopedTaskLike extends TaskNodeLike {
+  assignee?: string;
+  departmentId?: string | null;
+  alias?: string;
+  title?: string;
+  externalKey?: string;
+}
+
+export interface TaskScopeFilter {
+  /** Match tasks tagged with any of these departmentIds. */
+  departmentIds?: readonly string[];
+  /** Match tasks assigned to any of these agent IDs. */
+  memberIds?: ReadonlySet<string> | readonly string[];
+  /** When true, return only tasks belonging to NO department (direct boss / unassigned). */
+  unassignedDepartmentOnly?: boolean;
+  /** Used with `unassignedDepartmentOnly` to also exclude tasks assigned to department members. */
+  knownDepartmentMemberIds?: ReadonlySet<string> | readonly string[];
+}
+
+/** Return `leadId` plus every agent strictly governed within `leadId`'s subtree/departments. */
+export function computeLeadSubtreeIds(
+  agents: Record<string, OrgAgentLike>,
+  leadId: string,
+  departments: readonly HiveDepartment[] = [],
+  godId?: string | null
+): Set<string> {
+  const out = new Set<string>();
+  if (!leadId) return out;
+  out.add(leadId);
+  for (const id of Object.keys(agents)) {
+    if (id !== leadId && isWithinSubtree(agents, leadId, id, departments, godId)) {
+      out.add(id);
+    }
+  }
+  return out;
+}
+
+/** Return the departments headed by `leadId` (falling back to an unowned department matching `agent.departmentId`). */
+export function departmentsForLead(
+  leadId: string,
+  agents: Record<string, OrgAgentLike>,
+  departments: readonly HiveDepartment[] = []
+): HiveDepartment[] {
+  const owned = departments.filter((d) => d.leadId === leadId);
+  if (owned.length > 0) return owned;
+  const deptId = agents[leadId]?.departmentId;
+  if (!deptId) return [];
+  const fallback = departments.find((d) => d.id === deptId && !d.leadId);
+  return fallback ? [fallback] : [];
+}
+
+/**
+ * Filter a task ledger to a department/lead scope (or boss-only unassigned scope).
+ * Descendants of an in-scope parent task remain included even if assigned to an archived temp worker.
+ */
+export function filterTasksForScope<T extends ScopedTaskLike>(
+  tasks: readonly T[],
+  scope: TaskScopeFilter
+): T[] {
+  const byId = new Map<string, T>();
+  for (const t of tasks) byId.set(t.id, t);
+
+  if (scope.unassignedDepartmentOnly) {
+    const knownMembers = new Set<string>();
+    if (scope.knownDepartmentMemberIds) {
+      for (const m of scope.knownDepartmentMemberIds) knownMembers.add(m.toLowerCase());
+    }
+    const belongsToAnyDept = (t: T): boolean => {
+      if (t.departmentId) return true;
+      if (t.assignee && knownMembers.has(t.assignee.toLowerCase())) return true;
+      const seen = new Set<string>([t.id]);
+      let cur = t.parentId;
+      while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        const p = byId.get(cur);
+        if (!p) break;
+        if (p.departmentId || (p.assignee && knownMembers.has(p.assignee.toLowerCase()))) return true;
+        cur = p.parentId;
+      }
+      return false;
+    };
+    return tasks.filter((t) => !belongsToAnyDept(t));
+  }
+
+  const deptSet = new Set((scope.departmentIds ?? []).filter(Boolean));
+  const memberSet = new Set<string>();
+  if (scope.memberIds) {
+    for (const m of scope.memberIds) if (m) memberSet.add(m.toLowerCase());
+  }
+  if (deptSet.size === 0 && memberSet.size === 0) return [];
+
+  const directMatch = (t: T): boolean => {
+    if (t.departmentId && deptSet.has(t.departmentId)) return true;
+    if (t.assignee && memberSet.has(t.assignee.toLowerCase())) return true;
+    return false;
+  };
+
+  return tasks.filter((t) => {
+    if (directMatch(t)) return true;
+    const seen = new Set<string>([t.id]);
+    let cur = t.parentId;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const p = byId.get(cur);
+      if (!p) break;
+      if (directMatch(p)) return true;
+      cur = p.parentId;
+    }
+    return false;
+  });
+}
+
+export interface PrivateTaskPreviewItem {
+  id: string;
+  title: string;
+  status: 'todo' | 'doing' | 'blocked' | 'done';
+  assignee?: string;
+  priority: number;
+  externalKey?: string;
+  suggestedParentId?: string | null;
+  alreadyImported: boolean;
+  /** Normalized task payload ready to merge into global hive/tasks.json. */
+  card: Record<string, unknown>;
+}
+
+export interface PrivateTaskImportPreview {
+  exists: boolean;
+  agentId: string;
+  total: number;
+  importableCount: number;
+  skippedCount: number;
+  items: PrivateTaskPreviewItem[];
+}
+
+function normalizePrivateStatus(raw: unknown): 'todo' | 'doing' | 'blocked' | 'done' {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (s === 'done' || s === 'completed' || s === 'closed' || s === 'resolved') return 'done';
+  if (s === 'doing' || s === 'in_progress' || s === 'in-progress' || s === 'active' || s === 'running') return 'doing';
+  if (s === 'blocked' || s === 'waiting' || s === 'paused') return 'blocked';
+  return 'todo';
+}
+
+function normalizePrivatePriority(raw: unknown): number {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return Math.max(1, Math.min(5, Math.round(raw)));
+  }
+  if (typeof raw === 'string') {
+    const s = raw.trim().toLowerCase();
+    if (s === 'p0' || s === 'urgent' || s === 'critical') return 5;
+    if (s === 'p1' || s === 'high') return 4;
+    if (s === 'p2' || s === 'medium' || s === 'normal') return 3;
+    if (s === 'p3' || s === 'low') return 2;
+    if (s === 'p4') return 1;
+  }
+  return 3;
+}
+
+/**
+ * Pure preview of a lead's private `agents/<leadId>/tasks.json` against the global ledger.
+ * Handles real HarnessAgents private fields (`hifoxTaskId`, `globalCardId`, `auditSource`, `branch`, `worktree`, `result`, `deps`).
+ */
+export function previewPrivateTaskImport(
+  agentId: string,
+  privateRaw: unknown,
+  globalTasks: ReadonlyArray<{ id?: unknown; alias?: unknown }>,
+  opts: { exists?: boolean } = {}
+): PrivateTaskImportPreview {
+  if (opts.exists === false) {
+    return { exists: false, agentId, total: 0, importableCount: 0, skippedCount: 0, items: [] };
+  }
+  const rawList = Array.isArray(privateRaw)
+    ? privateRaw
+    : (privateRaw && typeof privateRaw === 'object' && Array.isArray((privateRaw as { tasks?: unknown }).tasks))
+      ? (privateRaw as { tasks: unknown[] }).tasks
+      : [];
+
+  const globalIdMap = new Map<string, string>();
+  for (const g of globalTasks) {
+    if (typeof g?.id === 'string' && g.id.trim()) {
+      globalIdMap.set(g.id.trim(), g.id.trim());
+      if (typeof g.alias === 'string' && g.alias.trim()) {
+        globalIdMap.set(g.alias.trim(), g.id.trim());
+      }
+    }
+  }
+
+  const validRecords: Array<Record<string, unknown>> = [];
+  const privateIds = new Set<string>();
+  for (const entry of rawList) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const r = entry as Record<string, unknown>;
+    const id = typeof r.id === 'string' ? r.id.trim() : '';
+    if (!id || privateIds.has(id)) continue;
+    privateIds.add(id);
+    validRecords.push(r);
+  }
+
+  const items: PrivateTaskPreviewItem[] = validRecords.map((r) => {
+    const id = String(r.id).trim();
+    const title = typeof r.title === 'string' && r.title.trim() ? r.title.trim() : '(untitled)';
+    const status = normalizePrivateStatus(r.status);
+    const priority = normalizePrivatePriority(r.priority);
+    const assignee = typeof r.assignee === 'string' && r.assignee.trim() ? r.assignee.trim() : undefined;
+    const externalKeyRaw = typeof r.externalKey === 'string' && r.externalKey.trim()
+      ? r.externalKey.trim()
+      : (typeof r.hifoxTaskId === 'string' && r.hifoxTaskId.trim()
+        ? r.hifoxTaskId.trim()
+        : (typeof r.ticketKey === 'string' && r.ticketKey.trim() ? r.ticketKey.trim() : undefined));
+
+    // Resolve suggested parentId in order: explicit parentId -> globalCardId -> auditSource
+    let suggestedParentId: string | null = null;
+    const candidates = [r.parentId, r.globalCardId, r.auditSource];
+    for (const cand of candidates) {
+      if (typeof cand !== 'string' || !cand.trim()) continue;
+      const key = cand.trim();
+      if (key === id) continue;
+      if (globalIdMap.has(key)) {
+        suggestedParentId = globalIdMap.get(key)!;
+        break;
+      }
+      if (privateIds.has(key)) {
+        suggestedParentId = key;
+        break;
+      }
+    }
+
+    const dependsRaw = Array.isArray(r.dependsOn) ? r.dependsOn : (Array.isArray(r.deps) ? r.deps : []);
+    const dependsOn = dependsRaw.filter((d): d is string => typeof d === 'string' && !!d.trim()).map((d) => d.trim());
+
+    let description = typeof r.description === 'string' && r.description.trim() ? r.description.trim() : undefined;
+    if (!description) {
+      const metaLines: string[] = [];
+      if (typeof r.hifoxUrl === 'string' && r.hifoxUrl.trim()) metaLines.push(`Link: ${r.hifoxUrl.trim()}`);
+      if (typeof r.branch === 'string' && r.branch.trim()) metaLines.push(`Branch: ${r.branch.trim()}`);
+      if (typeof r.worktree === 'string' && r.worktree.trim()) metaLines.push(`Worktree: ${r.worktree.trim()}`);
+      if (typeof r.stage === 'string' && r.stage.trim()) metaLines.push(`Stage: ${r.stage.trim()}`);
+      if (typeof r.notes === 'string' && r.notes.trim()) metaLines.push(r.notes.trim());
+      if (metaLines.length > 0) description = metaLines.join('\n');
+    }
+
+    const createdAt = typeof r.createdAt === 'string' && r.createdAt.trim()
+      ? r.createdAt.trim()
+      : new Date().toISOString();
+    const updatedAt = typeof r.updatedAt === 'string' && r.updatedAt.trim() ? r.updatedAt.trim() : undefined;
+    const doneAt = status === 'done'
+      ? (typeof r.doneAt === 'string' && r.doneAt.trim() ? r.doneAt.trim() : updatedAt)
+      : undefined;
+    const result = typeof r.result === 'string' && r.result.trim() ? r.result.trim() : undefined;
+
+    const card: Record<string, unknown> = {
+      id,
+      title,
+      status,
+      priority,
+      dependsOn,
+      createdAt,
+      ...(description ? { description } : {}),
+      ...(assignee ? { assignee } : {}),
+      ...(externalKeyRaw ? { externalKey: externalKeyRaw } : {}),
+      ...(suggestedParentId ? { parentId: suggestedParentId } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+      ...(doneAt ? { doneAt } : {}),
+      ...(result ? { result } : {}),
+      importedFrom: agentId
+    };
+
+    return {
+      id,
+      title,
+      status,
+      assignee,
+      priority,
+      externalKey: externalKeyRaw,
+      suggestedParentId,
+      alreadyImported: globalIdMap.has(id),
+      card
+    };
+  });
+
+  const importableCount = items.filter((i) => !i.alreadyImported).length;
+  return {
+    exists: true,
+    agentId,
+    total: items.length,
+    importableCount,
+    skippedCount: items.length - importableCount,
+    items
+  };
+}
+
+/**
+ * Resolve final cards to append into global `tasks.json`, preventing dangling `parentId`s and cycles.
+ */
+export function buildImportedSubtasks(
+  preview: PrivateTaskImportPreview,
+  globalTasks: ReadonlyArray<{ id?: unknown; alias?: unknown; parentId?: unknown }>,
+  opts: {
+    selectedIds?: readonly string[];
+    defaultParentId?: string | null;
+    overrideParent?: boolean;
+    departmentId?: string | null;
+  } = {}
+): { cards: Record<string, unknown>[]; skipped: number } {
+  const globalIdMap = new Map<string, string>();
+  const parentOf = new Map<string, string | null>();
+  for (const g of globalTasks) {
+    if (typeof g?.id === 'string' && g.id.trim()) {
+      const gid = g.id.trim();
+      globalIdMap.set(gid, gid);
+      if (typeof g.alias === 'string' && g.alias.trim()) globalIdMap.set(g.alias.trim(), gid);
+      parentOf.set(gid, typeof g.parentId === 'string' && g.parentId.trim() ? g.parentId.trim() : null);
+    }
+  }
+
+  const selectedSet = opts.selectedIds ? new Set(opts.selectedIds) : null;
+  let skipped = 0;
+  const chosen: PrivateTaskPreviewItem[] = [];
+  for (const item of preview.items) {
+    if (selectedSet && !selectedSet.has(item.id)) continue;
+    if (item.alreadyImported || globalIdMap.has(item.id)) {
+      skipped += 1;
+      continue;
+    }
+    chosen.push(item);
+  }
+
+  const batchIds = new Set(chosen.map((c) => c.id));
+  const rawDefaultParent = typeof opts.defaultParentId === 'string' && opts.defaultParentId.trim()
+    ? opts.defaultParentId.trim()
+    : null;
+  const resolvedDefaultParent = rawDefaultParent
+    ? (globalIdMap.get(rawDefaultParent) ?? (batchIds.has(rawDefaultParent) ? rawDefaultParent : null))
+    : null;
+  const deptId = typeof opts.departmentId === 'string' && opts.departmentId.trim() ? opts.departmentId.trim() : undefined;
+
+  // Assign tentative parentIds first, ensuring every parent actually exists in globalTasks or this batch.
+  const tentativeParent = new Map<string, string | null>();
+  for (const item of chosen) {
+    let pid: string | null = null;
+    if (opts.overrideParent && resolvedDefaultParent && resolvedDefaultParent !== item.id) {
+      pid = resolvedDefaultParent;
+    } else if (item.suggestedParentId && item.suggestedParentId !== item.id) {
+      const mapped = globalIdMap.get(item.suggestedParentId) ?? (batchIds.has(item.suggestedParentId) ? item.suggestedParentId : null);
+      pid = mapped ?? (resolvedDefaultParent && resolvedDefaultParent !== item.id ? resolvedDefaultParent : null);
+    } else if (resolvedDefaultParent && resolvedDefaultParent !== item.id) {
+      pid = resolvedDefaultParent;
+    }
+    tentativeParent.set(item.id, pid);
+    parentOf.set(item.id, pid);
+  }
+
+  // Break any cycle before returning cards.
+  const createsCycle = (id: string, pid: string): boolean => {
+    const seen = new Set<string>([id]);
+    let cur: string | null | undefined = pid;
+    while (cur) {
+      if (seen.has(cur)) return true;
+      seen.add(cur);
+      cur = parentOf.get(cur) ?? null;
+    }
+    return false;
+  };
+
+  const cards = chosen.map((item) => {
+    let pid = tentativeParent.get(item.id) ?? null;
+    if (pid && createsCycle(item.id, pid)) {
+      pid = null;
+      parentOf.set(item.id, null);
+    }
+    const next: Record<string, unknown> = { ...item.card };
+    if (pid) next.parentId = pid;
+    else delete next.parentId;
+    if (deptId) next.departmentId = deptId;
+    return next;
+  });
+
+  return { cards, skipped };
 }

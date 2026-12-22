@@ -11,9 +11,12 @@ import {
   parseWorktreePath,
   type HiveDepartment,
   type MemberEntry,
+  type OrgAgentLike,
   type OrgDepartmentView,
   type OrgGroupStats
 } from '@shared/orgHierarchy';
+import { askMeBadgeForSubtree } from '@shared/askMeBadge';
+import { waitsOnHuman } from './TasksKanban';
 import type { StatusKind } from './PixelBadge';
 
 export type RosterViewMode = 'org' | 'worktree' | 'flat';
@@ -257,6 +260,7 @@ function DeptCard({
   dept,
   expanded,
   activeId,
+  askCount,
   expandedPools,
   ticketLabelFor,
   onToggle,
@@ -268,6 +272,7 @@ function DeptCard({
   dept: OrgDepartmentView<Agent>;
   expanded: boolean;
   activeId: string | null;
+  askCount?: number;
   expandedPools: Record<string, boolean>;
   ticketLabelFor: (id: string) => string | undefined;
   onToggle: () => void;
@@ -354,6 +359,19 @@ function DeptCard({
               }}>{lead.name}</span>
             )}
           </button>
+          {askCount && askCount > 0 ? (
+            <span
+              title={t('orgRoster.askCountTitle', { count: askCount })}
+              style={{
+                flexShrink: 0, padding: '0 5px',
+                background: 'var(--cth-lilac)', color: 'var(--cth-ink-900)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)',
+                fontFamily: 'var(--cth-font-mono)', fontSize: '10px', lineHeight: '15px'
+              }}
+            >
+              ?{askCount}
+            </span>
+          ) : null}
           <button
             type="button"
             onClick={onDrillDown}
@@ -499,6 +517,12 @@ export function OrgRosterView({
   const seenDeptsRef = useRef<Set<string>>(new Set());
 
   const org = useMemo(() => buildOrgView(agents, departments, godId), [agents, departments, godId]);
+  const agentsById = useMemo(() => {
+    const m: Record<string, OrgAgentLike> = {};
+    for (const a of agents) m[a.id] = a;
+    return m;
+  }, [agents]);
+  const waitingTasks = useMemo(() => (tasks ?? []).filter(waitsOnHuman), [tasks]);
   // Seed initial expansion once per department so live status flips never auto-collapse/open untouched groups.
   useEffect(() => {
     const unseen = org.departments.filter((d) => !seenDeptsRef.current.has(d.id));
@@ -614,12 +638,16 @@ export function OrgRosterView({
       {/* L1: Departments / Lead subtrees */}
       {org.departments.map((dept) => {
         const isExpanded = Boolean(expandedDepts[dept.id]);
+        const askCount = dept.lead
+          ? askMeBadgeForSubtree(waitingTasks, dept.lead.id, agentsById, departments, dept.lead.name, false).mine
+          : waitingTasks.filter((tk) => tk.departmentId === dept.id || dept.members.some((m) => m.id === tk.assignee)).length;
         return (
           <DeptCard
             key={dept.id}
             dept={dept}
             expanded={isExpanded}
             activeId={activeId}
+            askCount={askCount}
             expandedPools={expandedPools}
             ticketLabelFor={ticketLabelFor}
             onToggle={() => setExpandedDepts((m) => ({ ...m, [dept.id]: !isExpanded }))}

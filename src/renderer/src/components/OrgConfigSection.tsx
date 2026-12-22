@@ -47,17 +47,19 @@ export function AgentOrgEditor({
   agents,
   departments,
   godId,
-  onSaved
+  onSaved,
+  defaultOpen = false
 }: {
   agent: Agent;
   agents: Agent[];
   departments: HiveDepartment[];
   godId: string;
   onSaved: () => void;
+  defaultOpen?: boolean;
 }) {
   const { t } = useTranslation();
   const select = useStore((s) => s.select);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [parentId, setParentId] = useState<string>(agent.parentId ?? '');
   const [tier, setTier] = useState<AgentTier>(agent.tier ?? 'member');
   const [departmentId, setDepartmentId] = useState<string>(agent.departmentId ?? '');
@@ -309,6 +311,10 @@ export function DepartmentsManager({
   const [baseBranch, setBaseBranch] = useState('');
   const [worktreePrefix, setWorktreePrefix] = useState('');
   const [writeScopes, setWriteScopes] = useState('');
+  const [defProvider, setDefProvider] = useState('');
+  const [defModel, setDefModel] = useState('');
+  const [defMaxConc, setDefMaxConc] = useState('');
+  const [defTokenCap, setDefTokenCap] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null);
 
@@ -325,6 +331,10 @@ export function DepartmentsManager({
     setBaseBranch('');
     setWorktreePrefix('');
     setWriteScopes('');
+    setDefProvider('');
+    setDefModel('');
+    setDefMaxConc('');
+    setDefTokenCap('');
   };
 
   const beginEdit = (d: HiveDepartment) => {
@@ -337,13 +347,41 @@ export function DepartmentsManager({
     setBaseBranch(d.baseBranch ?? '');
     setWorktreePrefix(d.worktreePrefix ?? '');
     setWriteScopes((d.writeScopes ?? []).join(', '));
+    setDefProvider(d.childDefaults?.defaultChildProvider ?? '');
+    setDefModel(d.childDefaults?.defaultChildModel ?? '');
+    setDefMaxConc(d.childDefaults?.maxConcurrentChildren ? String(d.childDefaults.maxConcurrentChildren) : '');
+    setDefTokenCap(d.childDefaults?.childTokenCap ? String(d.childDefaults.childTokenCap) : '');
   };
 
   const saveDepartment = async () => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setBusy(true);
     setMsg(null);
+    let parsedMaxConc: number | undefined;
+    if (defMaxConc.trim() !== '') {
+      const n = Number(defMaxConc);
+      if (!Number.isInteger(n) || n < 1 || n > 10) {
+        setMsg({ bad: true, text: t('orgConfig.invalidMaxConc') });
+        return;
+      }
+      parsedMaxConc = n;
+    }
+    let parsedTokenCap: number | undefined;
+    if (defTokenCap.trim() !== '') {
+      const n = Number(defTokenCap);
+      if (!Number.isInteger(n) || n < 0) {
+        setMsg({ bad: true, text: t('orgConfig.invalidTokenCap') });
+        return;
+      }
+      if (n > 0) parsedTokenCap = n;
+    }
+    const childDefaults: HiveLeadConfig = {
+      ...(defProvider.trim() ? { defaultChildProvider: defProvider.trim() } : {}),
+      ...(defModel.trim() ? { defaultChildModel: defModel.trim() } : {}),
+      ...(parsedMaxConc !== undefined ? { maxConcurrentChildren: parsedMaxConc } : {}),
+      ...(parsedTokenCap !== undefined ? { childTokenCap: parsedTokenCap } : {})
+    };
+    setBusy(true);
     try {
       const existing = editingId ? departments.find((d) => d.id === editingId) : undefined;
       const baseId = editingId ?? slugifyDept(trimmed);
@@ -358,7 +396,7 @@ export function DepartmentsManager({
         ...(baseBranch.trim() ? { baseBranch: baseBranch.trim() } : {}),
         ...(worktreePrefix.trim() ? { worktreePrefix: worktreePrefix.trim() } : {}),
         ...(writeScopes.trim() ? { writeScopes: writeScopes.split(',').map((s) => s.trim()).filter(Boolean) } : {}),
-        ...(existing?.childDefaults ? { childDefaults: existing.childDefaults } : {})
+        ...(Object.keys(childDefaults).length > 0 ? { childDefaults } : {})
       };
       const nextList = existing
         ? departments.map((d) => (d.id === existing.id ? next : d))
@@ -511,7 +549,13 @@ export function DepartmentsManager({
           )}
           {departments.map((d) => {
             const lead = d.leadId ? agents.find((a) => a.id === d.leadId)?.name ?? d.leadId : '—';
-            const meta = [d.baseBranch, d.worktreePrefix ? `.worktrees/${d.worktreePrefix}*` : '', d.writeScopes?.join(', ')].filter(Boolean).join(' · ');
+            const defBits = [
+              d.childDefaults?.defaultChildProvider,
+              d.childDefaults?.defaultChildModel,
+              d.childDefaults?.maxConcurrentChildren ? `max ${d.childDefaults.maxConcurrentChildren}` : '',
+              d.childDefaults?.childTokenCap ? `cap ${d.childDefaults.childTokenCap}` : ''
+            ].filter(Boolean).join('/');
+            const meta = [d.baseBranch, d.worktreePrefix ? `.worktrees/${d.worktreePrefix}*` : '', d.writeScopes?.join(', '), defBits].filter(Boolean).join(' · ');
             return (
               <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 6px', background: 'var(--cth-paper-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)' }}>
                 <span style={{ fontFamily: 'var(--cth-font-label)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-900)' }}>{d.name}</span>
@@ -555,6 +599,42 @@ export function DepartmentsManager({
                 <input type="text" value={worktreePrefix} onChange={(e) => setWorktreePrefix(e.target.value)} placeholder="cli-" style={{ ...INPUT_STYLE, width: 76, fontFamily: 'var(--cth-font-mono)' }} />
               </div>
               <input type="text" value={writeScopes} onChange={(e) => setWriteScopes(e.target.value)} placeholder={t('orgConfig.writeScopesPlaceholder')} style={{ ...INPUT_STYLE, fontFamily: 'var(--cth-font-mono)' }} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 4, borderTop: '1px solid var(--cth-ink-200)' }}>
+                <div style={LABEL_STYLE}>{t('orgConfig.deptDefaults')}</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <select value={defProvider} onChange={(e) => setDefProvider(e.target.value)} style={INPUT_STYLE}>
+                    {CHILD_PROVIDERS.map((p) => (
+                      <option key={p || 'auto'} value={p}>{p || t('orgConfig.inheritDefault')}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={defModel}
+                    onChange={(e) => setDefModel(e.target.value)}
+                    placeholder={t('orgConfig.modelPlaceholder')}
+                    style={{ ...INPUT_STYLE, flex: 1, minWidth: 120, fontFamily: 'var(--cth-font-mono)' }}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={defMaxConc}
+                    onChange={(e) => setDefMaxConc(e.target.value)}
+                    placeholder={t('orgConfig.maxConcPlaceholder')}
+                    title={t('orgConfig.maxConcHint')}
+                    style={{ ...INPUT_STYLE, width: 90, fontFamily: 'var(--cth-font-mono)' }}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={10000}
+                    value={defTokenCap}
+                    onChange={(e) => setDefTokenCap(e.target.value)}
+                    placeholder={t('orgConfig.tokenCapPlaceholder')}
+                    style={{ ...INPUT_STYLE, width: 106, fontFamily: 'var(--cth-font-mono)' }}
+                  />
+                </div>
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <PixelButton size="sm" variant="primary" disabled={busy || !name.trim()} onClick={() => { void saveDepartment(); }}>
                   {t('common.save')}

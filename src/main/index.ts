@@ -6390,6 +6390,19 @@ ipcMain.handle('hive:saveDepartments', (_evt, departments: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   return hive.saveDepartments(departments as Parameters<typeof hive.saveDepartments>[0]);
 });
+ipcMain.handle('hive:previewPrivateTasks', (_evt, agentId: unknown) => {
+  if (typeof agentId !== 'string' || !agentId) return { ok: false, error: 'invalid agent id' };
+  if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
+  return hive.previewPrivateTasks(agentId);
+});
+ipcMain.handle('hive:importPrivateTasks', (_evt, agentId: unknown, opts: unknown) => {
+  if (typeof agentId !== 'string' || !agentId) return { ok: false, imported: 0, skipped: 0, error: 'invalid agent id' };
+  if (!hive.enabled()) return { ok: false, imported: 0, skipped: 0, error: 'hive disabled (no harnessHome)' };
+  const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts)
+    ? (opts as Parameters<typeof hive.importPrivateTasks>[1])
+    : {};
+  return hive.importPrivateTasks(agentId, safeOpts);
+});
 ipcMain.handle('hive:archivedAtBoot', () => bootGate.snapshot());
 ipcMain.handle('hive:heldAtBoot', () => bootGate.heldAtBoot());
 ipcMain.handle('hive:history', (_evt, req: unknown) => historyService.page(req));
