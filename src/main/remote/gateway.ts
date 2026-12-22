@@ -64,6 +64,7 @@ export interface RemotePtySpawnRequest {
 
 interface ActiveVirtualPty {
   ptyId: string;
+  agentId: string;
   sessionId: string;
   cols: number;
   rows: number;
@@ -115,7 +116,12 @@ export interface HandshakeRateLimitOptions {
 export interface RemoteWorkerGatewayDeps {
   store: RemoteMachineStore;
   getWorkerScriptPath: () => string;
-  handleWorkRpc: (method: string, pathname: string, body: unknown) => Promise<{ status: number; body: unknown }>;
+  handleWorkRpc: (
+    method: string,
+    pathname: string,
+    body: unknown,
+    ctx?: { authenticatedCallerId?: string | null; machineId?: string }
+  ) => Promise<{ status: number; body: unknown }>;
   onChanged?: () => void;
   onMachineReconnected?: (machineId: string) => void;
   onSecurityEvent?: (ev: RemoteSecurityAuditEvent) => void;
@@ -1108,7 +1114,27 @@ export class RemoteWorkerGateway {
       try {
         const method = typeof msg.method === 'string' ? msg.method : 'POST';
         const pathname = typeof msg.path === 'string' ? msg.path : '/work/status';
-        const out = await this.deps.handleWorkRpc(method, pathname, msg.body);
+        // Resolve the authoritative caller from host-tracked live PTYs on this remote node
+        // (bound to the per-PTY loopback bearer token inside md-remote-worker.cjs).
+        const claimedPtyId = typeof msg.ptyId === 'string' ? msg.ptyId.trim() : '';
+        const trackedPty = claimedPtyId ? node.ptys.get(claimedPtyId) : undefined;
+        const authenticatedCallerId = trackedPty && !trackedPty.exited ? trackedPty.agentId : null;
+        if (!authenticatedCallerId && (pathname === '/work/hire' || pathname === '/work/skill/write')) {
+          this.sendJson(node, {
+            type: 'work.rpc.res',
+            reqId: msg.reqId,
+            status: 403,
+            body: {
+              ok: false,
+              error: 'Privileged remote RPC requires an active per-PTY session token (upgrade/restart md-remote-worker.cjs)'
+            }
+          });
+          return;
+        }
+        const out = await this.deps.handleWorkRpc(method, pathname, msg.body, {
+          authenticatedCallerId,
+          machineId: node.machineId
+        });
         this.sendJson(node, { type: 'work.rpc.res', reqId: msg.reqId, status: out.status, body: out.body });
       } catch (e) {
         this.sendJson(node, {
@@ -1250,6 +1276,7 @@ export class RemoteWorkerGateway {
     }
     const active: ActiveVirtualPty = {
       ptyId: req.ptyId,
+      agentId: req.agentId,
       sessionId,
       cols: req.cols,
       rows: req.rows,

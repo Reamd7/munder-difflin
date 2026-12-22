@@ -1586,7 +1586,13 @@ const superagent = new SuperAgentRuntime({
     }
   },
   onRemoteHook: (payload) => hookServer.ingestRemoteHook(payload),
-  onHirePermanentAgent: (req) => hirePermanentAgentFromRouter(req),
+  isOrchestratorCaller: (callerId) => isOrchestratorAgentId(callerId),
+  isLeadCaller: (callerId) => {
+    if (!hive.enabled() || isOrchestratorAgentId(callerId)) return false;
+    const a = hive.registry().agents[callerId];
+    return Boolean(a && a.tier === 'lead' && !a.archived && !a.stopped && !a.isAssistant && !a.isGod);
+  },
+  onHirePermanentAgent: (req, callerId) => hirePermanentAgentFromRouter(req, callerId ?? 'god'),
   getVerifyConfig: () => readConfig().superagent?.verify ?? { enabled: true, mode: 'auto', maxBounces: 2 },
   resolveWorkerWorkspace: (workerId, assignment) => {
     const regEntry = hive.enabled() ? hive.registry().agents[workerId] : undefined;
@@ -1653,7 +1659,8 @@ const remoteManager = new RemoteExecutionManager({
   getLocalAnchorCwd: () => readConfig().harnessHome || homedir(),
   getWorkEndpoint: () => superagent.endpoint,
   getWorkToken: () => superagent.token,
-  handleWorkRpc: (method, pathname, body) => superagent.handleWorkRpc(method, pathname, body),
+  getWorkTokenForAgent: (agentId) => superagent.mintScopedToken(agentId),
+  handleWorkRpc: (method, pathname, body, ctx) => superagent.handleWorkRpc(method, pathname, body, ctx),
   resolveResourcePath: (filename) => officePaths().bundled(filename as 'md-work.cjs' | 'md-remote-worker.cjs'),
   onUpdated: notifyRemoteUpdated,
   onMachineReconnected: notifyRemoteMachineReconnected
@@ -8180,7 +8187,25 @@ registerRealtimeActionIpc({
     // from this descriptor: the row came back named after its raw id with no
     // engine and no folder. The registry record survives archiving, so ask it.
     const rec = hive.registry().agents[id];
-    try { emitRenderer(archived ? 'hive:agentArchived' : 'hive:agentSpawned', archived ? { id } : spawnedCard({ id, name: rec?.name, provider: rec?.provider, cwd: rec?.cwd, role: rec?.role })); } catch { /* window gone */ }
+    try {
+      emitRenderer(
+        archived ? 'hive:agentArchived' : 'hive:agentSpawned',
+        archived
+          ? { id }
+          : spawnedCard({
+              id,
+              name: rec?.name,
+              provider: rec?.provider,
+              cwd: rec?.cwd,
+              role: rec?.role,
+              remoteMachineId: rec?.remoteMachineId,
+              remoteCwd: rec?.remoteCwd,
+              parentId: rec?.parentId,
+              departmentId: rec?.departmentId,
+              tier: rec?.tier
+            })
+      );
+    } catch { /* window gone */ }
     return { ok: true };
   },
   // clear_context: hand the text to the renderer's queue so delivery rides every
@@ -8316,17 +8341,52 @@ function hireRequestsDir(): string | null {
   return root ? join(root, 'hire-requests') : null;
 }
 
+function isOrchestratorAgentId(callerId: string): boolean {
+  const clean = callerId.trim();
+  if (!clean) return false;
+  const low = clean.toLowerCase();
+  if (low === 'god' || low === 'router' || low === 'operator' || clean === ORCHESTRATOR_ASKER) return true;
+  if (!hive.enabled()) return false;
+  const reg = hive.registry();
+  return Boolean(reg.godId === clean || reg.agents[clean]?.isGod);
+}
+
 async function hirePermanentAgentFromRouter(
   req: PermanentHireRequest,
-  sender = 'god',
-  onBeforeNotify?: (agentId: string) => void
+  sender = 'god'
 ): Promise<PermanentHireResult> {
   await launchEnvReady();
   const cfg = readConfig();
-  return executePermanentHire(req, {
+  const isLeadSender = !isOrchestratorAgentId(sender);
+  let effectiveReq = req;
+  if (isLeadSender && hive.enabled()) {
+    const reg = hive.registry();
+    const requester = reg.agents[sender];
+    if (!requester || requester.tier !== 'lead' || requester.archived || requester.stopped || requester.isAssistant || requester.isGod) {
+      return { ok: false, error: `Agent "${sender}" is not an active lead (tier: 'lead') and cannot hire permanent employees` };
+    }
+    const leadDefs = resolveLeadChildDefaults(reg.agents, sender, reg.departments);
+    effectiveReq = applyLeadChildDefaults(req, leadDefs, false);
+  }
+  return executePermanentHire(effectiveReq, {
     isHiveEnabled: () => hive.enabled(),
     getHiveRoot: () => hive.root(),
     getExistingAgents: () => (hive.enabled() ? hive.registry().agents : {}),
+    getDepartments: () => (hive.enabled() ? (hive.registry().departments ?? []) : []),
+    getGodId: () => (hive.enabled() ? hive.registry().godId : null),
+    callerId: sender,
+    callerIsLead: isLeadSender,
+    applyAgentOrg: (agentId, patch) => hive.setAgentOrg(agentId, patch),
+    killFailedHire: (agentId) => {
+      const ptyId = ptyForAgent(agentId);
+      if (ptyId) {
+        try { ptyManager.kill(ptyId); } catch { /* already gone */ }
+        teardownPty(ptyId, 'guardrail');
+      }
+      if (hive.enabled()) {
+        try { hive.setArchived(agentId, true); } catch { /* best-effort */ }
+      }
+    },
     isOrchestratorHireAllowed: () => cfg.orchestratorMaySpawn !== false,
     getRegisteredRepos: () => cfg.registeredRepos ?? [],
     getDefaultCommand: () => cfg.defaultCommand,
@@ -8339,13 +8399,7 @@ async function hirePermanentAgentFromRouter(
       const hit = all.find((m) => m.id === idOrName.trim() || m.name.trim().toLowerCase() === q);
       return hit ? { id: hit.id, name: hit.name, enabled: hit.enabled, defaultCwd: hit.defaultCwd } : null;
     },
-    spawnPermanentAgent: async (opts) => {
-      const res = await spawnAgentCore(opts, null);
-      if (res.ok && opts.id) {
-        try { onBeforeNotify?.(opts.id); } catch { /* logged by callback */ }
-      }
-      return res;
-    },
+    spawnPermanentAgent: async (opts) => spawnAgentCore(opts, null),
     broadcastAgentSpawned: (card) => {
       try { emitRenderer('hive:agentSpawned', card); } catch { /* window torn down */ }
     },
@@ -8375,34 +8429,9 @@ async function processHireRequest(filePath: string, from: string = ORCHESTRATOR_
     archiveRequest(filePath, '.failed');
     return;
   }
-  const reg = hive.registry();
-  if (from !== ORCHESTRATOR_ASKER) {
-    const requester = reg.agents[from];
-    if (!requester || requester.tier !== 'lead') {
-      const reason = `agent "${from}" is not a lead (tier: 'lead') and cannot hire permanent employees`;
-      archiveRequest(filePath, '.failed');
-      informTempAsker(from, `[permanent hire rejected] ${reason}`, `Hire-request ${basename(filePath)} rejected: ${reason}.`);
-      return;
-    }
-    const leadDefs = resolveLeadChildDefaults(reg.agents, from, reg.departments);
-    raw = applyLeadChildDefaults(raw, leadDefs, false);
-  }
   const res = await hirePermanentAgentFromRouter(
     raw,
-    from === ORCHESTRATOR_ASKER ? 'god' : from,
-    from === ORCHESTRATOR_ASKER ? undefined : (newAgentId) => {
-      // Stamp org metadata BEFORE broadcastAgentSpawned and sendInitialTask run!
-      const freshReg = hive.registry();
-      const requester = freshReg.agents[from];
-      const orgRes = hive.setAgentOrg(newAgentId, {
-        parentId: from,
-        departmentId: requester?.departmentId ?? undefined,
-        tier: 'member'
-      });
-      if (!orgRes.ok) {
-        try { hive.appendLog({ kind: 'org-assign-failed', agentId: newAgentId, parentId: from, error: orgRes.error }); } catch { /* log only */ }
-      }
-    }
+    from === ORCHESTRATOR_ASKER ? 'god' : from
   );
   if (res.ok && res.agent) {
     archiveRequest(filePath, '.done', `${res.agent.id}.json`);
@@ -8665,15 +8694,29 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   }
   const slack = raw.slack && typeof raw.slack.channel === 'string' && typeof raw.slack.thread_ts === 'string'
     ? { channel: raw.slack.channel, thread_ts: raw.slack.thread_ts } : undefined;
-  // Friendly fallback: if the orchestrator wrote `"permanent": true` inside spawn-requests/,
-  // route it cleanly to the permanent employee hire pipeline instead of spawning a temp.
-  if (from === ORCHESTRATOR_ASKER && (raw as SpawnRequest & { permanent?: boolean; role?: string; remoteMachineId?: string; capabilities?: string[]; standingGoal?: string }).permanent === true) {
-    const pReq = raw as SpawnRequest & { permanent?: boolean; role?: string; remoteMachineId?: string; capabilities?: string[]; standingGoal?: string };
+  // Friendly fallback: if an orchestrator or department Lead wrote `"permanent": true` inside
+  // spawn-requests/, route it cleanly to the permanent employee hire pipeline (which enforces
+  // Lead authorization & subtree scoping fail-closed).
+  const pReq = raw as SpawnRequest & {
+    permanent?: boolean;
+    isolate?: boolean;
+    role?: string;
+    remoteMachineId?: string;
+    capabilities?: string[];
+    standingGoal?: string;
+    initialTask?: string;
+    parentId?: string;
+    departmentId?: string;
+    tier?: string;
+  };
+  if (pReq.permanent === true) {
+    const hireSender = from === ORCHESTRATOR_ASKER ? 'god' : from;
     const hireRes = await hirePermanentAgentFromRouter({
       id: pReq.id,
       name: pReq.name,
       role: pReq.role,
       cwd: pReq.cwd,
+      isolate: pReq.isolate,
       provider: pReq.provider,
       command: pReq.command,
       model: pReq.model,
@@ -8682,12 +8725,15 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
       accent: pReq.accent,
       capabilities: pReq.capabilities,
       standingGoal: pReq.standingGoal,
-      initialTask: pReq.objective
-    });
+      initialTask: pReq.initialTask ?? pReq.objective,
+      parentId: pReq.parentId,
+      departmentId: pReq.departmentId,
+      tier: pReq.tier
+    }, hireSender);
     if (hireRes.ok && hireRes.agent) {
       archiveRequest(filePath, '.done', `${hireRes.agent.id}.json`);
       informTempAsker(
-        ORCHESTRATOR_ASKER,
+        from,
         `[permanent employee hired] ${hireRes.agent.name} (${hireRes.agent.id})`,
         `Hired permanent agent "${hireRes.agent.name}" (id: ${hireRes.agent.id}, provider: ${hireRes.agent.provider}, cwd: ${hireRes.agent.cwd}).`,
         slack
@@ -8695,7 +8741,7 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
     } else {
       archiveRequest(filePath, '.failed');
       informTempAsker(
-        ORCHESTRATOR_ASKER,
+        from,
         `[permanent hire rejected] ${hireRes.error ?? 'failed'}`,
         `Spawn-request (permanent: true) ${basename(filePath)} rejected: ${hireRes.error ?? 'unknown error'}.`,
         slack
@@ -8920,6 +8966,28 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   }
   if (cloneFolder) plainCloneFolders.set(workerId, cloneFolder);
 
+  // Persist Lead temp org assignment BEFORE broadcasting `hive:agentSpawned` so the
+  // renderer card immediately reflects parentId/departmentId/tier without a race.
+  let tempOrgParentId: string | undefined;
+  let tempOrgDeptId: string | undefined;
+  if (from !== ORCHESTRATOR_ASKER) {
+    const freshReg = hive.registry();
+    const leadDept = (freshReg.departments ?? []).find((d) => d.leadId === from)?.id
+      ?? freshReg.agents[from]?.departmentId
+      ?? undefined;
+    const orgRes = hive.setAgentOrg(workerId, {
+      parentId: from,
+      departmentId: leadDept,
+      tier: 'temp'
+    });
+    if (orgRes.ok) {
+      tempOrgParentId = from;
+      tempOrgDeptId = leadDept;
+    } else {
+      try { hive.appendLog({ kind: 'org-assign-failed', agentId: workerId, parentId: from, error: orgRes.error }); } catch { /* log only */ }
+    }
+  }
+
   // A god-hired worker is a MAIN-initiated spawn, so the renderer would never
   // card it on its own (same reason as the voice-spawn broadcast): without this
   // the worker is invisible on the floor, never enters the roster, and after a
@@ -8941,6 +9009,8 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
       role: meta.role,
       worktreePath: res.worktreePath,
       ...(remoteMachine ? { remoteMachineId: remoteMachine.id, remoteCwd: cwd } : {}),
+      ...(tempOrgParentId ? { parentId: tempOrgParentId, tier: 'temp' as const } : {}),
+      ...(tempOrgDeptId ? { departmentId: tempOrgDeptId } : {}),
       // A clone wears its source's character and accent, from its saved card.
       character: cloneCard?.character ?? (typeof raw.character === 'string' ? raw.character : undefined),
       accent: cloneCard?.accent ?? (typeof raw.accent === 'string' ? raw.accent : undefined)
@@ -8953,18 +9023,6 @@ async function processSpawnRequest(filePath: string, from: string): Promise<void
   const tokenCap = typeof raw.tokenCap === 'number' && Number.isFinite(raw.tokenCap) && raw.tokenCap > 0
     ? raw.tokenCap : leadCap;
   liveWorkers.set(workerId, { workerId, reqId, name: meta.name, slack, baseBranch, spawnedAt: Date.now(), tokenCap, request: rawWithLeadDefaults, job: objective, provider: spawnOpts.provider ?? provider, model: modelFromArgs(spawnOpts.args ?? []), effort: effortFromArgs(spawnOpts.args ?? []), from, cloneOf: clone?.id });
-  if (from !== ORCHESTRATOR_ASKER) {
-    // Re-read fresh registry after await so stale pre-spawn departmentId is never persisted.
-    const freshReg = hive.registry();
-    const orgRes = hive.setAgentOrg(workerId, {
-      parentId: from,
-      departmentId: freshReg.agents[from]?.departmentId ?? undefined,
-      tier: 'temp'
-    });
-    if (!orgRes.ok) {
-      try { hive.appendLog({ kind: 'org-assign-failed', agentId: workerId, parentId: from, error: orgRes.error }); } catch { /* log only */ }
-    }
-  }
   if (from === ORCHESTRATOR_ASKER && (raw.origin === 'inbound' || raw.origin === 'slack')) inboundTemps.add(workerId);
 
   // Dispatch the objective via the standard inbox path (zero new transport),

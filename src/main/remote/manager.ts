@@ -143,7 +143,13 @@ export interface RemoteExecutionManagerDeps {
   getLocalAnchorCwd: () => string;
   getWorkEndpoint: () => string | null;
   getWorkToken: () => string;
-  handleWorkRpc: (method: string, pathname: string, body: unknown) => Promise<{ status: number; body: unknown }>;
+  getWorkTokenForAgent?: (agentId: string) => string;
+  handleWorkRpc: (
+    method: string,
+    pathname: string,
+    body: unknown,
+    ctx?: { authenticatedCallerId?: string | null; machineId?: string }
+  ) => Promise<{ status: number; body: unknown }>;
   resolveResourcePath?: (filename: string) => string;
   onUpdated?: () => void;
   onMachineReconnected?: (machineId: string) => void;
@@ -783,7 +789,7 @@ export class RemoteExecutionManager {
         args: cliArgs,
         env: remoteEnv,
         localWorkPort,
-        workToken: this.deps.getWorkToken(),
+        workToken: this.deps.getWorkTokenForAgent ? this.deps.getWorkTokenForAgent(agentId) : this.deps.getWorkToken(),
         mdWorkSource,
         hookFiles,
         seedPrompt

@@ -1527,7 +1527,12 @@ export function useHive(config: HarnessConfig | null): void {
       const listed = useStore.getState().agents.find((a) => a.id === rec.id);
       if (listed) {
         const patch = startedRowPatch(listed, rec);
-        if (patch) useStore.getState().updateAgent(rec.id, patch);
+        if (patch) {
+          useStore.getState().updateAgent(rec.id, patch);
+          if (patch.parentId || patch.departmentId || patch.tier) {
+            try { window.dispatchEvent(new CustomEvent('cth:hive-registry-changed')); } catch { /* noop */ }
+          }
+        }
         return;
       }
       // An explicit character wins; otherwise infer it from the name, which is
@@ -1572,9 +1577,15 @@ export function useHive(config: HarnessConfig | null): void {
         ...(rec.remoteMachineId ? { remoteMachineId: rec.remoteMachineId } : {}),
         ...(rec.remoteCwd ? { remoteCwd: rec.remoteCwd } : {}),
         ...(rec.standingGoal ? { standingGoal: rec.standingGoal } : {}),
+        ...(rec.parentId ? { parentId: rec.parentId } : {}),
+        ...(rec.departmentId ? { departmentId: rec.departmentId } : {}),
+        ...(rec.tier ? { tier: rec.tier } : {}),
         recentTextTs: Date.now()
       };
       useStore.getState().addAgent(agent, { keepSelection: true });
+      if (rec.parentId || rec.departmentId || rec.tier) {
+        try { window.dispatchEvent(new CustomEvent('cth:hive-registry-changed')); } catch { /* noop */ }
+      }
     });
     const offArchive = window.cth.onHiveAgentArchived?.((e) => {
       if (e?.id) useStore.getState().archiveAgent(e.id);

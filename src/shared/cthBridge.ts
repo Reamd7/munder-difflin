@@ -1454,6 +1454,7 @@ export function createCthBridge(transport: CthTransport) {
       id: string; ptyId?: string; name: string; provider?: string; cwd: string; project?: string;
       command?: string; model?: string; role?: string; worktreePath?: string;
       character?: string; accent?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string;
+      parentId?: string; departmentId?: string; tier?: import('./orgHierarchy').AgentTier;
     }) => void
   ): (() => void) => {
     const listener = (_e: CthIpcEvent, payload: Parameters<typeof cb>[0]) => cb(payload);

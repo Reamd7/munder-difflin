@@ -16,6 +16,7 @@
  */
 import { inferAgentProvider, type AgentProvider } from './agentProvider';
 import { tokenizeCommand } from './commandLine';
+import type { AgentTier } from './orgHierarchy';
 
 export interface SpawnedCardInput {
   id: string;
@@ -37,6 +38,9 @@ export interface SpawnedCardInput {
   remoteMachineId?: string;
   remoteCwd?: string;
   standingGoal?: string;
+  parentId?: string | null;
+  departmentId?: string | null;
+  tier?: AgentTier;
 }
 
 export interface SpawnedCard {
@@ -55,6 +59,9 @@ export interface SpawnedCard {
   remoteMachineId?: string;
   remoteCwd?: string;
   standingGoal?: string;
+  parentId?: string;
+  departmentId?: string;
+  tier?: AgentTier;
 }
 
 /** The value of `--model`, in either `--model x` or `--model=x` form. Every
@@ -90,7 +97,10 @@ export function spawnedCard(input: SpawnedCardInput): SpawnedCard {
     accent: input.accent,
     ...(input.remoteMachineId ? { remoteMachineId: input.remoteMachineId } : {}),
     ...(input.remoteCwd ? { remoteCwd: input.remoteCwd } : {}),
-    ...(input.standingGoal ? { standingGoal: input.standingGoal } : {})
+    ...(input.standingGoal ? { standingGoal: input.standingGoal } : {}),
+    ...(input.parentId ? { parentId: input.parentId } : {}),
+    ...(input.departmentId ? { departmentId: input.departmentId } : {}),
+    ...(input.tier ? { tier: input.tier } : {})
   };
 }
 

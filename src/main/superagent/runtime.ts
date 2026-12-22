@@ -7,7 +7,7 @@
  * Zero Electron imports.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type {
   A2AChannelConfig,
   HifoxChannelConfig,
@@ -95,8 +95,12 @@ export interface SuperAgentRuntimeOptions {
   onHiveMailInbox?: (workerId: string, drain: boolean) => { ok: boolean; messages: unknown[]; error?: string };
   /** Remote worker tunnel: forward a lifecycle hook payload into HookServer. */
   onRemoteHook?: (payload: Record<string, unknown>) => unknown;
-  /** Router / God Agent permanent employee hire handler (`POST /work/hire`). */
-  onHirePermanentAgent?: (req: PermanentHireRequest) => Promise<PermanentHireResult>;
+  /** Router / God Agent (or active department Lead) permanent employee hire handler (`POST /work/hire`). */
+  onHirePermanentAgent?: (req: PermanentHireRequest, callerId?: string) => Promise<PermanentHireResult>;
+  /** Returns true when `callerId` is the root orchestrator (including custom `reg.godId !== 'god'`). */
+  isOrchestratorCaller?: (callerId: string) => boolean;
+  /** Returns true when `callerId` is an active `tier: 'lead'` agent permitted to hire into its subtree. */
+  isLeadCaller?: (callerId: string) => boolean;
   /** Verify-on-Stop & Delivery Credibility options. */
   getVerifyConfig?: () => VerifyConfig;
   resolveWorkerWorkspace?: VerifyDeliveryDeps['resolveWorkerWorkspace'];
@@ -113,13 +117,14 @@ const PAUSED_KV_KEY = 'superagent.paused';
 const LAST_CONSOLIDATION_KV_KEY = 'superagent.lastConsolidationAt';
 const DEFAULT_CONSOLIDATION_INTERVAL_MS = 30 * 60_000;
 
-function safeBearerMatch(authHeader: string | undefined, expectedToken: string): boolean {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
-  const given = Buffer.from(authHeader.slice(7).trim(), 'utf8');
-  const expected = Buffer.from(expectedToken, 'utf8');
-  if (given.length !== expected.length) return false;
-  return timingSafeEqual(given, expected);
+function safeStringEqual(a: string, b: string): boolean {
+  const ga = Buffer.from(a, 'utf8');
+  const gb = Buffer.from(b, 'utf8');
+  if (ga.length !== gb.length) return false;
+  return timingSafeEqual(ga, gb);
 }
+
+const SCOPED_TOKEN_PREFIX = 'mds1.';
 
 function readBody(req: IncomingMessage, maxBytes = 512 * 1024): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -328,11 +333,49 @@ export class SuperAgentRuntime {
     return this.endpointUrl;
   }
 
+  /** Mint a per-agent HMAC-authenticated bearer token bound cryptographically to `agentId`.
+   *  Prevents worker PTYs from spoofing `from: "god"` or another agent's identity on `/work/*`. */
+  mintScopedToken(agentId: string): string {
+    const clean = agentId.trim();
+    if (!clean) throw new Error('agentId is required to mint scoped work token');
+    const b64 = Buffer.from(clean, 'utf8').toString('base64url');
+    const sig = createHmac('sha256', this.token).update(`mds1:${clean}`).digest('hex');
+    return `${SCOPED_TOKEN_PREFIX}${b64}.${sig}`;
+  }
+
+  /** Verify either the master control-plane token (`callerId: null`) or a per-agent scoped token (`callerId: string`). */
+  verifyAuthHeader(authHeader: string | undefined): { ok: true; callerId: string | null } | { ok: false } {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return { ok: false };
+    const raw = authHeader.slice(7).trim();
+    if (!raw) return { ok: false };
+    if (safeStringEqual(raw, this.token)) {
+      return { ok: true, callerId: null };
+    }
+    if (raw.startsWith(SCOPED_TOKEN_PREFIX)) {
+      const parts = raw.split('.');
+      if (parts.length !== 3 || !parts[1] || !/^[0-9a-f]{64}$/.test(parts[2])) return { ok: false };
+      const agentId = Buffer.from(parts[1], 'base64url').toString('utf8');
+      if (!agentId || agentId.trim() !== agentId) return { ok: false };
+      if (Buffer.from(agentId, 'utf8').toString('base64url') !== parts[1]) return { ok: false };
+      const expectedSig = createHmac('sha256', this.token).update(`mds1:${agentId}`).digest('hex');
+      if (!safeStringEqual(parts[2], expectedSig)) return { ok: false };
+      return { ok: true, callerId: agentId };
+    }
+    return { ok: false };
+  }
+
+  private isOrchestrator(callerId: string): boolean {
+    const low = callerId.toLowerCase();
+    if (low === 'god' || low === 'router' || low === 'operator') return true;
+    return Boolean(this.opts.isOrchestratorCaller?.(callerId));
+  }
+
   /** Env variables injected into Worker PTYs so `md-work.cjs` talks back to this runtime. */
   workerEnv(args: { workerId: string; ticketId?: string; assignmentId?: string; threadId?: string; hiveOutboxDir?: string; mdWorkCliPath?: string }): Record<string, string> {
+    const cleanWorkerId = typeof args.workerId === 'string' ? args.workerId.trim() : '';
     return {
       ...(this.endpointUrl ? { MD_WORK_ENDPOINT: this.endpointUrl } : {}),
-      MD_WORK_TOKEN: this.token,
+      ...(cleanWorkerId ? { MD_WORK_TOKEN: this.mintScopedToken(cleanWorkerId) } : {}),
       MD_WORKER_ID: args.workerId,
       ...(args.ticketId ? { MD_TICKET_ID: args.ticketId } : {}),
       ...(args.assignmentId ? { MD_ASSIGNMENT_ID: args.assignmentId } : {}),
@@ -437,15 +480,27 @@ export class SuperAgentRuntime {
             return;
           }
 
-          if (!safeBearerMatch(req.headers.authorization, this.token)) {
+          const auth = this.verifyAuthHeader(req.headers.authorization);
+          if (!auth.ok) {
             writeJson(res, 401, { ok: false, error: 'Unauthorized' });
             return;
           }
 
           if (pathname.startsWith('/work/')) {
             const parsedBody = bodyText ? JSON.parse(bodyText) : {};
-            const rpc = await this.handleWorkRpc(req.method ?? 'GET', pathname, parsedBody);
+            const rpc = await this.handleWorkRpc(
+              req.method ?? 'GET',
+              pathname,
+              parsedBody,
+              auth.callerId ? { authenticatedCallerId: auth.callerId } : undefined
+            );
             writeJson(res, rpc.status, rpc.body);
+            return;
+          }
+
+          // Control-plane CLI endpoints require the master token (never a worker-scoped token).
+          if (auth.callerId !== null) {
+            writeJson(res, 403, { ok: false, error: 'Scoped worker token cannot access control-plane CLI routes' });
             return;
           }
 
@@ -496,9 +551,17 @@ export class SuperAgentRuntime {
 
   /** Unified `/work/*` RPC dispatcher shared by local HTTP, Scheme A SSH `-R` tunnel,
    *  and Scheme B WebSocket `work.rpc` multiplexer. */
-  async handleWorkRpc(method: string, pathname: string, body: unknown): Promise<{ status: number; body: unknown }> {
+  async handleWorkRpc(
+    method: string,
+    pathname: string,
+    body: unknown,
+    ctx?: { authenticatedCallerId?: string | null; machineId?: string }
+  ): Promise<{ status: number; body: unknown }> {
     const m = method.toUpperCase();
     const payload = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    const authCaller = typeof ctx?.authenticatedCallerId === 'string' && ctx.authenticatedCallerId.trim()
+      ? ctx.authenticatedCallerId.trim()
+      : null;
 
     if (m === 'GET' && pathname === '/work/status') {
       return { status: 200, body: { ok: true, status: this.status() } };
@@ -525,11 +588,12 @@ export class SuperAgentRuntime {
       if (!content) {
         return { status: 400, body: { ok: false, error: 'Memory content is required' } };
       }
-      const caller = typeof payload.workerId === 'string' && payload.workerId.trim()
+      const bodyCaller = typeof payload.workerId === 'string' && payload.workerId.trim()
         ? payload.workerId.trim()
         : (typeof payload.agentId === 'string' ? payload.agentId.trim() : '');
+      const caller = authCaller ?? bodyCaller;
       const rawScope = typeof payload.scope === 'string' ? payload.scope.trim().toLowerCase() : 'agent';
-      const isGodCaller = caller.toLowerCase() === 'god' || caller.toLowerCase() === 'router' || caller.toLowerCase() === 'operator';
+      const isGodCaller = Boolean(caller) && this.isOrchestrator(caller);
       if (rawScope === 'rule') {
         return { status: 403, body: { ok: false, error: 'Workers cannot write directly to scope "rule"; save to agent/project/global and promote via human review' } };
       }
@@ -626,17 +690,45 @@ export class SuperAgentRuntime {
       if (!this.opts.onHirePermanentAgent) {
         return { status: 501, body: { ok: false, error: 'Permanent agent hire handler is not configured' } };
       }
-      const caller = typeof payload.from === 'string' && payload.from.trim()
-        ? payload.from.trim().toLowerCase()
-        : (typeof payload.workerId === 'string' ? payload.workerId.trim().toLowerCase() : '');
-      if (caller && caller !== 'god' && caller !== 'router' && caller !== 'operator') {
-        return { status: 403, body: { ok: false, error: `Only the Router/Orchestrator ("god") may hire permanent employees (caller="${caller}")` } };
+      const bodyCaller = typeof payload.from === 'string' && payload.from.trim()
+        ? payload.from.trim()
+        : (typeof payload.workerId === 'string' && payload.workerId.trim() ? payload.workerId.trim() : '');
+      if (authCaller && bodyCaller && bodyCaller !== authCaller) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Caller identity mismatch: authenticated as "${authCaller}" but requested from="${bodyCaller}"` }
+        };
+      }
+      const rawCaller = authCaller ?? bodyCaller;
+      if (!rawCaller) {
+        return {
+          status: 403,
+          body: { ok: false, error: 'Permanent hire requires an authenticated caller ("god" or an active department Lead)' }
+        };
+      }
+      const isOrchestrator = this.isOrchestrator(rawCaller);
+      const isLead = !isOrchestrator && Boolean(this.opts.isLeadCaller?.(rawCaller));
+      if (!isOrchestrator && !isLead) {
+        return { status: 403, body: { ok: false, error: `Only the Router/Orchestrator ("god") or a department Lead may hire permanent employees (caller="${rawCaller}")` } };
+      }
+      if (payload.isolate !== undefined && typeof payload.isolate !== 'boolean') {
+        return { status: 400, body: { ok: false, error: '"isolate" must be a boolean' } };
+      }
+      if (payload.parentId !== undefined && payload.parentId !== null && typeof payload.parentId !== 'string') {
+        return { status: 400, body: { ok: false, error: '"parentId" must be a string' } };
+      }
+      if (payload.departmentId !== undefined && payload.departmentId !== null && typeof payload.departmentId !== 'string') {
+        return { status: 400, body: { ok: false, error: '"departmentId" must be a string' } };
+      }
+      if (payload.tier !== undefined && payload.tier !== null && typeof payload.tier !== 'string') {
+        return { status: 400, body: { ok: false, error: '"tier" must be a string' } };
       }
       const out = await this.opts.onHirePermanentAgent({
         id: typeof payload.id === 'string' ? payload.id : undefined,
         name: typeof payload.name === 'string' ? payload.name : undefined,
         role: typeof payload.role === 'string' ? payload.role : undefined,
         cwd: typeof payload.cwd === 'string' ? payload.cwd : undefined,
+        isolate: typeof payload.isolate === 'boolean' ? payload.isolate : undefined,
         provider: typeof payload.provider === 'string' ? payload.provider : undefined,
         command: typeof payload.command === 'string' ? payload.command : undefined,
         model: typeof payload.model === 'string' ? payload.model : undefined,
@@ -645,8 +737,11 @@ export class SuperAgentRuntime {
         accent: typeof payload.accent === 'string' ? payload.accent : undefined,
         capabilities: Array.isArray(payload.capabilities) ? payload.capabilities.filter((c): c is string => typeof c === 'string') : undefined,
         standingGoal: typeof payload.standingGoal === 'string' ? payload.standingGoal : undefined,
-        initialTask: typeof payload.initialTask === 'string' ? payload.initialTask : undefined
-      });
+        initialTask: typeof payload.initialTask === 'string' ? payload.initialTask : undefined,
+        parentId: typeof payload.parentId === 'string' ? payload.parentId : undefined,
+        departmentId: typeof payload.departmentId === 'string' ? payload.departmentId : undefined,
+        tier: typeof payload.tier === 'string' ? payload.tier : undefined
+      }, rawCaller);
       return { status: out.ok ? 200 : 400, body: out };
     }
     if (m === 'POST' && pathname === '/work/skill/propose') {
@@ -674,10 +769,17 @@ export class SuperAgentRuntime {
       };
     }
     if (m === 'POST' && pathname === '/work/skill/write') {
-      const caller = typeof payload.from === 'string' && payload.from.trim()
-        ? payload.from.trim().toLowerCase()
-        : (typeof payload.workerId === 'string' ? payload.workerId.trim().toLowerCase() : '');
-      if (caller !== 'god' && caller !== 'router' && caller !== 'operator') {
+      const bodyCaller = typeof payload.from === 'string' && payload.from.trim()
+        ? payload.from.trim()
+        : (typeof payload.workerId === 'string' ? payload.workerId.trim() : '');
+      if (authCaller && bodyCaller && bodyCaller !== authCaller) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Caller identity mismatch: authenticated as "${authCaller}" but requested from="${bodyCaller}"` }
+        };
+      }
+      const caller = authCaller ?? bodyCaller;
+      if (!caller || !this.isOrchestrator(caller)) {
         return {
           status: 403,
           body: { ok: false, error: `Only god/router may write managed skills directly (caller="${caller || 'unknown'}"); workers should use "md-work skill propose"` }
@@ -687,8 +789,8 @@ export class SuperAgentRuntime {
         name: typeof payload.name === 'string' ? payload.name : '',
         description: typeof payload.description === 'string' ? payload.description : '',
         body: typeof payload.body === 'string' ? payload.body : '',
-        authorId: caller,
-        proposedBy: typeof payload.proposedBy === 'string' ? payload.proposedBy : caller
+        authorId: caller.toLowerCase(),
+        proposedBy: typeof payload.proposedBy === 'string' ? payload.proposedBy : caller.toLowerCase()
       });
       return { status: out.ok ? 200 : 400, body: out };
     }

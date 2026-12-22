@@ -8,7 +8,9 @@ import { CodexFolderCard, useCodexCard, type CodexStartAnswer } from './CodexFol
 import { Icon } from './Icon';
 import { ProviderLogo } from './ProviderLogo';
 import { RemoteFolderPickerModal } from './RemoteFolderPickerModal';
+import { emitHiveRegistryChanged } from './OrgConfigSection';
 import { useStore, type Agent } from '@/store/store';
+import type { AgentTier, HiveDepartment } from '@shared/orgHierarchy';
 import { OFFICE_CAST, DEFAULT_CHARACTER, type OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
 import type { HireManifest } from '@shared/hire';
@@ -166,6 +168,9 @@ interface StartAttempt {
   remoteMachineId?: string;
   remoteMachineName?: string;
   remoteMachineMode?: 'ssh' | 'agent';
+  parentId?: string;
+  departmentId?: string;
+  tier?: AgentTier;
 }
 
 function uniqueId(name: string): string {
@@ -186,6 +191,39 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   const rtl = useRtl();
   const kit = useKitOn();
   const addAgent = useStore(s => s.addAgent);
+  const existingAgents = useStore(s => s.agents);
+  const [departments, setDepartments] = useState<HiveDepartment[]>([]);
+  const [departmentId, setDepartmentId] = useState<string>('');
+  const [parentId, setParentId] = useState<string>('');
+  const [parentAutoFromDept, setParentAutoFromDept] = useState<string | null>(null);
+  const [deptAutoFromParent, setDeptAutoFromParent] = useState<string | null>(null);
+  const [deptUserEdited, setDeptUserEdited] = useState<boolean>(false);
+  useEffect(() => {
+    let alive = true;
+    window.cth.hiveRegistry?.().then((reg) => {
+      if (!alive || !reg) return;
+      setDepartments(Array.isArray(reg.departments) ? reg.departments : []);
+    }).catch(() => { /* best-effort */ });
+    return () => { alive = false; };
+  }, []);
+  const parentCandidates = useMemo(
+    () => existingAgents.filter((a) => !a.archived && !a.isAssistant && a.tier !== 'temp'),
+    [existingAgents]
+  );
+  // If the user picked a parent before async `departments` finished loading,
+  // auto-infer the parent's department once `departments` arrives (unless the
+  // user explicitly edited/cleared Department).
+  useEffect(() => {
+    if (!parentId || deptUserEdited) return;
+    if (departmentId && departmentId !== deptAutoFromParent) return;
+    const inferred = departments.find((d) => d.leadId === parentId)?.id
+      || parentCandidates.find((c) => c.id === parentId)?.departmentId
+      || '';
+    if (inferred && inferred !== departmentId) {
+      setDepartmentId(inferred);
+      setDeptAutoFromParent(inferred);
+    }
+  }, [departments, parentId, parentCandidates, departmentId, deptAutoFromParent, deptUserEdited]);
   // Deep links and file batches share one FIFO. The head alone seeds the form;
   // every item still requires an explicit spawn or skip.
   const hireQueue = useStore(s => s.hireQueue);
@@ -491,6 +529,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     setIsolate(m.isolate ?? false);
     setResumeSessionId('');
     setFolderNote(undefined);
+    setDepartmentId('');
+    setParentId('');
+    setParentAutoFromDept(null);
+    setDeptAutoFromParent(null);
+    setDeptUserEdited(false);
     setSection('identity');
   };
 
@@ -564,7 +607,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
         remoteMachineId: selectedRemote.id,
         remoteMachineName: selectedRemote.name,
         remoteMachineMode: selectedRemote.mode
-      } : {})
+      } : {}),
+      ...(parentId ? { parentId } : {}),
+      ...(departmentId ? { departmentId } : {}),
+      ...((parentId || departmentId) ? { tier: 'member' as const } : {})
     };
     // Split the editable command field into argv-style pieces for node-pty.
     // Quote-aware so an agy model label like "Gemini 3.1 Pro (High)" — or any
@@ -593,7 +639,10 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
         role: description.trim() || undefined,
         // A hire manifest may carry validated capability tags (routing hints).
         capabilities: hireMeta?.capabilities,
-        ...(isRemote && selectedRemote ? { remoteMachineId: selectedRemote.id, remoteCwd: cwd.trim() } : {})
+        ...(isRemote && selectedRemote ? { remoteMachineId: selectedRemote.id, remoteCwd: cwd.trim() } : {}),
+        ...(parentId ? { parentId } : {}),
+        ...(departmentId ? { departmentId } : {}),
+        ...((parentId || departmentId) ? { tier: 'member' as const } : {})
       }
     });
     if (!spawnRes.ok) {
@@ -656,9 +705,37 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
         remoteMachineId: a.remoteMachineId,
         remoteMachineName: a.remoteMachineName,
         remoteMachineMode: a.remoteMachineMode
-      } : {})
+      } : {}),
+      ...(a.parentId ? { parentId: a.parentId } : {}),
+      ...(a.departmentId ? { departmentId: a.departmentId } : {}),
+      ...(a.tier ? { tier: a.tier } : {})
     };
     addAgent(agent);
+    if (a.parentId || a.departmentId) {
+      try {
+        const orgRes = await window.cth.hiveSetAgentOrg?.(a.id, {
+          parentId: a.parentId ?? null,
+          departmentId: a.departmentId ?? null,
+          tier: a.tier ?? 'member'
+        });
+        if (orgRes && !orgRes.ok) {
+          console.warn(`[add-agent] hiveSetAgentOrg failed for ${a.id}: ${orgRes.error ?? 'unknown error'}`);
+          useStore.getState().updateAgent(a.id, {
+            parentId: undefined,
+            departmentId: undefined,
+            tier: undefined
+          });
+        }
+        emitHiveRegistryChanged();
+      } catch (e) {
+        console.warn(`[add-agent] hiveSetAgentOrg threw for ${a.id}:`, e);
+        useStore.getState().updateAgent(a.id, {
+          parentId: undefined,
+          departmentId: undefined,
+          tier: undefined
+        });
+      }
+    }
     // Remember the folder for the next hire (local folders only): promote it to the front of the
     // registeredRepos quick-picks so back-to-back hires land in the same project without re-picking.
     if (!a.remoteMachineId && projectCwd && repos[0] !== projectCwd) {
@@ -894,6 +971,81 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                         ))}
                       </div>
                     </Row>
+
+                    {(departments.length > 0 || parentCandidates.length > 0) && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <Row label={tr('orgConfig.department')}>
+                          <select
+                            value={departmentId}
+                            onChange={(e) => {
+                              const nextDeptId = e.target.value;
+                              setDepartmentId(nextDeptId);
+                              setDeptAutoFromParent(null);
+                              setDeptUserEdited(true);
+                              const dept = departments.find((d) => d.id === nextDeptId);
+                              const validLeadId = dept?.leadId && parentCandidates.some((c) => c.id === dept.leadId)
+                                ? dept.leadId
+                                : null;
+                              if (!nextDeptId || !validLeadId) {
+                                if (parentAutoFromDept && parentId === parentAutoFromDept) {
+                                  setParentId('');
+                                }
+                                setParentAutoFromDept(null);
+                              } else if (!parentId || parentId === parentAutoFromDept) {
+                                setParentId(validLeadId);
+                                setParentAutoFromDept(validLeadId);
+                              }
+                            }}
+                            style={inputStyle}
+                          >
+                            <option value="">{tr('orgConfig.noDepartment')}</option>
+                            {departments.map((d) => (
+                              <option key={d.id} value={d.id}>{d.name}</option>
+                            ))}
+                            {departmentId && !departments.some((d) => d.id === departmentId) && (
+                              <option value={departmentId}>{departmentId}</option>
+                            )}
+                          </select>
+                        </Row>
+                        <Row label={tr('orgConfig.parent')}>
+                          <select
+                            value={parentId}
+                            onChange={(e) => {
+                              const nextParentId = e.target.value;
+                              setParentId(nextParentId);
+                              setParentAutoFromDept(null);
+                              setDeptUserEdited(false);
+                              if (!nextParentId) {
+                                if (deptAutoFromParent && departmentId === deptAutoFromParent) {
+                                  setDepartmentId('');
+                                }
+                                setDeptAutoFromParent(null);
+                              } else if (!departmentId || departmentId === deptAutoFromParent) {
+                                const p = parentCandidates.find((c) => c.id === nextParentId);
+                                const inferredDept = departments.find((d) => d.leadId === nextParentId)?.id
+                                  || p?.departmentId
+                                  || '';
+                                if (inferredDept) {
+                                  setDepartmentId(inferredDept);
+                                  setDeptAutoFromParent(inferredDept);
+                                } else if (deptAutoFromParent) {
+                                  setDepartmentId('');
+                                  setDeptAutoFromParent(null);
+                                }
+                              }
+                            }}
+                            style={inputStyle}
+                          >
+                            <option value="">{tr('orgConfig.bossDefault')}</option>
+                            {parentCandidates.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}{p.isGod ? ' (BOSS)' : p.tier === 'lead' ? ' (Lead)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </Row>
+                      </div>
+                    )}
                   </>
                 )}
 

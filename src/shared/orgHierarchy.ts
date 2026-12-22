@@ -57,7 +57,7 @@ export interface OrgAgentLike {
   parentId?: string | null;
   tier?: AgentTier;
   departmentId?: string | null;
-  leadConfig?: HiveLeadConfig;
+  leadConfig?: HiveLeadConfig | null;
 }
 
 export interface OrgGroupStats {
@@ -548,7 +548,7 @@ export function buildOrgView<T extends OrgAgentLike>(
     placed.add(a.id);
     for (const d of descendants) placed.add(d.id);
     deptViews.push(buildDeptView(
-      { id: `lead:${a.id}`, name: a.name, leadId: a.id, repoPath: a.cwd, childDefaults: a.leadConfig },
+      { id: `lead:${a.id}`, name: a.name, leadId: a.id, repoPath: a.cwd, childDefaults: a.leadConfig ?? undefined },
       a,
       descendants,
       a.tier === 'lead'
@@ -968,6 +968,7 @@ export function validateAgentOrgPatch(
       if (pid === id) return { ok: false, error: 'an agent cannot be its own parent' };
       const parent = agents[pid];
       if (!parent) return { ok: false, error: `unknown parentId "${pid}"` };
+      if (parent.archived) return { ok: false, error: `archived agent "${pid}" cannot be a parent` };
       if (parent.isAssistant) return { ok: false, error: `assistant "${pid}" cannot be a parent` };
       if (parent.tier === 'temp') return { ok: false, error: `temp worker "${pid}" cannot be a parent` };
       const seen = new Set<string>([id]);
@@ -994,6 +995,245 @@ export function validateAgentOrgPatch(
   }
 
   return { ok: true, clean };
+}
+
+export interface HireOrgAssignment {
+  parentId?: string;
+  departmentId?: string;
+  tier?: AgentTier;
+}
+
+/**
+ * Validate and normalize optional org assignment (`parentId`, `departmentId`, `tier`)
+ * for a permanent employee hire BEFORE spawning any PTY.
+ *
+ * - For a `tier: 'lead'` caller (`callerIsLead: true`): enforces strict subtree scoping
+ *   (`parentId` defaults to `callerId` and cannot escape the lead's subtree; `departmentId`
+ *   defaults to the lead's department and cannot target an unrelated department; `tier` is
+ *   locked to `'member'`).
+ * - For `god` / human callers: validates referenced `parentId` / `departmentId` fail-closed
+ *   and auto-infers the complementary field (`departmentId` -> `dept.leadId`, `parentId` ->
+ *   parent's `departmentId`) when omitted.
+ */
+export function resolveHireOrgAssignment(
+  requested: { parentId?: unknown; departmentId?: unknown; tier?: unknown },
+  agents: Record<string, OrgAgentLike>,
+  departments: readonly HiveDepartment[] = [],
+  godId?: string | null,
+  opts: { callerId?: string; callerIsLead?: boolean; targetAgentId?: string } = {}
+): { ok: true; assignment: HireOrgAssignment | null } | { ok: false; error: string } {
+  if (requested.parentId !== undefined && requested.parentId !== null && typeof requested.parentId !== 'string') {
+    return { ok: false, error: '"parentId" must be a string' };
+  }
+  if (requested.departmentId !== undefined && requested.departmentId !== null && typeof requested.departmentId !== 'string') {
+    return { ok: false, error: '"departmentId" must be a string' };
+  }
+  if (requested.tier !== undefined && requested.tier !== null && typeof requested.tier !== 'string') {
+    return { ok: false, error: '"tier" must be a string' };
+  }
+
+  const rawParent = typeof requested.parentId === 'string' ? requested.parentId.trim() : '';
+  const rawDept = typeof requested.departmentId === 'string' ? requested.departmentId.trim() : '';
+  const rawTier = typeof requested.tier === 'string' ? requested.tier.trim() : '';
+  const targetId = typeof opts.targetAgentId === 'string' ? opts.targetAgentId.trim() : '';
+
+  const findDept = (q: string): HiveDepartment | undefined => {
+    const low = q.toLowerCase();
+    return departments.find((d) => d.id === q || d.id.toLowerCase() === low || d.name.trim().toLowerCase() === low);
+  };
+  const isRootAgent = (agentId: string): boolean => {
+    const a = agents[agentId];
+    return Boolean(a?.isGod || (godId && agentId === godId));
+  };
+  const primaryDeptOf = (agentId: string): string | undefined => {
+    // Explicit department leadership always takes precedence over stale agent.departmentId.
+    const led = departments.find((d) => d.leadId === agentId);
+    if (led) return led.id;
+    const a = agents[agentId];
+    if (!a?.departmentId) return undefined;
+    if (departments.length === 0) return a.departmentId;
+    const matched = findDept(a.departmentId);
+    return matched ? matched.id : undefined;
+  };
+  const validParent = (pid: string): { ok: true; agent: OrgAgentLike } | { ok: false; error: string } => {
+    if (targetId && pid === targetId) {
+      return { ok: false, error: `Agent "${targetId}" cannot be its own parent` };
+    }
+    const p = agents[pid];
+    if (!p) return { ok: false, error: `Unknown parentId "${pid}"` };
+    if (p.archived) return { ok: false, error: `Parent agent "${pid}" is archived` };
+    if (p.isAssistant) return { ok: false, error: `Assistant "${pid}" cannot be a parent` };
+    if (p.tier === 'temp') return { ok: false, error: `Temp worker "${pid}" cannot be a parent` };
+    if (targetId) {
+      const seen = new Set<string>([targetId]);
+      let cur: string | null | undefined = pid;
+      while (cur) {
+        if (seen.has(cur)) {
+          return { ok: false, error: `parentId "${pid}" creates a hierarchy cycle with "${targetId}"` };
+        }
+        seen.add(cur);
+        cur = agents[cur]?.parentId;
+      }
+    }
+    return { ok: true, agent: p };
+  };
+  const isDeptGovernedByLead = (leadId: string, deptId: string): boolean => {
+    if (departments.length === 0) {
+      const lead = agents[leadId];
+      return Boolean(lead?.departmentId && lead.departmentId === deptId);
+    }
+    const d = departments.find((x) => x.id === deptId);
+    if (!d) return false;
+    if (d.leadId === leadId) return true;
+    if (d.leadId) {
+      // Allow sub-departments explicitly led by a subordinate inside `leadId`'s subtree,
+      // but NEVER admit a department owned by an unrelated sibling lead.
+      return isWithinSubtree(agents, leadId, d.leadId, departments, godId);
+    }
+    // Unowned explicit department: only allowed when it matches the lead's own department.
+    return agents[leadId]?.departmentId === d.id;
+  };
+  const checkParentDeptConsistency = (pid: string, deptId: string): { ok: true } | { ok: false; error: string } => {
+    if (isRootAgent(pid)) return { ok: true };
+    const deptRec = departments.find((d) => d.id === deptId);
+    if (deptRec?.leadId === pid) return { ok: true };
+    const parentDept = primaryDeptOf(pid);
+    if (parentDept === deptId) return { ok: true };
+    if (parentDept && parentDept !== deptId) {
+      return {
+        ok: false,
+        error: `Contradictory org assignment: parentId "${pid}" belongs to department "${parentDept}" and cannot be combined with departmentId "${deptId}"`
+      };
+    }
+    if (deptRec?.leadId) {
+      if (isWithinSubtree(agents, deptRec.leadId, pid, departments, godId)) return { ok: true };
+      if (isWithinSubtree(agents, pid, deptRec.leadId, departments, godId)) return { ok: true };
+      return {
+        ok: false,
+        error: `Contradictory org assignment: parentId "${pid}" is outside department "${deptId}" (led by "${deptRec.leadId}")`
+      };
+    }
+    return { ok: true };
+  };
+
+  if (opts.callerIsLead) {
+    const leadId = typeof opts.callerId === 'string' ? opts.callerId.trim() : '';
+    if (!leadId) {
+      return { ok: false, error: 'Lead hire requires a non-empty callerId' };
+    }
+    const lead = agents[leadId];
+    if (!lead || lead.tier !== 'lead' || lead.archived || lead.stopped || lead.isAssistant || isRootAgent(leadId)) {
+      return { ok: false, error: `Agent "${leadId}" is not an active lead` };
+    }
+    if (rawTier && rawTier !== 'member') {
+      return { ok: false, error: `Lead "${leadId}" can only hire tier "member" (requested "${rawTier}")` };
+    }
+    let parentId = leadId;
+    if (rawParent && rawParent !== leadId) {
+      const vp = validParent(rawParent);
+      if (!vp.ok) return vp;
+      if (!isWithinSubtree(agents, leadId, rawParent, departments, godId)) {
+        return { ok: false, error: `Lead "${leadId}" cannot assign parentId "${rawParent}" outside its subtree` };
+      }
+      parentId = rawParent;
+    } else {
+      const vp = validParent(leadId);
+      if (!vp.ok) return vp;
+    }
+
+    const allowedDeptIds = new Set<string>();
+    for (const d of departments) {
+      if (isDeptGovernedByLead(leadId, d.id)) allowedDeptIds.add(d.id);
+    }
+    if (departments.length === 0 && lead.departmentId) {
+      allowedDeptIds.add(lead.departmentId);
+    }
+
+    const rawParentDept = primaryDeptOf(parentId);
+    const safeParentDept = rawParentDept && allowedDeptIds.has(rawParentDept) ? rawParentDept : undefined;
+    const rawLeadDept = primaryDeptOf(leadId);
+    const safeLeadDept = rawLeadDept && allowedDeptIds.has(rawLeadDept) ? rawLeadDept : undefined;
+
+    let departmentId = safeParentDept ?? safeLeadDept;
+    if (rawDept) {
+      const matched = findDept(rawDept);
+      const canonical = matched?.id ?? rawDept;
+      if (!allowedDeptIds.has(canonical)) {
+        return { ok: false, error: `Lead "${leadId}" cannot hire into department "${rawDept}"` };
+      }
+      if (rawParent) {
+        const consistent = checkParentDeptConsistency(parentId, canonical);
+        if (!consistent.ok) return consistent;
+      }
+      departmentId = canonical;
+    }
+    return {
+      ok: true,
+      assignment: {
+        parentId,
+        ...(departmentId ? { departmentId } : {}),
+        tier: 'member'
+      }
+    };
+  }
+
+  // Orchestrator (`god`) or human caller
+  if (!rawParent && !rawDept && !rawTier) {
+    return { ok: true, assignment: null };
+  }
+
+  let tier: AgentTier | undefined;
+  if (rawTier) {
+    if (rawTier !== 'member' && rawTier !== 'lead') {
+      return { ok: false, error: `Invalid permanent hire tier "${rawTier}" (must be "member" or "lead")` };
+    }
+    tier = rawTier;
+  }
+
+  let parentId: string | undefined;
+  if (rawParent) {
+    const vp = validParent(rawParent);
+    if (!vp.ok) return vp;
+    parentId = rawParent;
+  }
+
+  let departmentId: string | undefined;
+  let matchedDept: HiveDepartment | undefined;
+  if (rawDept) {
+    matchedDept = findDept(rawDept);
+    if (departments.length > 0 && !matchedDept) {
+      return { ok: false, error: `Unknown department "${rawDept}"` };
+    }
+    departmentId = matchedDept ? matchedDept.id : rawDept;
+  }
+
+  // Reject contradictory explicit parentId + departmentId pairs (e.g. Lead A + Dept B).
+  if (parentId && departmentId) {
+    const consistent = checkParentDeptConsistency(parentId, departmentId);
+    if (!consistent.ok) return consistent;
+  }
+
+  // Auto-infer the complementary org field so naming either `departmentId` or `parentId` suffices.
+  if (parentId && !departmentId) {
+    const inferredDept = primaryDeptOf(parentId);
+    if (inferredDept) departmentId = inferredDept;
+  } else if (departmentId && !parentId && matchedDept?.leadId) {
+    const leadCheck = validParent(matchedDept.leadId);
+    if (leadCheck.ok) parentId = matchedDept.leadId;
+  }
+
+  if (!tier && (parentId || departmentId)) {
+    tier = 'member';
+  }
+
+  return {
+    ok: true,
+    assignment: {
+      ...(parentId ? { parentId } : {}),
+      ...(departmentId ? { departmentId } : {}),
+      ...(tier ? { tier } : {})
+    }
+  };
 }
 
 /** Validate a departments array before persisting to `registry.json`. */

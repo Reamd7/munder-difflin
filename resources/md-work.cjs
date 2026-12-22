@@ -362,12 +362,17 @@ async function main() {
     const name = flags.name || '';
     const id = flags.id || undefined;
     if (!name && !id) {
-      console.error('Usage: md-work hire --name "<Name>" [--id <slug>] [--role "<Role>"] [--cwd "<dir>"] [--isolate] [--provider claude|codex|agy|omp|devin|...] [--model <id>] [--remote <machineId|name>] [--task "<initial task>"] [--character <cast>] [--accent <color>]');
+      console.error('Usage: md-work hire --name "<Name>" [--id <slug>] [--role "<Role>"] [--cwd "<dir>"] [--isolate] [--provider claude|codex|agy|omp|devin|...] [--model <id>] [--remote <machineId|name>] [--department <deptId>] [--parent <leadId>] [--tier member|lead] [--task "<initial task>"] [--character <cast>] [--accent <color>]');
+      process.exit(2);
+    }
+    const callerId = (process.env.MD_WORKER_ID || process.env.AGENT_ID || '').trim();
+    if (!callerId) {
+      console.error('Error: MD_WORKER_ID (or AGENT_ID) is required to run "md-work hire"');
       process.exit(2);
     }
     const caps = flags.capabilities ? flags.capabilities.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
     const payload = {
-      from: flags.from || process.env.MD_WORKER_ID || process.env.AGENT_ID || 'god',
+      from: callerId,
       id,
       name: name || undefined,
       role: flags.role || undefined,
@@ -377,6 +382,9 @@ async function main() {
       command: flags.command || undefined,
       model: flags.model || undefined,
       remoteMachineId: flags.remote || flags['remote-machine'] || undefined,
+      departmentId: flags.department || flags.dept || flags['department-id'] || undefined,
+      parentId: flags.parent || flags['parent-id'] || undefined,
+      tier: flags.tier || undefined,
       character: flags.character || undefined,
       accent: flags.accent || undefined,
       capabilities: caps,
@@ -384,7 +392,7 @@ async function main() {
       initialTask: flags.task || flags['initial-task'] || undefined
     };
     if (endpoint && token) {
-      const res = await postJson(endpoint, '/work/hire', token, payload, 30_000);
+      const res = await postJson(endpoint, '/work/hire', token, payload, 60_000);
       console.log(JSON.stringify(res, null, 2));
       return;
     }

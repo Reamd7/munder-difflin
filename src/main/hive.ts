@@ -279,7 +279,7 @@ export interface AgentMeta {
   /** Optional department / squad id (unset = boss direct report when `parentId === godId`). */
   departmentId?: string | null;
   /** Optional default engine/model/concurrency settings for a lead's direct children. */
-  leadConfig?: HiveLeadConfig;
+  leadConfig?: HiveLeadConfig | null;
 }
 
 export interface RegistryAgent extends AgentMeta {
@@ -1667,13 +1667,18 @@ export class HiveManager {
     const role = preferredAgentRole(meta.role, prev?.role, !!meta.isGod);
     // Preserve org hierarchy metadata from `prev` BEFORE writing identity.md so a
     // respawn never wipes a lead's scope/governance lines from identity.md.
+    // Explicit `null` intentionally clears stale org fields (e.g. re-hiring an archived id).
+    const resolvedParentId = meta.parentId === null ? undefined : (meta.parentId !== undefined ? meta.parentId : prev?.parentId);
+    const resolvedTier = meta.tier !== undefined ? meta.tier : prev?.tier;
+    const resolvedDepartmentId = meta.departmentId === null ? undefined : (meta.departmentId !== undefined ? meta.departmentId : prev?.departmentId);
+    const resolvedLeadConfig = meta.leadConfig === null ? undefined : (meta.leadConfig !== undefined ? meta.leadConfig : prev?.leadConfig);
     meta = {
       ...meta,
       role,
-      parentId: meta.parentId !== undefined ? meta.parentId : prev?.parentId,
-      tier: meta.tier !== undefined ? meta.tier : prev?.tier,
-      departmentId: meta.departmentId !== undefined ? meta.departmentId : prev?.departmentId,
-      leadConfig: meta.leadConfig !== undefined ? meta.leadConfig : prev?.leadConfig
+      parentId: resolvedParentId,
+      tier: resolvedTier,
+      departmentId: resolvedDepartmentId,
+      leadConfig: resolvedLeadConfig
     };
 
     const identity = join(dir, 'identity.md');
@@ -2916,7 +2921,7 @@ export class HiveManager {
     const spawnLines = meta.isGod ? [
       ...(projectsLine ? [projectsLine] : []),
       `STARTING A TEMP: write ONE JSON file into ${inRoot('spawn-requests')}/<id>.json with "objective" (the job) and "cwd" (the repo it runs in${tempCwdWords}). Optional: "cloneOf" (an agent id: the temp is a copy of that agent, on its branch, with its engine, skills and connections, and it reads that agent's Rules; you cannot be cloned), "name", "command" (overrides the provider default), "provider" (picks its CLI when "command" is omitted), "model", "isolate" (default true: its own git worktree), "tokenCap", "slack" ({channel, thread_ts}: its replies and failures go to that thread), "character" and "accent" (its look on the floor). The harness starts the temp with id worker-<id>, files the request under spawn-requests/.done/ when it starts or .failed/ with a reason, briefs it with the objective, the memory index and its capabilities, and tears it down when it reports done. A temp is for one job.`,
-      `HIRING A PERMANENT EMPLOYEE: when the human asks to hire/create a lasting team member (who stays on the office floor across tasks and restarts), EITHER run \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Role>" --cwd "<dir>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId|name>] [--task "<initial task>"]\` OR write ONE JSON file into ${inRoot('hire-requests')}/<slug>.json with {"name","role","cwd","provider","model","remoteMachineId","character","accent","capabilities","standingGoal","initialTask"}. Run \`md-models\` first to pick an installed & signed-in provider/model. Permanent employees persist on the floor (never reaped as temps); use temps for one-off jobs and permanent hires when the human wants a lasting role.`,
+      `HIRING A PERMANENT EMPLOYEE: when the human asks to hire/create a lasting team member (who stays on the office floor across tasks and restarts), EITHER run \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Role>" --cwd "<dir>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId|name>] [--department <deptId>] [--parent <leadId>] [--tier member|lead] [--task "<initial task>"]\` OR write ONE JSON file into ${inRoot('hire-requests')}/<slug>.json with {"name","role","cwd","provider","model","remoteMachineId","departmentId","parentId","tier","character","accent","capabilities","standingGoal","initialTask"}. When hiring into a department/squad, always set "departmentId" or "parentId" so the new employee (local or remote) lands directly in that department's org tree. Run \`md-models\` first to pick an installed & signed-in provider/model. Permanent employees persist on the floor (never reaped as temps); use temps for one-off jobs and permanent hires when the human wants a lasting role.`,
       'THE SWITCH: the human allows temps under Settings, Autonomy & Budgets (on by default; they can turn it off) and caps how many run at once. While it is off your request is neither failed nor deleted: it waits in spawn-requests/ and runs when the switch is turned on. A request that has not moved means the switch is off; raise it with the human instead of retrying.',
       'WHEN THE HUMAN ASKS FOR TEMPS OR WORKERS ("use temps", "spin up workers", "get two workers on this"), that is the request: start them with STARTING A TEMP above, one request per temp, and tell the human which you started. Do not do the work yourself instead, and do not start them any other way.',
       'LIVE ROSTER: you receive the live roster on every turn. Each row carries ctx NN%, that agent\'s context window occupancy. Prefer a low ctx agent for a big task; treat a near full one as busy even if its token count looks small.',
@@ -5244,7 +5249,7 @@ is in \`COMMANDS.md\` in the hive root.
 When the human asks to hire or add a lasting team member (not a one-off temp), you can create one directly in either of two ways:
 
 1. **CLI (immediate response):**
-   \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Job description>" --cwd "<abs path>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId or name>] [--task "<first task>"]\`
+   \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Job description>" --cwd "<abs path>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId or name>] [--department <deptId>] [--parent <leadId>] [--tier member|lead] [--task "<first task>"]\`
 2. **Queue file:** write ONE JSON file into \`hire-requests/<slug>.json\` in the hive root:
 \`\`\`json
 {
@@ -5255,6 +5260,9 @@ When the human asks to hire or add a lasting team member (not a one-off temp), y
   "provider": "claude | codex | agy | omp | devin | opencode | pi (optional)",
   "model": "model override (optional)",
   "remoteMachineId": "remote machine id or name (optional)",
+  "departmentId": "department id or name (optional; auto-sets parentId to department lead when omitted)",
+  "parentId": "parent/lead agent id (optional; auto-inherits parent's departmentId when omitted)",
+  "tier": "member | lead (optional; defaults to member when parentId/departmentId is set)",
   "character": "jim (optional avatar)",
   "accent": "sky (optional color)",
   "capabilities": ["backend", "sql"],

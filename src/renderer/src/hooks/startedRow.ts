@@ -16,9 +16,10 @@
  * Pure: useHive.ts applies the patch with the store's `updateAgent`.
  */
 import type { Agent } from '@/store/store';
+import type { AgentTier } from '@shared/orgHierarchy';
 
 /** What main sends with `hive:agentSpawned` (shared/spawnedCard.ts), as read here. */
-export interface StartedCard { id: string; ptyId?: string; cwd?: string; project?: string; command?: string; model?: string; provider?: string; worktreePath?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string }
+export interface StartedCard { id: string; ptyId?: string; cwd?: string; project?: string; command?: string; model?: string; provider?: string; worktreePath?: string; remoteMachineId?: string; remoteCwd?: string; standingGoal?: string; parentId?: string; departmentId?: string; tier?: AgentTier }
 
 /** The row is down: no terminal, or the mark of a process that ended. */
 export function rowIsDown(a: Pick<Agent, 'ptyId' | 'exit' | 'sleeping'>): boolean {
@@ -46,6 +47,9 @@ export function startedRowPatch(a: Agent, rec: StartedCard): Partial<Agent> | nu
     ...(rec.project ? { project: rec.project } : {}),
     ...(rec.remoteMachineId ? { remoteMachineId: rec.remoteMachineId } : {}),
     ...(rec.remoteCwd ? { remoteCwd: rec.remoteCwd } : {}),
-    ...(rec.standingGoal ? { standingGoal: rec.standingGoal } : {})
+    ...(rec.standingGoal ? { standingGoal: rec.standingGoal } : {}),
+    ...(rec.parentId ? { parentId: rec.parentId } : {}),
+    ...(rec.departmentId ? { departmentId: rec.departmentId } : {}),
+    ...(rec.tier ? { tier: rec.tier } : {})
   };
 }

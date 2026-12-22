@@ -1908,9 +1908,9 @@ async function main() {
     process.exit(2);
   }
 
-  const localToken = crypto.randomBytes(20).toString('hex');
+  const ptyTokens = new Map(); // ptyToken -> { ptyId, agentId }
   const pendingRpc = new Map();
-  const sessions = new Map(); // ptyId -> { handle, seq, ring: [] }
+  const sessions = new Map(); // ptyId -> { handle, seq, ring: [], ptyToken }
   const agentsRootDir = path.join(os.homedir(), '.munder-worker', 'agents');
   let activeWs = null;
   let stopping = false;
@@ -1966,9 +1966,12 @@ async function main() {
           } catch {
             continue;
           }
-          const route = typeof parsed.mdWorkRoute === 'string' && parsed.mdWorkRoute.startsWith('/work/')
+          const rawRoute = typeof parsed.mdWorkRoute === 'string' && parsed.mdWorkRoute.startsWith('/work/')
             ? parsed.mdWorkRoute
             : '/work/hive-mail';
+          // Remote outbox flush is strictly for mail/report/memory fallback — never privileged hire/skill writes.
+          if (rawRoute === '/work/hire' || rawRoute === '/work/skill/write') continue;
+          const route = rawRoute;
           const rpcBody = parsed.mdWorkPayload && typeof parsed.mdWorkPayload === 'object'
             ? parsed.mdWorkPayload
             : {
@@ -1996,10 +1999,14 @@ async function main() {
   const outboxFlushTimer = setInterval(() => { void flushRemoteOutboxes(); }, 15_000);
   if (typeof outboxFlushTimer.unref === 'function') outboxFlushTimer.unref();
 
-  // Local loopback HTTP proxy so remote child CLIs' `md-work.cjs` & hooks tunnel over WebSocket
+  // Local loopback HTTP proxy so remote child CLIs' `md-work.cjs` & hooks tunnel over WebSocket.
+  // Each PTY receives a distinct bearer token bound to its `{ ptyId, agentId }` so no remote
+  // child process can impersonate another agent or `god`.
   const localProxy = http.createServer((req, res) => {
     const auth = req.headers.authorization || '';
-    if (auth !== `Bearer ${localToken}`) {
+    const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    const tokenMeta = bearer ? ptyTokens.get(bearer) : null;
+    if (!tokenMeta) {
       res.writeHead(401, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
       return;
@@ -2016,7 +2023,7 @@ async function main() {
       let body = {};
       try { body = raw ? JSON.parse(raw) : {}; } catch { body = {}; }
       const reqPath = new URL(req.url || '/', 'http://127.0.0.1').pathname;
-      const rpcTimeout = reqPath === '/work/report' ? 120_000 : 15_000;
+      const rpcTimeout = reqPath === '/work/report' ? 120_000 : (reqPath === '/work/hire' ? 60_000 : 15_000);
       const reqId = `rpc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
       const timer = setTimeout(() => {
         pendingRpc.delete(reqId);
@@ -2029,7 +2036,9 @@ async function main() {
         reqId,
         method: req.method || 'POST',
         path: reqPath,
-        body
+        body,
+        ptyId: tokenMeta.ptyId,
+        callerId: tokenMeta.agentId
       });
     });
   });
@@ -2138,6 +2147,7 @@ async function main() {
           sessions.delete(ptyId);
           if (prev) {
             prev.killed = true;
+            if (prev.ptyToken) ptyTokens.delete(prev.ptyToken);
             try { prev.handle?.kill(); } catch { /* ignore */ }
           }
         }
@@ -2197,6 +2207,7 @@ async function main() {
             incomingEnv[k] = v;
           }
         }
+        const ptyToken = crypto.randomBytes(20).toString('hex');
         const enrichedPath = [...new Set([...(process.env.PATH || '').split(path.delimiter), ...extraBinDirs()].filter(Boolean))].join(path.delimiter);
         const childEnv = {
           ...process.env,
@@ -2204,7 +2215,7 @@ async function main() {
           ...incomingEnv,
           ...hookEnv,
           MD_WORK_ENDPOINT: localEndpoint,
-          MD_WORK_TOKEN: localToken,
+          MD_WORK_TOKEN: ptyToken,
           MD_WORK_CLI: mdWorkPath,
           MD_WORKER_ID: agentId,
           AGENT_ID: agentId,
@@ -2213,8 +2224,9 @@ async function main() {
           no_proxy: noProxy
         };
 
-        sess = { handle: null, seq: 0, ring: [], sessionId, killed: false };
+        sess = { handle: null, seq: 0, ring: [], sessionId, killed: false, ptyToken };
         sessions.set(ptyId, sess);
+        ptyTokens.set(ptyToken, { ptyId, agentId });
 
         const handle = spawnRemoteProcess(
           {
@@ -2242,6 +2254,7 @@ async function main() {
           (exitCode, signal) => {
             if (sess.killed || sessions.get(ptyId) !== sess) return;
             sessions.delete(ptyId);
+            if (sess.ptyToken) ptyTokens.delete(sess.ptyToken);
             activeWs?.sendJson({
               type: 'pty.exit',
               ptyId,
@@ -2260,6 +2273,7 @@ async function main() {
         });
       } catch (err) {
         if (sess && sessions.get(ptyId) === sess) sessions.delete(ptyId);
+        if (sess?.ptyToken) ptyTokens.delete(sess.ptyToken);
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
       }
       return;
@@ -2286,6 +2300,7 @@ async function main() {
       if (s && s.handle && (!msg.sessionId || !s.sessionId || s.sessionId === msg.sessionId)) {
         s.killed = true;
         sessions.delete(msg.ptyId);
+        if (s.ptyToken) ptyTokens.delete(s.ptyToken);
         s.handle.kill();
       }
       if (msg.reqId) ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true });
