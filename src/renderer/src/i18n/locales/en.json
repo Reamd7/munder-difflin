@@ -2197,7 +2197,9 @@
       "resetsOn": "Resets {{day}} {{time}}",
       "resetPassed": "Reset at {{time}}. No new figure since.",
       "near": "Near the limit",
+      "nearIn": "Near the limit: {{groups}}",
       "reached": "Limit reached",
+      "reachedIn": "Limit reached: {{groups}}",
       "notUpdated": "Not updated",
       "notAvailable": "Not available",
       "whyOpencode": "OpenCode gives the app no limits to read. On OpenCode Go, see them in its console.",
@@ -2854,5 +2856,13 @@
     "deleteConfirm": "Delete remote machine \"{{name}}\"? Active remote sessions on this machine will be terminated.",
     "deleteConfirmWithAgents": "Delete remote machine \"{{name}}\"? {{count}} agent(s) currently target this machine ({{agents}}). Active sessions will be terminated.",
     "remoteTerminalAgentModeHint": "Agent Daemon machines use the embedded remote terminal tab."
+  },
+  "markdownImage": {
+    "untitled": "image",
+    "notImage": "not a supported image type",
+    "malformedEncoding": "the path has an invalid % escape",
+    "unsafeSegment": "the path encodes a separator or ..",
+    "loading": "loading",
+    "decodeFailed": "could not decode"
   }
 }

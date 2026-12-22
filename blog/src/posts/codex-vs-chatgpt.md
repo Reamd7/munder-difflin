@@ -61,7 +61,7 @@ No, an API key works too, but a plan decides where you can use Codex. OpenAI's p
 - **Business at $20 per user a month (28 Oct 2026):** for two or more users billed annually, or $25 billed monthly.
 - **API key:** Codex "in the CLI, SDK, or IDE extension", with "No cloud-based features", billed at API pricing.
 
-Limits are estimates, not caps. For Plus and Standard Business, the page estimated local messages "per five-hour period": 15 to 160 on GPT-6.1 Sol and 350 to 3,000 on GPT-6 Luna. It adds that "Weekly limits may also apply" and that "Pro plans currently have no five-hour limit." OpenAI's [help article](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits), read 25 Nov 2026, says "Starting in December, Plus, Pro, and Business plans’ usage allowance will be shared across ChatGPT and Codex", and that "A small group of users may see the usage changes before December". [Codex pricing](/blog/codex-pricing/) has the credit rates.
+Limits are estimates, not caps. For Plus and Standard Business, the page estimated local messages "per five-hour period": 15 to 160 on GPT-6.1 Sol and 350 to 3,000 on GPT-6 Luna. It adds that "Weekly limits may also apply" and that "Pro plans currently have no five-hour limit." OpenAI's [help article](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits), read 25 Nov 2026, says "Starting in December, Plus, Pro, and Business plans’ usage allowance will be shared across ChatGPT and Codex". [Codex pricing](/blog/codex-pricing/) has the credit rates. The shared allowance went live on 14 Dec 2026; [ChatGPT usage limits](/blog/chatgpt-usage-limits/) covers what counts now.
 
 <figure class="mg" data-scene="ladder"><img src="/blog/assets/media/codex-vs-chatgpt/ladder.png" width="1600" height="1200" loading="lazy" decoding="async" alt="Animation. On a white background, a wooden ladder leans on a wall with rungs labelled Free 0 dollars, Go 8 dollars, Plus 20 dollars and Pro from 100 dollars, as listed on 28 Oct 2026. A small card that reads CLI climbs rung by rung and settles on Plus."><figcaption>Free and Go list the desktop app; Plus at $20 a month was the first card listing the CLI on OpenAI's pricing page, 28 Oct 2026.</figcaption></figure>
 
@@ -82,7 +82,7 @@ Our [Codex CLI install guide](/blog/how-to-install-codex-cli/) covers the termin
 
 Codex, for anything that touches a repository. OpenAI's [dots page](https://learn.chatgpt.com/docs/dots) lists Codex for when you want to "build, debug, test, or review software and work directly with code and developer tools". Model choice differs too: the pricing page says "GPT-6.1 Sol is available in Work and Codex, not Chat."
 
-ChatGPT Work can still handle some code. The Use ChatGPT page says it can "Run code and shell commands, analyze data, inspect files, review code, and work with repositories your selected environment can access." The [Work page](https://learn.chatgpt.com/docs/get-started-with-work) also says that if you used Codex for non coding work, "you can stay in Codex or use ChatGPT Work instead."
+[ChatGPT Work](/blog/chatgpt-work/) can still handle some code. The Use ChatGPT page says it can "Run code and shell commands, analyze data, inspect files, review code, and work with repositories your selected environment can access." The [Work page](https://learn.chatgpt.com/docs/get-started-with-work) also says that if you used Codex for non coding work, "you can stay in Codex or use ChatGPT Work instead."
 
 Our view: Chat to think it through, Codex to change the code, Work for the write up. Same bill, three tabs.
 
@@ -105,6 +105,8 @@ For other coding agents, see [Codex vs Claude Code](/blog/codex-cli-vs-claude-co
 ## Can you run Codex next to other agents?
 
 Yes. Codex is one CLI among several, and they can run side by side.
+
+For an example with two sales exports, see [how to connect Grok Bot to Codex](/blog/connect-grok-bot-to-codex/).
 
 Munder Difflin is one place to do that. It runs a team of agents for research, writing, ops and coding on engines such as Claude Code, Codex and Gemini CLI, takes work in from Slack and webhooks, and connects tools through MCP servers, skills and plugins. The agents run on your computer, or in its Cloud Office, always on, with your computer off; a mobile app is coming soon. [How to install and use Munder Difflin](/blog/how-to-install-and-use-munder-difflin/) walks through setup.
 

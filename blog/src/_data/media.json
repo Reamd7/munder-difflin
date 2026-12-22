@@ -1,4 +1,27 @@
 {
+  "agent-swarm-vs-agent-team": {
+    "inline": {},
+    "title": "Agent Swarm or Agent Team? An Answer to Elad Gil's AI 10X in 2027",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/agent-swarm-vs-agent-team/hero.png",
+      "alt": "Title card. Large text reads Swarm or team?, above the line lasting roles, shared memory and a person who answers for it. Beside it, twelve grey dots become a team under a yellow lead.",
+      "prompt": "Title card: the hero scene in assets/media/agent-swarm-vs-agent-team/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today": {
+    "title": "Agent Tools Today: Claude Quick Write, 18 Dec 2026",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today/today.png",
+      "alt": "Agent Tools Today, 18 Dec 2026. A white card lists Quick Write, Mistral 5 and Claude Conjectures beside yellow, blue and lilac squares.",
+      "prompt": "Title card from the hero scene in motion.js",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
   "_style": "Warm, hand-drawn editorial illustration for a developer blog. Flat colors, visible texture, generous negative space, no text in the image. The recurring world is a cozy pixel-art office of small AI agents at desks (The Office homage): terminals, sticky notes, coffee mugs, a kanban wall. Palette keyed to the post's topic color. 16:9, crisp at 1600x900.",
   "agent-security-and-sandboxing": {
     "title": "Running AI Agents Safely: Permission Modes and Sandboxing",
@@ -5678,11 +5701,11 @@
     "inline": {}
   },
   "claude-duet-alternatives": {
-    "title": "Claude Duet Alternatives: 4 AI Agents You Can Use Today, No Waitlist",
+    "title": "Claude Duet Alternatives: 4 AI Agents for What Duet Does Not Do",
     "category": "comparisons",
     "hero": {
       "file": "assets/media/claude-duet-alternatives/hero.png",
-      "alt": "Title card on white. A pill reading Alternatives, the title Claude Duet alternatives, the line Proactive agents with no waitlist and a Checked 22 Oct 2026 line. Beside them a queue of numbered tickets under a Waitlist sign, and four lanes that light up one by one, each tagged Open now.",
+      "alt": "Title card on white. A pill reading Alternatives, the title Claude Duet alternatives, the line For what Duet does not do and a Checked 14 Dec 2026 line. Beside them a queue of numbered tickets under a Your pick sign, and four lanes that light up one by one, each tagged Open now.",
       "prompt": "Title card: the hero scene in assets/media/claude-duet-alternatives/motion.js, shot at 1600 by 900.",
       "status": "ready"
     },
@@ -5722,11 +5745,11 @@
     "inline": {}
   },
   "claude-duet-waitlist": {
-    "title": "Claude Duet Waitlist: Who Gets In First, and What to Use Meanwhile",
+    "title": "Claude Duet Waitlist Is Over: How to Get Claude Duet Now",
     "category": "guides",
     "hero": {
       "file": "assets/media/claude-duet-waitlist/hero.png",
-      "alt": "Title card on white. A pill reading Access, the title Claude Duet waitlist, the line Who gets in first, and what to use meanwhile and a Checked 22 Oct 2026 line. Envelopes move along a rail; one lifts out and opens to a card reading You're in.",
+      "alt": "Title card on white. A pill reading Access, the title Claude Duet waitlist, the line The waitlist is over: how to get it now and a Checked 14 Dec 2026 line. Envelopes move along a rail; one lifts out and opens to a card reading You're in.",
       "prompt": "Title card: the hero scene in assets/media/claude-duet-waitlist/motion.js, shot at 1600 by 900.",
       "status": "ready"
     },
@@ -5745,11 +5768,11 @@
     "youtube": []
   },
   "claude-duet-app": {
-    "title": "Claude Duet App: iPhone, Android and Web, and How to Get It",
+    "title": "Claude Duet App: Out Now on iPhone, Android, Mac and Web, How to Get It",
     "category": "guides",
     "hero": {
       "file": "assets/media/claude-duet-app/hero.png",
-      "alt": "Title card on white. A pill reading App, the title Claude Duet app, the line iPhone, Android and web and a Checked 23 Oct 2026 line. A phone outline, a second phone outline and a browser window light up in turn, joined by a dotted line to a small card reading Claude Duet.",
+      "alt": "Title card on white. A pill reading App, the title Claude Duet app, the line iPhone, Android, Mac and web and a Checked 14 Dec 2026 line. A phone outline, a second phone outline and a browser window light up in turn, joined by a dotted line to a small card reading Claude Duet.",
       "prompt": "Title card: the hero scene in assets/media/claude-duet-app/motion.js, shot at 1600 by 900.",
       "status": "ready"
     },
@@ -7689,6 +7712,1264 @@
       "file": "assets/media/lm-studio-chat-with-pdf/hero.png",
       "alt": "Title card on white. Ink text reads LM Studio and Download one model while online, drag the PDF into a chat and ask., with two small chips reading 16GB+ RAM recommended and .docx, .pdf, .txt, beside a lilac folder marked .pdf with a sky answer card rising.",
       "prompt": "Title card: the hero scene in assets/media/lm-studio-chat-with-pdf/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "local-llm-agent-team": {
+    "inline": {},
+    "title": "Local LLM: Run a Two Agent Research Team on Your Own Computer",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/local-llm-agent-team/hero.png",
+      "alt": "Title card on white. Ink text reads Local LLM and Point the Crush engine at Ollama with two small chips reading gpt-oss:20b and Crush engine, beside a sky sheet marked question.txt and a yellow arrow pointing to three cards in mint, lilac and yellow marked brief.md, check.md and weekly notes brief.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "playwright-mcp": {
+    "inline": {},
+    "title": "Playwright MCP: Have an AI Agent Test Your Sign Up Form",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/playwright-mcp/hero.png",
+      "alt": "Title card on white. Ink text reads Playwright MCP and Five steps, each with the result you expect with two small chips reading Playwright MCP and Claude Code, beside a sky sheet marked test-plan.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked report.md, signup.spec.ts and review.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "physical-ai": {
+    "inline": {},
+    "title": "Physical AI: What It Is, and a Weekly Watch Two Agents Keep",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/physical-ai/hero.png",
+      "alt": "Title card on white. Ink text reads Physical AI and A dated digest comes out every Monday with two small chips reading Watcher and Checker, beside a sky sheet marked sources.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked digest.md, check.md and Physical AI watch.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "lm-studio-vs-ollama": {
+    "inline": {},
+    "title": "LM Studio vs Ollama: Which to Install, and the First Commands",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/lm-studio-vs-ollama/hero.png",
+      "alt": "Title card on white. Ink text reads LM Studio vs Ollama and Each row comes from the vendor's pages with two small chips reading port 11434 and port 1234, beside a sky sheet marked machine.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked compare.md, decision.md and check.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "a2a-protocol": {
+    "inline": {},
+    "title": "A2A Protocol: Draft and Check an Agent Card With Two AI Agents",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/a2a-protocol/hero.png",
+      "alt": "Title card on white. Ink text reads A2A Protocol and Two agents, one folder, one checked card with two small chips reading Card Drafter and Card Checker, beside a sky sheet marked agent-brief.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked agent-card.json, review.md and open-questions.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "weekly-report-template": {
+    "inline": {},
+    "title": "Weekly Report Template: Copy It, Then Let Two AI Agents Fill It",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/weekly-report-template/hero.png",
+      "alt": "Title card on white. Ink text reads Weekly report template and One agent writes, a second checks it with two small chips reading Report Writer and Number Checker, beside a sky sheet marked team-week.csv and a yellow arrow pointing to three cards in mint, lilac and yellow marked report-template.md, weekly-report.md and check.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "automate-newsletter": {
+    "inline": {},
+    "title": "How to Automate Newsletter Drafts With Two AI Agents",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/automate-newsletter/hero.png",
+      "alt": "Title card on white. Ink text reads Automate a newsletter and The agents only write files with two small chips reading Saved links and OK or FIX, beside a sky sheet marked links.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked issue.md, check.md and Subject options.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-social-media": {
+    "inline": {},
+    "title": "AI for Social Media: Plan Two Weeks of Posts With Two Agents",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-social-media/hero.png",
+      "alt": "Title card on white. Ink text reads AI for social media and A person approves every post with two small chips reading Social Planner and Claim Checker, beside a sky sheet marked product-sheet.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked calendar.csv, posts.md and check.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-teachers": {
+    "inline": {},
+    "title": "AI for Teachers: Turn a Unit Outline Into a Week of Lessons",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-teachers/hero.png",
+      "alt": "Title card on white. Ink text reads AI for teachers and Read check.md first, then every file with two small chips reading Lesson Planner and Quiz Checker, beside a sky sheet marked unit-outline.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked lessons.md, quiz.md and family-note.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-hr": {
+    "inline": {},
+    "title": "AI for HR: Turn a New Hire Sheet Into an Onboarding Plan",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-hr/hero.png",
+      "alt": "Title card on white. Ink text reads AI for HR and People keep the decisions with two small chips reading Onboarding Writer and Date Checker, beside a sky sheet marked new-hire.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked onboarding-plan.md, welcome-email.md and manager-checklist.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-agents-for-business": {
+    "inline": {},
+    "title": "AI Agents for Business: A Weekly Loop for a One Person Studio",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-agents-for-business/hero.png",
+      "alt": "Title card on white. Ink text reads AI agents for business and Three agents sharing one folder with two small chips reading Friday loop and Marked not sent, beside a sky sheet marked leads.csv and a yellow arrow pointing to three cards in mint, lilac and yellow marked leads.md, drafts.md and friday-note.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-agent-manager": {
+    "inline": {},
+    "title": "AI Agent Manager: Run Every Agent From One Office",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-agent-manager/hero.png",
+      "alt": "Title card on white. Ink text reads AI agent manager and One place instead of five with two small chips reading Claude Code and Codex, beside a sky sheet marked brief.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked status.md, review.md and copy.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-agent-harness": {
+    "inline": {},
+    "title": "AI Agent Harness: Build One Reliable Agent With a Checker",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-agent-harness/hero.png",
+      "alt": "Title card on white. Ink text reads AI agent harness and Two agents share one folder with two small chips reading A second reader and A person's gate, beside a sky sheet marked job.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked summary.md, check.md and Bramblewick support.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-agent-memory": {
+    "inline": {},
+    "title": "AI Agent Memory: Teach an Agent a Client's Style Once",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-agent-memory/hero.png",
+      "alt": "Title card on white. Ink text reads AI agent memory and Style rules belong in durable notes with two small chips reading Durable notes and Search by meaning, beside a sky sheet marked week1-feedback.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked memory.md, draft.md and check.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "best-ai-agent": {
+    "inline": {},
+    "title": "Best AI Agent: How to Pick One for Your Own Weekly Jobs",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/best-ai-agent/hero.png",
+      "alt": "Title card on white. Ink text reads Best AI agent and Start from your jobs, not from a ranking with two small chips reading Five weekly jobs and Pick sheet, beside a sky sheet marked jobs.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked pick-sheet.md, check-notes.md and changes.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 2), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-small-business": {
+    "inline": {},
+    "title": "AI for small business: turn a client email into a quote",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-small-business/hero.png",
+      "alt": "Title card on white. Ink text reads AI for small business and Hand over the retyping, keep the judgement. with two small chips reading Client email thread and Dated to do list, beside a sky sheet marked thread.txt and a yellow arrow pointing to three cards in mint, lilac and yellow marked quote.md, tasks.md and review.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-startups": {
+    "inline": {},
+    "title": "AI for Startups: Turn Your Deal Sheet Into a Monday Memo",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-startups/hero.png",
+      "alt": "Title card on white. Ink text reads AI for startups and The agent drafts; a person decides. with two small chips reading Pipeline by stage and Deals at risk, beside a sky sheet marked deals.csv and a yellow arrow pointing to three cards in mint, lilac and yellow marked Monday memo, Next actions and Questions.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-virtual-assistant": {
+    "inline": {},
+    "title": "AI Virtual Assistant: A Morning Email Brief for Solo Owners",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-virtual-assistant/hero.png",
+      "alt": "Title card on white. Ink text reads AI virtual assistant and So it drafts, and you send. with two small chips reading Brief Writer and Brief Checker, beside a sky sheet marked saved emails and a yellow arrow pointing to three cards in mint, lilac and yellow marked Reply today, drafts.md and check.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-sdr": {
+    "inline": {},
+    "title": "AI SDR for Founders: Account Notes and First Emails From a List",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-sdr/hero.png",
+      "alt": "Title card on white. Ink text reads AI SDR and A person decides what gets sent. with two small chips reading Account notes and Email drafts, beside a sky sheet marked accounts.csv and a yellow arrow pointing to three cards in mint, lilac and yellow marked accounts.md, emails.md and review.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-bookkeeper": {
+    "inline": {},
+    "title": "AI Bookkeeper for Founders: Bank Export to Accountant Questions",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-bookkeeper/hero.png",
+      "alt": "Title card on white. Ink text reads AI bookkeeper and Every row categorized or flagged. with two small chips reading Bank export and Confidence on every row, beside a sky sheet marked bank export and a yellow arrow pointing to three cards in mint, lilac and yellow marked categorized.csv, Month summary and check.md.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-market-research": {
+    "inline": {},
+    "title": "AI Market Research: A Sourced Competitor Brief, Checked by Agents",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-market-research/hero.png",
+      "alt": "Title card on white. Ink text reads AI market research and No link, no claim. with two small chips reading Every claim links and NOT BACKED, beside a sky sheet marked brief.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked sources.md, Open questions and Competitor table.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-chief-of-staff": {
+    "inline": {},
+    "title": "AI Chief of Staff: Draft Your Monthly Investor Update",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-chief-of-staff/hero.png",
+      "alt": "Title card on white. Ink text reads AI chief of staff and Monthly investor update and decisions log. with two small chips reading Investor update and Decisions log, beside a sky sheet marked weekly notes and a yellow arrow pointing to three cards in mint, lilac and yellow marked decisions.md, review.md and Investor update.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-consultants": {
+    "inline": {},
+    "title": "AI for Consultants: Turn Discovery Notes Into a Proposal",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-consultants/hero.png",
+      "alt": "Title card on white. Ink text reads AI for consultants and Discovery call notes into a proposal. with two small chips reading Proposal writer and Proposal checker, beside a sky sheet marked notes.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked proposal.md, questions.md and Open questions.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-real-estate-agents": {
+    "inline": {},
+    "title": "AI for Real Estate Agents: Listing, Open House and Follow Ups",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-real-estate-agents/hero.png",
+      "alt": "Title card on white. Ink text reads AI for real estate agents and Describe the house, not the buyer. with two small chips reading Listing Writer and Listing Reviewer, beside a sky sheet marked notes.md and a yellow arrow pointing to three cards in mint, lilac and yellow marked listing.md, review.md and Fair housing.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-for-ecommerce": {
+    "inline": {},
+    "title": "AI for Ecommerce: Product Pages and Replies for a Small Shop",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ai-for-ecommerce/hero.png",
+      "alt": "Title card on white. Ink text reads AI for ecommerce and You decide what goes live. with two small chips reading Shop Writer and Claims Checker, beside a sky sheet marked products.csv and a yellow arrow pointing to three cards in mint, lilac and yellow marked replies.csv, check.md and Product pages.",
+      "prompt": "Title card: code drawn by run/hero.py (ICP batch 1), shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "nano-banana-3": {
+    "inline": {},
+    "title": "Nano Banana 3: Price, API and Where to Use It (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/nano-banana-3/hero.png",
+      "alt": "Title card on a soft white background: the title Nano Banana 3: Price, API and Where to Use It (Dec 2026), the line Google's new image model for precise edits, two chips reading $0.0336 per 1K image and Up to 8K output, and a small yellow paintbox.",
+      "prompt": "Title card: the hero scene in assets/media/nano-banana-3/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "google-anneal": {
+    "inline": {},
+    "title": "What Is Google Anneal? Rust Formal Verification in Lean 4",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/google-anneal/hero.png",
+      "alt": "Title card on a soft white background: the title What Is Google Anneal? Rust Formal Verification in Lean 4, the line Alpha, Stage 0, a chip reading Bundled Lean v4.35.0, and a small yellow keyring.",
+      "prompt": "Title card: the hero scene in assets/media/google-anneal/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "openrouter-state-of-ai-2026": {
+    "inline": {},
+    "title": "OpenRouter State of AI 2026: Key Numbers and Top Models",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/openrouter-state-of-ai-2026/hero.png",
+      "alt": "Title card on a soft white background: the title OpenRouter State of AI 2026: Key Numbers and Top Models, the line Tokens rose 25 times to 3.13 quadrillion, a chip reading agents 79% of tokens, and a small yellow abacus.",
+      "prompt": "Title card: the hero scene in assets/media/openrouter-state-of-ai-2026/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today-2026-12-10": {
+    "inline": {},
+    "title": "Agent Tools Today, 10 Dec 2026: Nano Banana 3, Anneal and State of AI",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today-2026-12-10/hero.png",
+      "alt": "Title card on a soft white background: the words Agent Tools Today, 10 Dec 2026 on two lines, the line Nano Banana 3, Anneal, State of AI, and a small yellow compass.",
+      "prompt": "Title card: the hero scene in assets/media/agent-tools-today-2026-12-10/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "live-text-iphone-copy-text-from-photo": {
+    "inline": {},
+    "title": "How to copy text from a photo on iPhone with Live Text",
+    "category": "ai-tools",
+    "hero": {
+      "file": "assets/media/live-text-iphone-copy-text-from-photo/hero.png",
+      "alt": "Title card on a soft white background: the title Copy text from a photo on iPhone, the line Live Text, in Photos and Camera, two chips reading iPhone XS, iPhone XR, or later and iOS 15 or later, and a small yellow highlighter.",
+      "prompt": "Title card: the hero scene in assets/media/live-text-iphone-copy-text-from-photo/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "blur-photo-background-windows": {
+    "inline": {},
+    "title": "How to blur a photo background on Windows with Microsoft Photos",
+    "category": "ai-tools",
+    "hero": {
+      "file": "assets/media/blur-photo-background-windows/hero.png",
+      "alt": "Title card on a soft white background: the title How to blur a photo background on Windows with Microsoft Photos, the line Blur, remove, or replace a photo background, two chips reading AI models that run on your device and no usage limit, and a small yellow picture frame.",
+      "prompt": "Title card: the hero scene in assets/media/blur-photo-background-windows/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "gpt-6-3-astra": {
+    "inline": {},
+    "title": "GPT-6.3 Astra: Price, Persistent Mode and Benchmarks (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/gpt-6-3-astra/hero.png",
+      "alt": "Title card on a soft white card: GPT-6.3 Astra: Price, Persistent Mode and Benchmarks (Dec 2026), the line OpenAI's new flagship model, a yellow chip reading $8 input and a sky blue chip reading $40 output, with a small yellow radio.",
+      "prompt": "Title card: the hero scene in assets/media/gpt-6-3-astra/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "gemini-transcribe-1": {
+    "inline": {},
+    "title": "Gemini Transcribe 1: Google's New Speech to Text Model (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/gemini-transcribe-1/hero.png",
+      "alt": "Title card on a soft white card: Gemini Transcribe 1: Google's New Speech to Text Model (Dec 2026), the line Google's new speech to text model for recordings, a yellow chip reading Up to 8 hours and a sky blue chip reading 1,000 custom terms, with a small sky blue cassette.",
+      "prompt": "Title card: the hero scene in assets/media/gemini-transcribe-1/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "crush-1-0": {
+    "inline": {},
+    "title": "Crush 1.0: Real Terminals, New Compaction and Upgrade Notes",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/crush-1-0/hero.png",
+      "alt": "Title card on a soft white card: Crush 1.0: Real Terminals, New Compaction and Upgrade Notes, the line Charm's terminal coding agent, a yellow chip reading v1.0.0 and a sky blue chip reading 10 Dec 2026, with a small yellow toolbox.",
+      "prompt": "Title card: the hero scene in assets/media/crush-1-0/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "openai-abc-conjecture": {
+    "inline": {},
+    "title": "OpenAI's abc Conjecture Paper: What It Claims (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/openai-abc-conjecture/hero.png",
+      "alt": "Title card on white. A lilac pill reading Concepts, the title OpenAI's abc conjecture paper and the line A claimed explicit bound, posted 12 Dec 2026. Two mint chips read Lean files posted and Awaiting expert review, beside a small yellow tower of three blocks labelled 2.",
+      "prompt": "Title card: the hero scene in assets/media/openai-abc-conjecture/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "dune-part-three-catch-up-plan": {
+    "inline": {},
+    "title": "What to Watch Before Dune: Part Three, Planned With AI Agents",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/dune-part-three-catch-up-plan/hero.png",
+      "alt": "Title card on white. Ink text reads What to Watch Before Dune: Part Three and A five evening catch up plan: rewatch, read, pick a format, with two small chips reading In US cinemas Fri 18 Dec and Rewatch: 320 min, beside a lilac calendar with five mint ticks and a yellow star on Fri 18 Dec.",
+      "prompt": "Title card: the hero scene in assets/media/dune-part-three-catch-up-plan/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today-2026-12-13": {
+    "inline": {},
+    "title": "Agent Tools Today, 13 Dec 2026: GPT-6.3 Astra, Transcribe and Crush",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today-2026-12-13/hero.png",
+      "alt": "Title card on a soft white background: the words Agent Tools Today, 13 Dec 2026 on two lines, the line Astra, Transcribe, Crush, and a small yellow telescope.",
+      "prompt": "Title card: the hero scene in assets/media/agent-tools-today-2026-12-13/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "openai-extended-riemann-hypothesis-lean": {
+    "inline": {},
+    "title": "OpenAI's Extended Riemann Hypothesis Proof Passes Lean Checks",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/openai-extended-riemann-hypothesis-lean/hero.png",
+      "alt": "Title card on white. A lilac category pill, the title OpenAI's ERH proof passes Lean checks and the line Two checks outside OpenAI, 12 Dec 2026. A mint chip reads Lean proof compiles and a yellow chip reads read by experts: open, beside a lilac strip with a yellow dashed line and three blue dots on it.",
+      "prompt": "Title card: the hero scene in assets/media/openai-extended-riemann-hypothesis-lean/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today-2026-12-14": {
+    "inline": {},
+    "title": "Agent Tools Today, 14 Dec 2026: AI Hulud, Qwen Code, Resolve MCP",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today-2026-12-14/hero.png",
+      "alt": "Title card on a soft white background: the words Agent Tools Today, 14 Dec 2026 on two lines, the line AI Hulud, Qwen Code, Resolve MCP, and a small blue lighthouse on a yellow rock.",
+      "prompt": "Title card: the hero scene in assets/media/agent-tools-today-2026-12-14/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ces-2027-agent-team": {
+    "inline": {},
+    "title": "CES 2027: Follow Every Launch With an AI Agent Team",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/ces-2027-agent-team/hero.png",
+      "alt": "Title card on white. Ink text reads CES 2027: Follow Every Launch With an AI Agent Team and Read CES and company news once a day and keep only the launches you care about, with two chips reading Wed 6 Jan to Sat 9 Jan, Las Vegas and Media Days: Mon 4 and Tue 5 Jan, beside a blue postbox, a yellow envelope and a mint tick.",
+      "prompt": "Title card: the hero scene in assets/media/ces-2027-agent-team/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-claude-tag": {
+    "inline": {},
+    "title": "What is Claude Tag? Claude in Slack, explained",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-claude-tag/hero.png",
+      "alt": "Title card on a white background: the words What is Claude Tag? with Claude in Slack, explained beneath in muted text, beside a soft white notepad with a yellow clip and three lines, each with a mint tick.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-claude-tag/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "deepseek-v4-1-flash-1214": {
+    "title": "DeepSeek V4.1 Flash 1214: What Changed, the Price and Agent Setup",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/deepseek-v4-1-flash-1214/hero.png",
+      "alt": "Title image: DeepSeek V4.1 Flash 1214, what changed, the price and agent setup, beside three blue envelopes flying out of a lilac outbox together.",
+      "prompt": "Still of the hero scene in assets/media/deepseek-v4-1-flash-1214/motion.js.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "what-is-sculta": {
+    "inline": {},
+    "title": "What Is Sculta? The Text to 3D Tool AI Agents Use, Explained",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-sculta/hero.png",
+      "alt": "Title card on white. A yellow pill reading Explainer, the title What is Sculta?, the line The text to 3D tool AI agents use, and a Checked 15 Dec 2026 line. On the right, a lilac plate with a round centre hole and four corner holes sits on a sky disc in three quarter view, with chips reading GLB and PNG under it.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-sculta/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-openai-skydive": {
+    "inline": {},
+    "title": "What Is OpenAI Skydive? ChatGPT's Fast Computer Use, Explained",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-openai-skydive/hero.png",
+      "alt": "Title card on white. A yellow Explainer pill sits above the title What is OpenAI Skydive? in large ink type, with the line ChatGPT's fast computer use, explained, a Checked 15 Dec 2026 pill, and a laptop dropping through clouds.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-openai-skydive/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-gemini-agent": {
+    "inline": {},
+    "title": "Gemini Agent: What Google's New Agent Does, Who Gets It and the Price",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-gemini-agent/hero.png",
+      "alt": "Title card on white. A yellow Explainer pill sits above \"What is the Gemini agent?\" in large ink type, with \"Google's free agent in one ongoing chat\", a \"Checked 15 Dec 2026\" pill, and a sky blue toaster popping two slices, one toasted with a speech bubble.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-gemini-agent/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-context-mode": {
+    "inline": {},
+    "title": "What Is Context Mode? A Plugin That Keeps Tool Output Out of Context",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-context-mode/hero.png",
+      "alt": "Title card on white. A yellow Explainer pill sits above \"What is Context Mode?\" in large ink type, with \"A plugin that keeps tool output out of context\" in muted text and a soft white \"Checked 15 Dec 2026\" pill, beside a sky funnel with yellow strips above it and a mint card below it.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-context-mode/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today-2026-12-15": {
+    "inline": {},
+    "title": "Agent Tools Today, 15 Dec 2026: Skydive, DeepSeek Flash, Gemini Agent",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today-2026-12-15/hero.png",
+      "alt": "Title card on white. A soft white card with a lilac shadow shows Agent Tools Today, 15 Dec 2026 on two lines in large ink type over a yellow underline, the line Skydive, DeepSeek Flash, Gemini Agent in muted text, and a small windmill with a blue tower and yellow sails on a mint hill.",
+      "prompt": "Title card: the hero scene in assets/media/agent-tools-today-2026-12-15/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "40c3-schedule-watch-plan": {
+    "inline": {},
+    "title": "40C3 Schedule: Plan Your Congress Talks With an AI Agent Team",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/40c3-schedule-watch-plan/hero.png",
+      "alt": "Title card on white. On the left, ink text reads 40C3 Schedule: Plan Your Congress Talks With an AI Agent Team over a yellow underline, then a smaller line Five stages, four days, one watchlist in your time zone, then two soft white chips: one with a yellow calendar icon reading Sun 27 to Wed 30 Dec, Hamburg, and one with a sky play icon reading Live streams at streaming.media.ccc.de. On the right, a yellow tray reading your watchlist holds three lilac cards, with a mint tick beside it.",
+      "prompt": "Title card: the hero scene in assets/media/40c3-schedule-watch-plan/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "openai-beal-conjecture": {
+    "inline": {},
+    "title": "OpenAI's Beal Conjecture Preprint: What It Claims (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/openai-beal-conjecture/hero.png",
+      "alt": "Title card on a soft white panel: a lilac Concepts pill, the title OpenAI's Beal conjecture preprint, the line A claimed proof, posted 14 Dec 2026, a mint chip that reads Lean proof posted, a sky chip that reads Awaiting expert review, and three small cards stacked as A to the x plus B to the y equals C to the z.",
+      "prompt": "Title card: the hero scene in assets/media/openai-beal-conjecture/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "chatgpt-usage-limits": {
+    "inline": {},
+    "title": "ChatGPT Usage Limits: Chat, Work and Codex Now Share One Allowance (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/chatgpt-usage-limits/hero.png",
+      "alt": "Title card with a sky Launch pill, the title ChatGPT usage limits, the line Chat, Work and Codex share one allowance, 14 Dec 2026, and a small jar fed by three coloured spouts.",
+      "prompt": "Title card: the hero scene in assets/media/chatgpt-usage-limits/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-widgets": {
+    "inline": {},
+    "title": "Claude Widgets: Make Your Own Home Screen Widgets (Beta, Dec 2026)",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/claude-widgets/hero.png",
+      "alt": "Title card. A soft white panel with a sky Launch pill, the title Claude widgets, the line Home Screen widgets from a chat, beta, 14 Dec 2026, and chips for iOS 26.4 or later and Android 12 or later. A generic phone on the right shows a water tracker widget at 5 of 8 and a Launch in 12 days widget.",
+      "prompt": "Title card: the hero scene in assets/media/claude-widgets/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "yc-application-spring-2027": {
+    "inline": {},
+    "title": "YC Spring 2027 Application: Get Ready With an AI Agent Team",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/yc-application-spring-2027/hero.png",
+      "alt": "Title card on white. On the left, ink text reads YC Spring 2027 Application, with a smaller muted line under it reading Deadline 15 Feb, 8pm PT. On the right, a short blue road with a dashed white line holds one flag on an ink pole, a yellow flag reading 15 Feb.",
+      "prompt": "Title card: the hero scene in assets/media/yc-application-spring-2027/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today-2026-12-16": {
+    "inline": {},
+    "title": "Agent Tools Today, 16 Dec 2026: Gemini Decision 2, ChatGPT Work, Economic Index",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today-2026-12-16/hero.png",
+      "alt": "Title card on white. A soft white card with a lilac shadow shows Agent Tools Today, 16 Dec 2026 on two lines in large ink type over a yellow underline, the line Gemini Decision 2, ChatGPT Work, Economic Index in muted text, and a small windmill with a blue tower and yellow sails on a mint hill.",
+      "prompt": "Title card: the hero scene in assets/media/agent-tools-today-2026-12-16/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-the-anthropic-economic-index": {
+    "inline": {},
+    "title": "What Is the Anthropic Economic Index? The Dec 2026 Report",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-the-anthropic-economic-index/hero.png",
+      "alt": "Title card on white. Anthropic Economic Index in large ink type, the line What people actually use Claude for in muted text, a mint Data through October 2026 pill, and on the right a soft white abacus in a lilac frame with yellow and blue beads.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-the-anthropic-economic-index/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "chatgpt-work": {
+    "inline": {},
+    "title": "ChatGPT Work: What It Does and How Chat and Work Merged (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/chatgpt-work/hero.png",
+      "alt": "Title card on white. ChatGPT Work in large ink type, the line Chat and Work became one conversation in muted text, a mint 14 Dec 2026 pill, and on the right a yellow zipper pull closing a sky tab and a lilac tab into one soft white panel.",
+      "prompt": "Title card: the hero scene in assets/media/chatgpt-work/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "nvidia-gtc-2027": {
+    "inline": {},
+    "title": "NVIDIA GTC 2027: Go or Watch Free, Planned With an AI Agent Team",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/nvidia-gtc-2027/hero.png",
+      "alt": "Title card on white. On the left, ink text reads NVIDIA GTC 2027, with a smaller muted line under it reading 15 to 18 Mar, San Jose. On the right, a tilted yellow paper ticket reads Conference pass, $2,172, with a sky stub on its right end reading until 15 Jan.",
+      "prompt": "Title card: the hero scene in assets/media/nvidia-gtc-2027/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "agent-tools-today-2026-12-17": {
+    "inline": {},
+    "title": "Agent Tools Today, 17 Dec 2026: Gemini Titanium, Gemini Live 1, Muse Ember 1.1",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/agent-tools-today-2026-12-17/hero.png",
+      "alt": "Title card on white. A soft white card with a sky shadow shows Agent Tools Today, 17 Dec 2026 on two lines in large ink type over a yellow underline, the line Gemini Titanium, Gemini Live 1, Muse Ember 1.1 in muted text, and a yellow cable car hanging from an ink cable.",
+      "prompt": "Title card: the hero scene in assets/media/agent-tools-today-2026-12-17/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "gemini-titanium": {
+    "inline": {},
+    "title": "Gemini Titanium: Who Gets Access, What It Costs, What It Is Not",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/gemini-titanium/hero.png",
+      "alt": "Title card on white. A soft white card with a lilac shadow shows Gemini Titanium in large ink type over a yellow underline, the line Who gets access, what it costs, what it is not in muted text, a sky chip reading $6 and $30 per million tokens, and a small mint tree with a lilac trunk and a yellow flag.",
+      "prompt": "Title card: the hero scene in assets/media/gemini-titanium/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "openai-skydive-alternatives": {
+    "inline": {},
+    "title": "OpenAI Skydive Alternatives: 7 Picks for Mac, Windows and Linux",
+    "category": "comparisons",
+    "hero": {
+      "file": "assets/media/openai-skydive-alternatives/hero.png",
+      "alt": "Title card on white. A soft white card shows OpenAI Skydive Alternatives on two lines in large ink type, the line 7 picks for Mac, Windows and Linux in muted text, and a small yellow parachute carrying a white crate.",
+      "prompt": "Title card: the hero scene in assets/media/openai-skydive-alternatives/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "mistral-5-nano-vs-flash": {
+    "inline": {},
+    "title": "Mistral 5 Nano vs Flash: Price Support Replies With an AI Agent Team",
+    "category": "use-cases",
+    "hero": {
+      "file": "assets/media/mistral-5-nano-vs-flash/hero.png",
+      "alt": "Mistral 5 Nano vs Flash. Yellow coins in sky and lilac trays compare costs for the same number of tokens.",
+      "prompt": "Title card: the hero scene in assets/media/mistral-5-nano-vs-flash/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "karpathy-claude-md": {
+    "inline": {},
+    "title": "Karpathy CLAUDE.md: The 4 Rules and Who Really Wrote Them",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/karpathy-claude-md/hero.png",
+      "alt": "Title card on white. On the left, ink text reads Karpathy CLAUDE.md, with a smaller muted line under it reading The 4 rules, and who wrote them. On the right, a tilted yellow sticky note reading Karpathy's notes leans on a soft white sheet holding four lilac lines.",
+      "prompt": "Title card: the hero scene in assets/media/karpathy-claude-md/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "make-chatgpt-sound-more-human": {
+    "inline": {},
+    "title": "How to Make ChatGPT Sound More Human: Wikipedia's AI Signs",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/make-chatgpt-sound-more-human/hero.png",
+      "alt": "Title card on white. On the left, ink text reads Make ChatGPT sound more human over a short yellow bar, with a smaller muted line under it reading Wikipedia's AI signs. On the right, a yellow clipboard holds five rows, each with a sky check box and a blue tick.",
+      "prompt": "Title card: the hero scene in assets/media/make-chatgpt-sound-more-human/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "chatgpt-custom-instructions": {
+    "inline": {},
+    "title": "ChatGPT Custom Instructions: What to Write, With Examples",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/chatgpt-custom-instructions/hero.png",
+      "alt": "Title card on white. Three stacked cards in yellow, sky and mint with lilac shadows sit beside ChatGPT Custom Instructions in large ink type over a yellow underline, and the line What to write, with examples in muted text.",
+      "prompt": "Title card: the hero scene in assets/media/chatgpt-custom-instructions/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "context-rot": {
+    "inline": {},
+    "title": "Context Rot: Why Long AI Chats Get Worse and the Handoff Fix",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/context-rot/hero.png",
+      "alt": "Title card on white. Context Rot in large ink type over a yellow underline, the line Why long AI chats get worse, and the handoff fix in muted text, beside a glass jar full of sky, mint and lilac chat bubbles with a yellow card at the bottom.",
+      "prompt": "Title card: the hero scene in assets/media/context-rot/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "opencode-2-6": {
+    "inline": {},
+    "title": "OpenCode 2.6: should you upgrade now, and what breaks?",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/opencode-2-6/hero.png",
+      "alt": "Title card on white. The title OpenCode 2.6, the line Should you upgrade now? and a muted line reading Checked 18 Dec 2026, beside a yellow parcel tied with string that carries a tag reading 2.6.4.",
+      "prompt": "Title card: the hero scene in assets/media/opencode-2-6/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "connect-meta-muse-to-claude-code": {
+    "title": "How to Connect Meta Muse to Claude Code",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-meta-muse-to-claude-code/hero.png",
+      "alt": "Meta Muse to Claude Code. An arrow splits between a running session and a new task for Rowan.",
+      "prompt": "Still of the lead scene in assets/media/connect-meta-muse-to-claude-code/motion.js.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "connect-meta-muse-to-codex": {
+    "title": "How to Connect Meta Muse to Codex",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-meta-muse-to-codex/hero.png",
+      "alt": "Meta Muse to Codex. Two keys align with the ChatGPT sign in for Codex and the office sign in for the connector.",
+      "prompt": "Still of the lead scene in assets/media/connect-meta-muse-to-codex/motion.js.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "connect-meta-muse-to-antigravity": {
+    "title": "How to Connect Meta Muse to Antigravity",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-meta-muse-to-antigravity/hero.png",
+      "alt": "Meta Muse to Antigravity. A folder opens to reveal the old notice and the approved hours.",
+      "prompt": "Still of the lead scene in assets/media/connect-meta-muse-to-antigravity/motion.js.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "connect-grok-bot-to-claude-code": {
+    "title": "How to Connect Grok Bot to Claude Code",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-grok-bot-to-claude-code/hero.png",
+      "alt": "How to Connect Grok Bot to Claude Code. A yellow task travels to Scout while the original terminal stays open.",
+      "prompt": "Title card from the opening scene in motion.js.",
+      "status": "ready"
+    }
+  },
+  "connect-grok-bot-to-codex": {
+    "title": "How to Connect Grok Bot to Codex",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-grok-bot-to-codex/hero.png",
+      "alt": "How to Connect Grok Bot to Codex. Two keys turn beside the office account and the local Codex login.",
+      "prompt": "Title card from the opening scene in motion.js.",
+      "status": "ready"
+    }
+  },
+  "connect-grok-bot-to-antigravity": {
+    "title": "How to Connect Grok Bot to Antigravity",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-grok-bot-to-antigravity/hero.png",
+      "alt": "How to Connect Grok Bot to Antigravity. A yellow plug moves toward the Remote HTTPS socket in Grok Bot.",
+      "prompt": "Title card from the opening scene in motion.js.",
+      "status": "ready"
+    }
+  },
+  "mcp-connectors": {
+    "inline": {},
+    "title": "MCP Connectors: Where You Can Use MCP, What For, and How to Connect",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/mcp-connectors/hero.png",
+      "alt": "MCP Connectors. A yellow cable with a green check connects a blue cloud to a lilac laptop.",
+      "prompt": "Title card: the hero scene in assets/media/mcp-connectors/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "connect-openclaw-to-claude-code": {
+    "title": "How to Connect OpenClaw (Clawdbot) to Claude Code",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-openclaw-to-claude-code/hero.png",
+      "alt": "How to connect OpenClaw to Claude Code. A message travels from OpenClaw through Munder Difflin to a Claude Code agent.",
+      "prompt": "Title card from assets/media/connect-openclaw-to-claude-code/motion.js.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "connect-openclaw-to-codex": {
+    "title": "How to Connect OpenClaw (Clawdbot) to Codex",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-openclaw-to-codex/hero.png",
+      "alt": "How to connect OpenClaw to Codex. Three steps in OpenClaw show when to save the server, sign in and probe for tools.",
+      "prompt": "Title card from assets/media/connect-openclaw-to-codex/motion.js.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "connect-openclaw-to-antigravity": {
+    "title": "How to Connect OpenClaw (Clawdbot) to Antigravity",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-openclaw-to-antigravity/hero.png",
+      "alt": "How to connect OpenClaw to Antigravity. A key connects a Google account to an office agent running on Antigravity.",
+      "prompt": "Title card from assets/media/connect-openclaw-to-antigravity/motion.js.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "rethinking-claude-code-best-practices": {
+    "inline": {},
+    "title": "Rethinking Claude Code Best Practices, Explained (and Set Up in Munder Difflin)",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/rethinking-claude-code-best-practices/hero.png",
+      "alt": "Title card. Large text reads From the prompt to the setup. Beside it, a crossed out all caps sticky note and a stack of five layers: the model, auto mode, deny rules, sandbox, checks and CI.",
+      "prompt": "Title card: the hero scene in assets/media/rethinking-claude-code-best-practices/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "who-is-xqc": {
+    "title": "Who Is xQc? The Streamer Building Games With AI Agent Swarms",
+    "category": "news",
+    "hero": {
+      "file": "assets/media/who-is-xqc/hero.png",
+      "alt": "Title card. Large text reads Who is xQc?, above the line the streamer building games with AI agents. Below, a stream window whose chat lines are turning into a grid of agent desks.",
+      "prompt": "Title card from assets/media/who-is-xqc/motion.js.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "how-to-vibe-code-like-xqc": {
+    "title": "How to Vibe Code Like xQc: Swarms, Rage Prompts and What Actually Works",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/how-to-vibe-code-like-xqc/hero.png",
+      "alt": "Title card. Large text reads How to vibe code like xQc, above the line swarms, rage prompts and what actually works. Below, a loose swarm of dots beside a calm team board with a lead.",
+      "prompt": "Title card from assets/media/how-to-vibe-code-like-xqc/motion.js.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "vibe-code-like-xqc-on-a-budget": {
+    "title": "How to Build Like xQc Without Unlimited Tokens",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/vibe-code-like-xqc-on-a-budget/hero.png",
+      "alt": "Title card. Large text reads Build like xQc without unlimited tokens. Below, three token meters each have a cap line, and the third has stopped at its cap under a capped label.",
+      "prompt": "Title card from assets/media/vibe-code-like-xqc-on-a-budget/motion.js.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "how-to-build-an-agent-swarm": {
+    "inline": {},
+    "title": "How to Build an Agent Swarm: Claude, OpenAI, Google ADK and LangGraph Side by Side",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/how-to-build-an-agent-swarm/hero.png",
+      "alt": "How to build an agent swarm. A single yellow task splits into two checks and returns as a finished report.",
+      "prompt": "Title card from the hero scene in assets/media/how-to-build-an-agent-swarm/motion.js at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "do-agent-swarms-work": {
+    "inline": {},
+    "title": "Do Agent Swarms Work? What 2026's Biggest Experiments Actually Found",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/do-agent-swarms-work/hero.png",
+      "alt": "Do agent swarms work? A chart shows gains on financial reasoning and losses on sequential planning.",
+      "prompt": "Title card from the hero scene in assets/media/do-agent-swarms-work/motion.js at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "ai-agent-swarms-without-tests": {
+    "inline": {},
+    "title": "AI Agent Swarms for Work Without Tests: Who Checks the Result?",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/ai-agent-swarms-without-tests/hero.png",
+      "alt": "Who checks the draft? A reviewer stamps a sheet after comparing the writing with its sources.",
+      "prompt": "Title card from the hero scene in assets/media/ai-agent-swarms-without-tests/motion.js at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "how-to-mega-swarm-like-xqc": {
+    "title": "How to \"Mega Swarm\" like XQC?",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/how-to-mega-swarm-like-xqc/hero.png",
+      "alt": "Pixel art title card. The words Mega Swarm in large yellow and white letters above an original cartoon streamer in a green hoodie and red headphones, fist raised, shouting Swarm it. Beside him, a wall of 49 small agent windows in bright colours, some showing code and some showing faces, with a red Live badge in the corner.",
+      "prompt": "Pixel thumbnail rendered by assets/media/how-to-mega-swarm-like-xqc/thumb.py at 240 by 126, scaled 5x with nearest neighbour to 1200 by 630.",
+      "status": "ready"
+    },
+    "inline": {},
+    "youtube": []
+  },
+  "what-is-gpt-ada": {
+    "inline": {},
+    "title": "What Is GPT-Ada? OpenAI's Invite Only Model, Explained (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-gpt-ada/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, What is GPT-Ada? in large ink type, OpenAI, 21 Dec 2026, and a chip outline with a lilac core labelled Ada.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-gpt-ada/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-openai-voyager": {
+    "inline": {},
+    "title": "What Is OpenAI Voyager? Partners, GPT-Ada and Who Gets In",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-openai-voyager/hero.png",
+      "alt": "Title card on white. A yellow Explainer tag, What is OpenAI Voyager? in large ink type, Invite only. First model: GPT-Ada, and a blue sailboat with a yellow flag.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-openai-voyager/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "how-to-get-gpt-ada-access": {
+    "inline": {},
+    "title": "How to Get GPT-Ada Access: Voyager Form, Foundry and Price",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/how-to-get-gpt-ada-access/hero.png",
+      "alt": "Title card on white. A yellow Guide tag, How to get GPT-Ada access in large ink type, Invite only on 21 Dec 2026, and a large yellow key.",
+      "prompt": "Title card: the hero scene in assets/media/how-to-get-gpt-ada-access/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "gpt-ada-vs-gpt-6-3-astra": {
+    "inline": {},
+    "title": "GPT-Ada vs GPT-6.3 Astra: Access, Price and Benchmarks (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/gpt-ada-vs-gpt-6-3-astra/hero.png",
+      "alt": "Title card on white. A yellow Comparison tag, GPT-Ada vs GPT-6.3 Astra in large ink type, Checked 21 Dec 2026, and two bars: a tall yellow bar labelled 5.0x for GPT-Ada and a short blue bar labelled 2.1x for Astra.",
+      "prompt": "Title card: the hero scene in assets/media/gpt-ada-vs-gpt-6-3-astra/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "munder-difflin-0-6-4": {
+    "title": "Munder Difflin 0.6.4: Run Several Offices Side by Side",
+    "category": "story",
+    "hero": {
+      "file": "assets/media/munder-difflin-0-6-4/hero.png",
+      "alt": "Title card on white. A pill reading Release, the title Munder Difflin 0.6.4 and the line Run several offices side by side. Beside it, two small office buildings with lit yellow windows, one with a blue roof and one with a lilac roof.",
+      "prompt": "Title card: the hero scene in assets/media/munder-difflin-0-6-4/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "run-multiple-ai-agent-offices": {
+    "title": "How to Run Multiple AI Agent Offices Side by Side",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/run-multiple-ai-agent-offices/hero.png",
+      "alt": "Title card on white. A pill reading Guide, the title Run two or more offices at once and the line Munder Difflin 0.6.4. Beside it, two small office buildings with lit yellow windows, one with a blue roof and one with a lilac roof.",
+      "prompt": "Title card: the hero scene in assets/media/run-multiple-ai-agent-offices/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "ai-agent-task-board-projects-and-due-dates": {
+    "title": "AI Agent Task Board: Add Projects and Due Dates in Munder Difflin",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/ai-agent-task-board-projects-and-due-dates/hero.png",
+      "alt": "Title card on white. A pill reading Guide, the title Projects and due dates and the line On the Munder Difflin task board. Beside it, two paper cards drop into a blue folder marked Launch, next to a calendar leaf showing 23.",
+      "prompt": "Title card: the hero scene in assets/media/ai-agent-task-board-projects-and-due-dates/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "install-claude-code-without-terminal": {
+    "title": "How to Install Claude Code Without a Terminal",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/install-claude-code-without-terminal/hero.png",
+      "alt": "Title card on white. A pill reading Guide, the title Install Claude Code without a terminal and the line Munder Difflin 0.6.4 does it for you. Beside it, a yellow parcel with a mint check mark at its corner.",
+      "prompt": "Title card: the hero scene in assets/media/install-claude-code-without-terminal/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "munder-difflin-talk-memory": {
+    "title": "Munder Difflin Talk: Ask Your Office Memory by Voice",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/munder-difflin-talk-memory/hero.png",
+      "alt": "Title card on white. A pill reading Guide, the title Talk answers from your memory and the line Munder Difflin 0.6.4. Beside it, a sky blue cloud above a yellow speech bubble that reads What did we decide?",
+      "prompt": "Title card: the hero scene in assets/media/munder-difflin-talk-memory/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "ai-agent-folder-permissions": {
+    "title": "AI Agent Folder Permissions: Keep Temps to Your Own Folders",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/ai-agent-folder-permissions/hero.png",
+      "alt": "Title card on white. A pill reading Guide, the title Keep temps to your own folders and the line Munder Difflin 0.6.4. Beside it, a mint folder marked Yours with a check, above a lilac folder marked Refused behind a small barrier.",
+      "prompt": "Title card: the hero scene in assets/media/ai-agent-folder-permissions/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    },
+    "inline": {}
+  },
+  "claude-opus-5-6": {
+    "inline": {},
+    "title": "Claude Opus 5.6: what is new, price, model IDs and who should use it",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Opus 5.6 in large ink type, Anthropic, 21 Dec 2026, and a lilac name badge on a blue lanyard with a smiling yellow robot face and the ID claude-opus-5-6.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-sonnet-5-6": {
+    "inline": {},
+    "title": "Claude Sonnet 5.6: what is new, price and where you get it",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-sonnet-5-6/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Sonnet 5.6 in large ink type, Anthropic, 21 Dec 2026, and a mint stopwatch with a yellow wedge and a tag that reads Fast.",
+      "prompt": "Title card: the hero scene in assets/media/claude-sonnet-5-6/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-vs-opus-5-5": {
+    "inline": {},
+    "title": "Claude Opus 5.6 vs Opus 5.5: benchmarks, price and should you upgrade",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-vs-opus-5-5/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Opus 5.6 vs Opus 5.5 in large ink type, Anthropic, 21 Dec 2026, and a blue card labelled Opus 5.5 with an arrow to a mint card labelled Opus 5.6.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-vs-opus-5-5/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-sonnet-5-6-vs-opus-5-6": {
+    "inline": {},
+    "title": "Sonnet 5.6 vs Opus 5.6: which Claude model to pick, by job, price and speed",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-sonnet-5-6-vs-opus-5-6/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Sonnet 5.6 vs Opus 5.6 in large ink type, Anthropic, 21 Dec 2026, and two coin stacks: a tall blue one labelled Opus 5.6, $4 / $20, and a short mint one labelled Sonnet 5.6, $2 / $10.",
+      "prompt": "Title card: the hero scene in assets/media/claude-sonnet-5-6-vs-opus-5-6/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-pricing": {
+    "inline": {},
+    "title": "Claude Opus 5.6 pricing: every price for Opus 5.6 and Sonnet 5.6, with worked costs",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-pricing/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Opus 5.6 pricing in large ink type, Anthropic, 21 Dec 2026, and a blue calculator whose screen reads $4 / $20.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-pricing/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-safeguards": {
+    "inline": {},
+    "title": "Claude Opus 5.6 safeguards: what gets redirected, and to which model",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-safeguards/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Opus 5.6 safeguards in large ink type, Anthropic, 21 Dec 2026, and a striped barrier with an arrow curving down and around it.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-safeguards/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-migration-guide": {
+    "inline": {},
+    "title": "Migrate to Claude Opus 5.6: the 400 errors to fix first",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-migration-guide/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Migrate to Claude Opus 5.6 in large ink type, Anthropic, 21 Dec 2026, and a request card with a mint line reading claude-opus-5-6 and a lilac stamp reading 400.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-migration-guide/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-for-knowledge-work": {
+    "inline": {},
+    "title": "Claude Opus 5.6 for knowledge work: what it does well and how to use it",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-for-knowledge-work/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Opus 5.6 for knowledge work in large ink type, Anthropic, 21 Dec 2026, and a stack of documents under a magnifying glass.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-for-knowledge-work/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-for-coding": {
+    "inline": {},
+    "title": "Claude Opus 5.6 for coding: long running agents, computer use and security",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-for-coding/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Opus 5.6 for coding in large ink type, Anthropic, 21 Dec 2026, and a terminal window with three prompt lines and a cursor.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-for-coding/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-sonnet-5-6-free-plan": {
+    "inline": {},
+    "title": "Claude Sonnet 5.6 free: what the Free plan gets and what needs a paid plan",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-sonnet-5-6-free-plan/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Sonnet 5.6 on the Free plan in large ink type, Anthropic, 21 Dec 2026, and a mint gift tag on a string that reads $0.",
+      "prompt": "Title card: the hero scene in assets/media/claude-sonnet-5-6-free-plan/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-effort-levels": {
+    "inline": {},
+    "title": "Claude Opus 5.6 effort levels: low to max, and when to change them",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-effort-levels/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Claude Opus 5.6 effort levels in large ink type, Anthropic, 21 Dec 2026, and a lilac round dial with five marks and its needle on the second mark.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-effort-levels/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "best-claude-model-for-agents": {
+    "inline": {},
+    "title": "Best Claude model for agents: Opus 5.6, Sonnet 5.6, Fable 5.2 or Haiku 5.5",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/best-claude-model-for-agents/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Best Claude model for agents in large ink type, Anthropic, 21 Dec 2026, and four small robot badges in sky, mint, blue and lilac joined to a yellow dot in the middle.",
+      "prompt": "Title card: the hero scene in assets/media/best-claude-model-for-agents/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "claude-opus-5-6-in-munder-difflin": {
+    "inline": {},
+    "title": "How to use Claude Opus 5.6 and Sonnet 5.6 in Munder Difflin",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/claude-opus-5-6-in-munder-difflin/hero.png",
+      "alt": "Title card on white. A yellow Concepts tag, Opus 5.6 in Munder Difflin in large ink type, Anthropic, 21 Dec 2026, and a model picker dropdown open with Opus 5.6 highlighted in mint and ticked.",
+      "prompt": "Title card: the hero scene in assets/media/claude-opus-5-6-in-munder-difflin/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "connect-grok-bot-with-meta-muse": {
+    "inline": {},
+    "title": "How to Connect Grok Bot with Meta Muse",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-grok-bot-with-meta-muse/hero.png",
+      "alt": "Pixel art title card. The Munder Difflin office, a brick building with a Munder Difflin sign on the roof and three agents at desks upstairs, stands on a street. A Grok Bot screen with the Grok mark on the left and a Meta Muse screen with the Meta infinity mark on the right each plug into the office by a cable. Title: Grok Bot + Meta Muse.",
+      "prompt": "Title card: the hero scene in assets/media/connect-grok-bot-with-meta-muse/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "connect-claude-duet-with-meta-muse": {
+    "inline": {},
+    "title": "How to Connect Claude Duet with Meta Muse",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-claude-duet-with-meta-muse/hero.png",
+      "alt": "Pixel art title card. The Munder Difflin office, a brick building with a Munder Difflin sign on the roof and three agents at desks upstairs, stands on a street. A Claude Duet screen with the Claude spark on the left and a Meta Muse screen with the Meta infinity mark on the right each plug into the office by a cable. Title: Claude Duet + Meta Muse.",
+      "prompt": "Title card: the hero scene in assets/media/connect-claude-duet-with-meta-muse/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "connect-claude-duet-with-grok-bot": {
+    "inline": {},
+    "title": "How to Connect Claude Duet With Grok Bot",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-claude-duet-with-grok-bot/hero.png",
+      "alt": "Pixel art title card. The Munder Difflin office, a brick building with a Munder Difflin sign on the roof and three agents at desks upstairs, stands on a street. A Claude Duet screen with the Claude spark on the left and a Grok Bot screen with the Grok mark on the right each plug into the office by a cable. Title: Claude Duet + Grok Bot.",
+      "prompt": "Title card: the hero scene in assets/media/connect-claude-duet-with-grok-bot/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "connect-claude-duet-grok-bot-and-meta-muse": {
+    "inline": {},
+    "title": "How to Connect Claude Duet, Grok Bot and Meta Muse Together",
+    "category": "guides",
+    "hero": {
+      "file": "assets/media/connect-claude-duet-grok-bot-and-meta-muse/hero.png",
+      "alt": "Pixel art title card. The Munder Difflin office, a brick building with a Munder Difflin sign on the roof and three agents at desks upstairs, stands on a street. Claude Duet, Grok Bot and Meta Muse screens, with the Claude spark, the Grok mark and the Meta infinity, each plug into the office by a cable; Grok Bot stands at the door. Title: Claude Duet + Grok Bot + Meta Muse.",
+      "prompt": "Title card: the hero scene in assets/media/connect-claude-duet-grok-bot-and-meta-muse/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-is-claude-opus-5-6-good-at": {
+    "inline": {},
+    "title": "What is Claude Opus 5.6 really good at? 9 things, with receipts",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-is-claude-opus-5-6-good-at/hero.png",
+      "alt": "Title card. On a white background, a yellow Concepts tag sits above the title What Claude Opus 5.6 is good at, with Anthropic, 21 Dec 2026 below. On the right, a pale yellow checklist card shows nine mint ticks beside blank grey lines.",
+      "prompt": "Title card: the hero scene in assets/media/what-is-claude-opus-5-6-good-at/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "gpt-ada-system-card": {
+    "inline": {},
+    "title": "GPT-Ada System Card, Explained in Plain Words (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/gpt-ada-system-card/hero.png",
+      "alt": "Title card. On a white background, a yellow Concepts tag sits above the title GPT-Ada system card in plain words, with OpenAI, 21 Dec 2026 below. On the right, a clipboard holds a pale yellow sheet with three ruled lines and a small sky blue shield in the top corner.",
+      "prompt": "Title card: the hero scene in assets/media/gpt-ada-system-card/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "what-can-gpt-ada-do": {
+    "inline": {},
+    "title": "What Can GPT-Ada Do? 7 Things From OpenAI's Own Demos (Dec 2026)",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/what-can-gpt-ada-do/hero.png",
+      "alt": "Title card. On a white background, a yellow Concepts tag sits above the title What can GPT-Ada do? 7 things from OpenAI's demos, with OpenAI, 21 Dec 2026 below. On the right, a white card holds a row of seven coloured dots.",
+      "prompt": "Title card: the hero scene in assets/media/what-can-gpt-ada-do/motion.js, shot at 1600 by 900.",
+      "status": "ready"
+    }
+  },
+  "should-you-apply-to-openai-voyager": {
+    "inline": {},
+    "title": "Should You Apply to OpenAI Voyager? A Quick Gut Check",
+    "category": "concepts",
+    "hero": {
+      "file": "assets/media/should-you-apply-to-openai-voyager/hero.png",
+      "alt": "Title card. On a white background, a yellow Concepts tag sits above the title Should you apply to OpenAI Voyager?, with OpenAI, 21 Dec 2026 below. On the right, a pale yellow clipboard holds one large mint tick box.",
+      "prompt": "Title card: the hero scene in assets/media/should-you-apply-to-openai-voyager/motion.js, shot at 1600 by 900.",
       "status": "ready"
     }
   }

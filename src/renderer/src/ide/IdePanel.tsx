@@ -56,7 +56,7 @@ import { UnsavedDialog } from './UnsavedDialog';
 import { MarkdownBody, OutlinePane, type OutlineJump } from './MarkdownReview';
 import { Breadcrumb, EditorStatusBar, SaveChip, ShortcutSheet } from './EditorChrome';
 import { IdeIcon, IDE_YELLOW } from './ideIcons';
-import { isImagePath, isSvgPath } from '@shared/imageTypes';
+import { isImageDiskPath, isSvgDiskPath } from '@shared/imageTypes';
 import { markdownOutline } from '@shared/markdownOutline';
 import { languageForPath } from './monaco';
 import { parentOfRel } from '@shared/ideNewFile';
@@ -398,7 +398,7 @@ export function IdePanel() {
    *  reader rejects anything with a null byte. SVG is a picture first here
    *  too, with view source one click away. */
   const openEdit = useCallback((rel: string) => {
-    if (isImagePath(rel)) { openTab('image', rel); touchRecent(rel); return; }
+    if (isImageDiskPath(rel)) { openTab('image', rel); touchRecent(rel); return; }
     openSource(rel);
   }, [openSource, openTab, touchRecent]);
 
@@ -1259,7 +1259,7 @@ export function IdePanel() {
                     rel={activeTab.rel}
                     remoteMachineId={remoteMachineId}
                     onCopyPath={() => copyAbs(activeTab.rel)}
-                    onViewSource={isSvgPath(activeTab.rel) ? () => openSource(activeTab.rel) : undefined}
+                    onViewSource={isSvgDiskPath(activeTab.rel) ? () => openSource(activeTab.rel) : undefined}
                   />
                 </div>
               )}
@@ -1298,7 +1298,7 @@ export function IdePanel() {
                             </button>
                           </>
                         )}
-                        {isImagePath(activeTab.rel) && (
+                        {isImageDiskPath(activeTab.rel) && (
                           <button type="button" onClick={() => openTab('image', activeTab.rel)} title={t('idePanel.viewImage')} style={ghostBtn}><IdeIcon name="fileImage" size={13} />{t('idePanel.viewImage')}</button>
                         )}
                         <button type="button" onClick={() => copyAbs(activeTab.rel)} title={t('idePanel.copyPath')} aria-label={t('idePanel.copyPath')} style={iconBtn}><IdeIcon name="copy" size={14} /></button>
