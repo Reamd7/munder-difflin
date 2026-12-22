@@ -802,6 +802,8 @@ export function createCthBridge(transport: CthTransport) {
     /** The process grid (autosend, 0.5.5). */
     cols?: number;
     rows?: number;
+    /** True for remote virtual PTYs whose PID belongs to a remote host. */
+    virtual?: boolean;
   }>> =>
     ipcRenderer.invoke('pty:list'),
   /** Type a message into an agent's terminal and submit it, through main's

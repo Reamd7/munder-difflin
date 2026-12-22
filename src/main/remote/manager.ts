@@ -86,6 +86,35 @@ export function sanitizeRemoteSpawnEnv(
   return out;
 }
 
+/** Resolve the remote machine id for an explicit `pty:kill` fallback even after
+ *  local maps were dropped or when UI agents use `pty-${agentId}` ids. */
+export function resolveRemoteMachineIdForPtyKill(
+  ptyId: string,
+  sources: {
+    runRemoteMachineId?: string;
+    mappedAgentId?: string;
+    registryAgents?: Record<string, { remoteMachineId?: string }>;
+    rosterAgents?: ReadonlyArray<{ id?: string; ptyId?: string; remoteMachineId?: string }>;
+    gatewayMachineId?: string | null;
+  }
+): string | undefined {
+  if (sources.runRemoteMachineId) return sources.runRemoteMachineId;
+  const reg = sources.registryAgents;
+  if (sources.mappedAgentId && reg?.[sources.mappedAgentId]?.remoteMachineId) {
+    return reg[sources.mappedAgentId].remoteMachineId;
+  }
+  if (reg?.[ptyId]?.remoteMachineId) return reg[ptyId].remoteMachineId;
+  if (ptyId.startsWith('pty-')) {
+    const stripped = ptyId.slice(4);
+    if (stripped && reg?.[stripped]?.remoteMachineId) return reg[stripped].remoteMachineId;
+  }
+  const rosterHit = sources.rosterAgents?.find((a) => a.ptyId === ptyId || a.id === ptyId);
+  if (rosterHit?.remoteMachineId) return rosterHit.remoteMachineId;
+  if (rosterHit?.id && reg?.[rosterHit.id]?.remoteMachineId) return reg[rosterHit.id].remoteMachineId;
+  if (sources.gatewayMachineId) return sources.gatewayMachineId;
+  return undefined;
+}
+
 /** Strip legacy/invalid CLI flags before remote execution (e.g. `pi --approve`
  *  from older saved rosters; `@mariozechner/pi-coding-agent` rejects `--approve`). */
 export function sanitizeRemoteCliArgs(args: readonly string[], provider: AgentProvider): string[] {
@@ -120,6 +149,7 @@ export interface RemoteExecutionManagerDeps {
   onMachineReconnected?: (machineId: string) => void;
   now?: () => number;
   handshakeTimeoutMs?: number;
+  heartbeatIntervalMs?: number;
   rateLimit?: HandshakeRateLimitOptions;
 }
 
@@ -444,6 +474,7 @@ export class RemoteExecutionManager {
       onChanged: () => this.deps.onUpdated?.(),
       onMachineReconnected: (machineId) => this.deps.onMachineReconnected?.(machineId),
       handshakeTimeoutMs: deps.handshakeTimeoutMs,
+      heartbeatIntervalMs: deps.heartbeatIntervalMs,
       rateLimit: deps.rateLimit,
       now: deps.now
     });
@@ -698,20 +729,20 @@ export class RemoteExecutionManager {
     const hive = this.deps.getHive();
     const ptyManager = this.deps.getPtyManager();
 
-    // Provision hive registry & mailbox on the control plane so roster, memory, and Watchdog track this agent
-    if (opts.hive && hive.enabled()) {
+    const ensureRemoteHiveAgent = async (effectiveCwd: string): Promise<void> => {
+      if (!opts.hive || !hive.enabled()) return;
       try {
         await hive.ensureAgent({
           ...opts.hive,
-          cwd: remoteCwd,
+          cwd: effectiveCwd,
           provider,
           remoteMachineId: machine.id,
-          remoteCwd
+          remoteCwd: effectiveCwd
         });
       } catch (e) {
         console.error('[remote] hive.ensureAgent failed:', e);
       }
-    }
+    };
 
     const protocolPrompt = opts.hive
       ? buildRemoteProtocolPrompt({
@@ -774,6 +805,7 @@ export class RemoteExecutionManager {
       let set = this.sshSessions.get(machine.id);
       if (!set) { set = new Set(); this.sshSessions.set(machine.id, set); }
       set.add(opts.id);
+      await ensureRemoteHiveAgent(remoteCwd);
       this.deps.onUpdated?.();
       return {
         ok: true,
@@ -784,6 +816,9 @@ export class RemoteExecutionManager {
     }
 
     // Scheme B: Outbound WebSocket Agent Daemon
+    if (ptyManager.info?.(opts.id)) {
+      return { ok: false, error: `pty already exists for id ${opts.id}` };
+    }
     const grid = ptyManager.gridFor(opts);
     const spawned = await this.gateway.spawnRemotePty(machine.id, {
       ptyId: opts.id,
@@ -800,10 +835,15 @@ export class RemoteExecutionManager {
     if (!spawned.ok || !spawned.proc) {
       return { ok: false, error: spawned.error ?? `Failed to spawn on remote machine "${machine.name}"` };
     }
+    const effectiveCwd = spawned.resolvedCwd ?? remoteCwd;
+    // Provision registry & mailbox AFTER remote spawn succeeds and BEFORE spawnVirtual
+    // attaches onExit so fast exits see a valid registry entry and failed spawns never
+    // log phantom `spawn` / flip `stopped: false`.
+    await ensureRemoteHiveAgent(effectiveCwd);
     const attached = ptyManager.spawnVirtual(
       {
         id: opts.id,
-        cwd: spawned.resolvedCwd ?? remoteCwd,
+        cwd: effectiveCwd,
         command: `${machine.name}:${opts.command}`,
         proc: spawned.proc
       },
@@ -811,14 +851,31 @@ export class RemoteExecutionManager {
     );
     if (!attached.ok) {
       spawned.proc.kill();
+      if (opts.hive && hive.enabled() && !ptyManager.info?.(opts.id)) {
+        try { hive.setStopped(agentId, true); } catch { /* best-effort */ }
+      }
       return { ok: false, error: attached.error ?? 'Failed to attach remote virtual PTY' };
     }
     return {
       ok: true,
-      cwd: spawned.resolvedCwd ?? remoteCwd,
+      cwd: effectiveCwd,
       ...(seedPrompt ? { seedPrompt } : {}),
       ...(opts.resume ? { resumed: false, resumeNotFound: 'remote' as const } : {})
     };
+  }
+
+  killRemotePty(machineId: string, ptyId: string): boolean {
+    const machine = this.store.get(machineId);
+    if (!machine || machine.mode !== 'agent') return false;
+    return this.gateway.killRemotePty(machineId, ptyId);
+  }
+
+  findMachineForPty(ptyId: string): string | null {
+    return this.gateway.findMachineForPty(ptyId);
+  }
+
+  onSystemResume(): void {
+    this.gateway.resetHeartbeatsOnResume();
   }
 
   noteSshExit(machineId: string | undefined, ptyId?: string, exitCode?: number): void {

@@ -1210,7 +1210,7 @@ export class PtyManager {
 
   /** `cols` and `rows` are the process grid: the renderer sizes a terminal
    *  nobody has opened to it, so its screen can be read (autosend, 0.5.5). */
-  list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean; cols: number; rows: number }> {
+  list(): Array<{ id: string; cwd: string; command: string; pid: number; lastOutputAt: number; hasOutput: boolean; cols: number; rows: number; virtual?: boolean }> {
     return Array.from(this.sessions.values()).map(s => ({
       id: s.id,
       cwd: s.cwd,
@@ -1219,7 +1219,8 @@ export class PtyManager {
       lastOutputAt: s.lastOutputAt,
       hasOutput: s.hasOutput,
       cols: s.proc.cols,
-      rows: s.proc.rows
+      rows: s.proc.rows,
+      ...(s.virtual ? { virtual: true } : {})
     }));
   }
 
@@ -1318,4 +1319,27 @@ export class PtyManager {
     }
     this.sessions.clear();
   }
+}
+
+/** Probe local OS PTYs for wedged/dead PIDs (e.g. after system sleep/unlock).
+ *  Remote virtual PTYs (`virtual: true`) hold a PID on a REMOTE host, never a
+ *  local OS PID, so they MUST be skipped — probing a macOS PID with
+ *  `process.kill(pid, 0)` on Windows always throws `ESRCH` and falsely kills
+ *  live remote agents. Only `ESRCH` counts as dead (`EPERM` means alive). */
+export function findWedgedLocalPtys(
+  ptys: ReadonlyArray<{ id: string; pid: number; virtual?: boolean }>,
+  probePid: (pid: number) => void = (pid) => { process.kill(pid, 0); }
+): string[] {
+  const dead: string[] = [];
+  for (const p of ptys) {
+    if (p.virtual) continue;
+    if (typeof p.pid === 'number' && p.pid > 0) {
+      try {
+        probePid(p.pid);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException)?.code === 'ESRCH') dead.push(p.id);
+      }
+    }
+  }
+  return dead;
 }

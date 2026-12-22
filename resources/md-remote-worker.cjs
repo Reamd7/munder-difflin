@@ -158,7 +158,8 @@ function detectInstalledClis() {
 }
 
 // ─── MD-SecureLink v1 (Zero-Dependency Noise-Lite E2E Encryption) ───────────
-const WORKER_VERSION = '1.0.0';
+const WORKER_VERSION = '1.1.0';
+const WORKER_CAPABILITIES = ['pty.sessionId', 'pty.replace'];
 
 function slSha256Hex(input) {
   return crypto.createHash('sha256').update(input).digest('hex');
@@ -477,7 +478,13 @@ function connectWebSocket(wsUrl, opts, handlers) {
         servername: net.isIP(parsed.hostname) ? undefined : parsed.hostname,
         rejectUnauthorized: false
       });
+      sock.setTimeout(15_000, () => {
+        const err = new Error('TLS handshake timeout');
+        sock.destroy(err);
+        done(err);
+      });
       sock.once('secureConnect', () => {
+        sock.setTimeout(0);
         const cert = sock.getPeerCertificate(true);
         if (!cert || !Buffer.isBuffer(cert.raw) || !slVerifyPin(cert.raw, opts.tlsPin)) {
           const actual = cert && Buffer.isBuffer(cert.raw) ? slFormatFingerprint(cert.raw) : 'none';
@@ -495,6 +502,9 @@ function connectWebSocket(wsUrl, opts, handlers) {
   }
 
   const req = transport.request(reqOpts);
+  req.setTimeout(15_000, () => {
+    req.destroy(new Error('WebSocket upgrade timeout'));
+  });
 
   let closed = false;
   let socketRef = null;
@@ -508,6 +518,7 @@ function connectWebSocket(wsUrl, opts, handlers) {
   };
 
   req.on('upgrade', (res, socket, head) => {
+    req.setTimeout(0);
     const accept = res.headers['sec-websocket-accept'];
     if (accept !== expectedAccept) {
       socket.destroy();
@@ -602,7 +613,21 @@ function connectWebSocket(wsUrl, opts, handlers) {
       }
     };
 
+    const rawPingInterval = Number(process.env.MD_WORKER_PING_INTERVAL_MS);
+    const pingIntervalMs = Number.isFinite(rawPingInterval) && rawPingInterval > 0
+      ? Math.min(Math.max(50, rawPingInterval), 300_000)
+      : 15_000;
+    const rawPingTimeout = Number(process.env.MD_WORKER_PING_TIMEOUT_MS);
+    const pingTimeoutMs = Number.isFinite(rawPingTimeout) && rawPingTimeout > 0
+      ? Math.min(Math.max(pingIntervalMs + 50, rawPingTimeout), 900_000)
+      : 45_000;
+    // Count consecutive unanswered pings rather than comparing wall-clock Date.now(),
+    // so system sleep or NTP clock jumps always get a fresh post-wake probe ping first.
+    const maxMissedPings = Math.max(1, Math.ceil(pingTimeoutMs / pingIntervalMs));
+    let unansweredPings = 0;
+
     socket.on('data', (chunk) => {
+      unansweredPings = 0;
       buffer = buffer.length ? Buffer.concat([buffer, chunk]) : Buffer.from(chunk);
       processFrames();
     });
@@ -610,8 +635,17 @@ function connectWebSocket(wsUrl, opts, handlers) {
     socket.on('error', (err) => finishClose(err.message));
 
     pingTimer = setInterval(() => {
-      sendRaw(0x9, Buffer.from('ping'));
-    }, 15_000);
+      if (unansweredPings >= maxMissedPings) {
+        try { socketRef?.destroy(); } catch { /* ignore */ }
+        finishClose('Ping timeout (no pong from gateway)');
+        return;
+      }
+      unansweredPings += 1;
+      if (!sendRaw(0x9, Buffer.from('ping'))) {
+        try { socketRef?.destroy(); } catch { /* ignore */ }
+        finishClose('Ping send failed');
+      }
+    }, pingIntervalMs);
     if (typeof pingTimer.unref === 'function') pingTimer.unref();
 
     handlers.onOpen?.(client);
@@ -619,6 +653,7 @@ function connectWebSocket(wsUrl, opts, handlers) {
   });
 
   req.on('response', (res) => {
+    req.setTimeout(0);
     const chunks = [];
     res.on('data', (c) => chunks.push(c));
     res.on('end', () => {
@@ -640,93 +675,209 @@ let optionalNodePty = null;
 try { optionalNodePty = require('node-pty'); } catch { optionalNodePty = null; }
 
 const PYTHON_PTY_HELPER = `
-import os, sys, pty, select, signal, struct, fcntl, termios, subprocess, json
+import os, sys, pty, select, signal, struct, fcntl, termios, subprocess, json, time, errno
 cfg = json.loads(sys.argv[1])
 master, slave = pty.openpty()
 cols, rows = int(cfg.get("cols", 100)), int(cfg.get("rows", 30))
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-proc = subprocess.Popen(
-    [cfg["command"]] + cfg.get("args", []),
-    cwd=cfg["cwd"],
-    stdin=slave, stdout=slave, stderr=slave,
-    start_new_session=True,
-    close_fds=True
-)
-os.close(slave)
-ctl_fd = 3
-try:
-    os.set_blocking(master, False)
-    os.set_blocking(0, False)
-    os.set_blocking(ctl_fd, False)
-except Exception:
+
+class _StopHelper(BaseException):
     pass
-ctl_buf = b""
-while True:
-    rlist = [master, 0, ctl_fd]
+
+def _on_signal(_signum, _frame):
+    raise _StopHelper()
+
+for _sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
     try:
-        r, _, _ = select.select(rlist, [], [], 0.2)
+        signal.signal(_sig, _on_signal)
     except Exception:
-        break
-    if master in r:
+        pass
+
+proc = None
+stop_requested = False
+
+def _is_transient(exc):
+    return isinstance(exc, (BlockingIOError, InterruptedError)) or getattr(exc, "errno", None) in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR)
+
+def _kill_child_tree(force_pg=False):
+    for _s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         try:
-            data = os.read(master, 8192)
-            if not data:
-                break
-            os.write(1, data)
-        except OSError:
+            signal.signal(_s, signal.SIG_IGN)
+        except Exception:
+            pass
+    if proc is None:
+        return
+    if not force_pg and proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except Exception:
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+        except Exception:
+            pass
+    deadline = time.monotonic() + 0.5
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if force_pg or proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except Exception:
+                pass
+
+ctl_fd = 3
+ctl_open = True
+ctl_buf = b""
+write_buf = bytearray()
+try:
+    proc = subprocess.Popen(
+        [cfg["command"]] + cfg.get("args", []),
+        cwd=cfg["cwd"],
+        stdin=slave, stdout=slave, stderr=slave,
+        start_new_session=True,
+        close_fds=True
+    )
+    os.close(slave)
+    slave = -1
+    try:
+        os.set_blocking(master, False)
+        os.set_blocking(0, False)
+        os.set_blocking(ctl_fd, False)
+    except Exception:
+        pass
+    while True:
+        rlist = [master] + ([0] if len(write_buf) < 65536 else []) + ([ctl_fd] if ctl_open else [])
+        wlist = [master] if write_buf else []
+        try:
+            r, w, _ = select.select(rlist, wlist, [], 0.2)
+        except _StopHelper:
+            raise
+        except InterruptedError:
+            continue
+        except Exception:
             break
-    if 0 in r:
-        try:
-            inp = os.read(0, 8192)
-            if inp:
-                os.write(master, inp)
-        except OSError:
-            pass
-    if ctl_fd in r:
-        try:
-            c = os.read(ctl_fd, 4096)
-            if c:
-                ctl_buf += c
-                while b"\\n" in ctl_buf:
-                    line, ctl_buf = ctl_buf.split(b"\\n", 1)
-                    try:
-                        msg = json.loads(line.decode("utf-8"))
-                        if msg.get("type") == "resize":
-                            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", int(msg["rows"]), int(msg["cols"]), 0, 0))
-                            os.killpg(proc.pid, signal.SIGWINCH)
-                    except Exception:
-                        pass
-        except OSError:
-            pass
-    if proc.poll() is not None:
-        try:
-            while True:
+        if master in w and write_buf:
+            try:
+                written = os.write(master, write_buf[:8192])
+                if written > 0:
+                    del write_buf[:written]
+            except OSError as exc:
+                if not _is_transient(exc):
+                    break
+        if master in r:
+            try:
                 data = os.read(master, 8192)
                 if not data:
                     break
                 os.write(1, data)
-        except OSError:
+            except OSError as exc:
+                if not _is_transient(exc):
+                    break
+        if 0 in r:
+            try:
+                inp = os.read(0, 8192)
+                if not inp:
+                    stop_requested = True
+                    break
+                write_buf.extend(inp)
+                if write_buf:
+                    try:
+                        written = os.write(master, write_buf[:8192])
+                        if written > 0:
+                            del write_buf[:written]
+                    except OSError as wexc:
+                        if not _is_transient(wexc):
+                            break
+            except OSError as exc:
+                if not _is_transient(exc):
+                    stop_requested = True
+                    break
+        if ctl_open and ctl_fd in r:
+            try:
+                c = os.read(ctl_fd, 4096)
+                if not c:
+                    ctl_open = False
+                else:
+                    ctl_buf += c
+                    while b"\\n" in ctl_buf:
+                        line, ctl_buf = ctl_buf.split(b"\\n", 1)
+                        try:
+                            msg = json.loads(line.decode("utf-8"))
+                            if msg.get("type") == "resize":
+                                fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", int(msg["rows"]), int(msg["cols"]), 0, 0))
+                                os.killpg(proc.pid, signal.SIGWINCH)
+                        except Exception:
+                            pass
+            except OSError as exc:
+                if not _is_transient(exc):
+                    ctl_open = False
+        if proc.poll() is not None:
+            try:
+                while True:
+                    data = os.read(master, 8192)
+                    if not data:
+                        break
+                    os.write(1, data)
+            except OSError:
+                pass
+            break
+except _StopHelper:
+    stop_requested = True
+finally:
+    if slave >= 0:
+        try:
+            os.close(slave)
+        except Exception:
             pass
-        break
-rc = proc.wait()
-sys.exit(rc if rc is not None else 0)
+    if proc is not None:
+        if not stop_requested and proc.poll() is None:
+            try:
+                proc.wait(timeout=0.5)
+            except Exception:
+                pass
+        _kill_child_tree(force_pg=stop_requested)
+    try:
+        os.close(master)
+    except Exception:
+        pass
+rc = proc.wait() if proc is not None else 0
+if rc is None:
+    rc = 0
+elif rc < 0:
+    rc = 128 + (-rc)
+sys.exit(rc)
 `;
 
-function killProcessTree(pid) {
+function killProcessTree(pid, child) {
   if (!pid || pid <= 0) return;
   if (process.platform === 'win32') {
     try {
-      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
+      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore'
+      });
+      killer.on('error', () => { /* already gone */ });
+      killer.unref?.();
     } catch { /* already gone */ }
   } else {
     try { process.kill(-pid, 'SIGTERM'); } catch {
       try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
     }
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      if (child && child.exitCode !== null) return;
       try { process.kill(-pid, 'SIGKILL'); } catch {
         try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
       }
-    }, 1500).unref?.();
+    }, 1500);
+    if (typeof timer.unref === 'function') timer.unref();
+    if (child && typeof child.once === 'function') {
+      child.once('exit', () => clearTimeout(timer));
+    }
   }
 }
 
@@ -766,15 +917,26 @@ function spawnRemoteProcess(opts, onData, onExit) {
       cwd,
       env
     });
+    let procExited = false;
+    const exitListeners = [];
     proc.onData(onData);
-    proc.onExit(({ exitCode, signal }) => onExit(exitCode ?? 0, signal));
+    proc.onExit(({ exitCode, signal }) => {
+      procExited = true;
+      for (const fn of exitListeners.splice(0)) { try { fn(); } catch { /* ignore */ } }
+      onExit(exitCode ?? 0, signal);
+    });
+    const procGuard = {
+      get exitCode() { return procExited ? 0 : null; },
+      once(_ev, fn) { if (procExited) fn(); else exitListeners.push(fn); }
+    };
     return {
       pid: proc.pid,
+      exited: () => procExited,
       write: (d) => proc.write(d),
       resize: (c, r) => proc.resize(c, r),
       kill: () => {
+        killProcessTree(proc.pid, procGuard);
         try { proc.kill(); } catch { /* ignore */ }
-        killProcessTree(proc.pid);
       }
     };
   }
@@ -787,19 +949,29 @@ function spawnRemoteProcess(opts, onData, onExit) {
       const child = spawn(py3, ['-u', '-c', PYTHON_PTY_HELPER, cfg], {
         cwd,
         env,
+        detached: true,
         stdio: ['pipe', 'pipe', 'pipe', 'pipe']
       });
+      child.stdin?.on('error', () => { /* ignore EPIPE on dying helper */ });
+      child.stdio[3]?.on('error', () => { /* ignore EPIPE on dying helper */ });
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', onData);
       child.stderr.on('data', onData);
-      child.on('exit', (code, sig) => onExit(code ?? 0, sig ? 1 : undefined));
+      let exitEmitted = false;
+      const emitExitOnce = (code, sig) => {
+        if (exitEmitted) return;
+        exitEmitted = true;
+        onExit(code, sig);
+      };
+      child.on('close', (code, sig) => emitExitOnce(code ?? 0, sig ? 1 : undefined));
       child.on('error', (err) => {
         onData(`\r\n[remote-worker] spawn error: ${err.message}\r\n`);
-        onExit(1);
+        emitExitOnce(1);
       });
       return {
         pid: child.pid || 0,
+        exited: () => exitEmitted || child.exitCode !== null,
         write: (d) => { try { child.stdin.write(d); } catch { /* closed */ } },
         resize: (c, r) => {
           try {
@@ -809,7 +981,10 @@ function spawnRemoteProcess(opts, onData, onExit) {
             }
           } catch { /* closed */ }
         },
-        kill: () => killProcessTree(child.pid)
+        kill: () => {
+          try { child.stdin?.end(); } catch { /* closed */ }
+          killProcessTree(child.pid, child);
+        }
       };
     }
   }
@@ -835,17 +1010,25 @@ function spawnRemoteProcess(opts, onData, onExit) {
     detached: process.platform !== 'win32',
     stdio: ['pipe', 'pipe', 'pipe']
   });
+  child.stdin?.on('error', () => { /* ignore EPIPE on dying child */ });
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', onData);
   child.stderr.on('data', onData);
-  child.on('exit', (code, sig) => onExit(code ?? 0, sig ? 1 : undefined));
+  let exitEmitted = false;
+  const emitExitOnce = (code, sig) => {
+    if (exitEmitted) return;
+    exitEmitted = true;
+    onExit(code, sig);
+  };
+  child.on('close', (code, sig) => emitExitOnce(code ?? 0, sig ? 1 : undefined));
   child.on('error', (err) => {
     onData(`\r\n[remote-worker] spawn error: ${err.message}\r\n`);
-    onExit(1);
+    emitExitOnce(1);
   });
   return {
     pid: child.pid || 0,
+    exited: () => exitEmitted || child.exitCode !== null,
     write: (d) => {
       try {
         const normalized = d === '\r' ? '\n' : d.replace(/\r(?!\n)/g, '\n');
@@ -853,7 +1036,10 @@ function spawnRemoteProcess(opts, onData, onExit) {
       } catch { /* closed */ }
     },
     resize: () => { /* pipe fallback has no TIOCSWINSZ */ },
-    kill: () => killProcessTree(child.pid)
+    kill: () => {
+      try { child.stdin?.end(); } catch { /* closed */ }
+      killProcessTree(child.pid, child);
+    }
   };
 }
 
@@ -1929,19 +2115,31 @@ async function main() {
       const p = msg.payload || {};
       const ptyId = String(p.ptyId || '');
       const agentId = String(p.agentId || ptyId || 'remote-agent');
+      const sessionId = typeof p.sessionId === 'string' && p.sessionId ? p.sessionId : null;
+      const replace = p.replace === true;
       if (!ptyId) {
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: 'ptyId required' });
         return;
       }
-      if (sessions.has(ptyId)) {
+      if (sessions.has(ptyId) && !replace) {
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: `pty already exists: ${ptyId}` });
         return;
       }
+      let sess = null;
       try {
         const targetCwd = expandTilde(p.remoteCwd || defaultCwd);
         if (!fs.existsSync(targetCwd)) {
           ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: `remote cwd does not exist: ${targetCwd}` });
           return;
+        }
+        // Validate cwd BEFORE replacing any existing session under the same ptyId.
+        if (sessions.has(ptyId)) {
+          const prev = sessions.get(ptyId);
+          sessions.delete(ptyId);
+          if (prev) {
+            prev.killed = true;
+            try { prev.handle?.kill(); } catch { /* ignore */ }
+          }
         }
         const safeAgent = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
         const agentWorkDir = path.join(agentsRootDir, safeAgent);
@@ -2015,7 +2213,7 @@ async function main() {
           no_proxy: noProxy
         };
 
-        const sess = { handle: null, seq: 0, ring: [] };
+        sess = { handle: null, seq: 0, ring: [], sessionId, killed: false };
         sessions.set(ptyId, sess);
 
         const handle = spawnRemoteProcess(
@@ -2028,15 +2226,29 @@ async function main() {
             rows: p.rows || 30
           },
           (chunk) => {
+            if (sess.killed || sessions.get(ptyId) !== sess) return;
             sess.seq += 1;
             const item = { seq: sess.seq, data: chunk };
             sess.ring.push(item);
             if (sess.ring.length > 64) sess.ring.shift();
-            activeWs?.sendJson({ type: 'pty.data', ptyId, seq: sess.seq, data: chunk });
+            activeWs?.sendJson({
+              type: 'pty.data',
+              ptyId,
+              ...(sessionId ? { sessionId } : {}),
+              seq: sess.seq,
+              data: chunk
+            });
           },
           (exitCode, signal) => {
+            if (sess.killed || sessions.get(ptyId) !== sess) return;
             sessions.delete(ptyId);
-            activeWs?.sendJson({ type: 'pty.exit', ptyId, exitCode, signal });
+            activeWs?.sendJson({
+              type: 'pty.exit',
+              ptyId,
+              ...(sessionId ? { sessionId } : {}),
+              exitCode,
+              signal
+            });
           }
         );
         sess.handle = handle;
@@ -2044,10 +2256,10 @@ async function main() {
           type: 'rpc.res',
           reqId: msg.reqId,
           ok: true,
-          data: { pid: handle.pid, resolvedCwd: targetCwd, mdWorkPath }
+          data: { pid: handle.pid, resolvedCwd: targetCwd, mdWorkPath, ...(sessionId ? { sessionId } : {}) }
         });
       } catch (err) {
-        sessions.delete(ptyId);
+        if (sess && sessions.get(ptyId) === sess) sessions.delete(ptyId);
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
       }
       return;
@@ -2055,7 +2267,7 @@ async function main() {
 
     if (msg.type === 'pty.input') {
       const s = sessions.get(msg.ptyId);
-      if (s && s.handle && typeof msg.data === 'string') {
+      if (s && s.handle && (!msg.sessionId || !s.sessionId || s.sessionId === msg.sessionId) && typeof msg.data === 'string') {
         s.handle.write(msg.data);
       }
       return;
@@ -2063,7 +2275,7 @@ async function main() {
 
     if (msg.type === 'pty.resize') {
       const s = sessions.get(msg.ptyId);
-      if (s && s.handle) {
+      if (s && s.handle && (!msg.sessionId || !s.sessionId || s.sessionId === msg.sessionId)) {
         s.handle.resize(Number(msg.cols) || 100, Number(msg.rows) || 30);
       }
       return;
@@ -2071,7 +2283,8 @@ async function main() {
 
     if (msg.type === 'pty.kill') {
       const s = sessions.get(msg.ptyId);
-      if (s && s.handle) {
+      if (s && s.handle && (!msg.sessionId || !s.sessionId || s.sessionId === msg.sessionId)) {
+        s.killed = true;
         sessions.delete(msg.ptyId);
         s.handle.kill();
       }
@@ -2155,14 +2368,18 @@ async function main() {
   function dial() {
     if (stopping) return;
     if (plainMode) {
+      let openedWs = null;
       connectWebSocket(wsUrl, { plain: true, token, tlsPin: tlsPinArg }, {
         onOpen(ws) {
+          openedWs = ws;
           activeWs = ws;
           backoffIdx = 0;
           const clis = detectInstalledClis();
           console.log(`[munder-remote-worker] connected (PLAINTEXT debug) to ${wsUrl} (${os.hostname()} · ${process.platform}/${process.arch} · CLIs: ${clis.join(', ') || 'none'})`);
           ws.sendJson({
             type: 'hello',
+            version: WORKER_VERSION,
+            capabilities: WORKER_CAPABILITIES,
             platform: process.platform,
             arch: process.arch,
             hostname: os.hostname(),
@@ -2180,7 +2397,7 @@ async function main() {
           shutdown(3);
         },
         onClose(reason) {
-          activeWs = null;
+          if (activeWs === openedWs) activeWs = null;
           if (stopping) return;
           console.error(`[munder-remote-worker] disconnected: ${reason}`);
           if (once) {
@@ -2337,6 +2554,7 @@ async function main() {
             proto: 1,
             worker: 'md-remote-worker',
             version: WORKER_VERSION,
+            capabilities: WORKER_CAPABILITIES,
             ...(enrollKeypair ? { devicePubKey: enrollKeypair.publicKeyDerB64 } : {}),
             platform: process.platform,
             arch: process.arch,
@@ -2367,7 +2585,7 @@ async function main() {
         }
       },
       onClose(reason) {
-        activeWs = null;
+        if (activeWs === secureWs) activeWs = null;
         if (stopping) return;
         console.error(`[munder-remote-worker] disconnected: ${reason}`);
         if (fatalExitCode !== null) {
@@ -2388,12 +2606,28 @@ async function main() {
   function shutdown(code = 0) {
     if (stopping) return;
     stopping = true;
+    const handles = [];
     for (const s of sessions.values()) {
+      if (s.handle?.pid) handles.push(s.handle);
       try { s.handle?.kill(); } catch { /* ignore */ }
     }
     sessions.clear();
     try { activeWs?.close(); } catch { /* ignore */ }
     try { localProxy.close(); } catch { /* ignore */ }
+    if (process.platform !== 'win32' && handles.length > 0) {
+      // Allow detached POSIX child helpers a brief grace window to clean up their
+      // process groups before SIGKILL fallback for any survivor and process.exit().
+      setTimeout(() => {
+        for (const h of handles) {
+          if (typeof h.exited === 'function' && h.exited()) continue;
+          try { process.kill(-h.pid, 'SIGKILL'); } catch {
+            try { process.kill(h.pid, 'SIGKILL'); } catch { /* gone */ }
+          }
+        }
+        process.exit(code);
+      }, 600);
+      return;
+    }
     process.exit(code);
   }
 

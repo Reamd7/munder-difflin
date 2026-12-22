@@ -64,18 +64,26 @@ export interface RemotePtySpawnRequest {
 
 interface ActiveVirtualPty {
   ptyId: string;
+  sessionId: string;
   cols: number;
   rows: number;
   pid: number;
   command: string;
   dataListeners: Set<(data: string) => void>;
   exitListeners: Set<(e: { exitCode: number; signal?: number }) => void>;
+  pendingData: string[];
+  pendingDataBytes: number;
+  spawned: boolean;
   exited: boolean;
+  exitInfo: { exitCode: number; signal?: number } | null;
+  killedByHost: boolean;
+  superseded: boolean;
 }
 
 interface PendingRpc {
   resolve: (res: { ok: boolean; data?: Record<string, unknown>; error?: string }) => void;
   timer: ReturnType<typeof setTimeout>;
+  onSuccess?: () => void;
 }
 
 interface ConnectedNode {
@@ -92,6 +100,11 @@ interface ConnectedNode {
   channel: SecureChannel | null;
   ptys: Map<string, ActiveVirtualPty>;
   pendingRpc: Map<string, PendingRpc>;
+  heartbeatTimer: ReturnType<typeof setInterval> | null;
+  heartbeatAlive: boolean;
+  orphanSweepTimer: ReturnType<typeof setTimeout> | null;
+  supportsSessionId: boolean;
+  supportsReplace: boolean;
 }
 
 export interface HandshakeRateLimitOptions {
@@ -107,6 +120,7 @@ export interface RemoteWorkerGatewayDeps {
   onMachineReconnected?: (machineId: string) => void;
   onSecurityEvent?: (ev: RemoteSecurityAuditEvent) => void;
   handshakeTimeoutMs?: number;
+  heartbeatIntervalMs?: number;
   rateLimit?: HandshakeRateLimitOptions;
   now?: () => number;
 }
@@ -158,6 +172,11 @@ const MAX_PENDING_GLOBAL = 64;
 const MAX_AUDIT_EVENTS = 100;
 const DEFAULT_RATE_LIMIT_MAX_ATTEMPTS = 12;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 20_000;
+const MIN_HEARTBEAT_INTERVAL_MS = 50;
+const MAX_HEARTBEAT_INTERVAL_MS = 300_000;
+const ORPHAN_SWEEP_DELAY_MS = 5_000;
+const MAX_PENDING_PTY_DATA_BYTES = 256 * 1024;
 
 export class RemoteWorkerGateway {
   private config: RemoteGatewayConfig = { ...DEFAULT_REMOTE_GATEWAY_CONFIG };
@@ -490,12 +509,7 @@ export class RemoteWorkerGateway {
 
   async stop(): Promise<void> {
     for (const node of this.nodes.values()) {
-      for (const rpc of node.pendingRpc.values()) {
-        clearTimeout(rpc.timer);
-        rpc.resolve({ ok: false, error: 'Gateway stopped' });
-      }
-      node.pendingRpc.clear();
-      this.emitAllPtyExit(node, 1);
+      this.cleanupNode(node, 'Gateway stopped');
       try { node.ws.close(1001, 'Gateway stopped'); } catch { /* ignore */ }
     }
     this.nodes.clear();
@@ -520,7 +534,7 @@ export class RemoteWorkerGateway {
     const node = this.nodes.get(machineId);
     if (!node) return;
     this.nodes.delete(machineId);
-    this.emitAllPtyExit(node, 1);
+    this.cleanupNode(node, reason);
     try { node.ws.close(1000, reason); } catch { /* ignore */ }
     this.deps.onChanged?.();
   }
@@ -807,6 +821,9 @@ export class RemoteWorkerGateway {
         ws.removeListener('close', onHandshakeClose);
         ws.removeListener('error', onHandshakeError);
 
+        const caps = Array.isArray(authMsg.capabilities)
+          ? authMsg.capabilities.filter((x): x is string => typeof x === 'string')
+          : [];
         const node = this.onNodeConnected(machineId, ws, {
           encrypted: true,
           securityMode,
@@ -814,11 +831,20 @@ export class RemoteWorkerGateway {
           sasCode: channel.sasCode,
           deviceId,
           deviceFingerprint,
-          remoteIp
+          remoteIp,
+          supportsSessionId: caps.includes('pty.sessionId'),
+          supportsReplace: caps.includes('pty.replace')
         });
 
         if (enrolledPayload) {
           this.sendJson(node, enrolledPayload);
+        }
+
+        const reportedActivePtys = Array.isArray(authMsg.activePtyIds)
+          ? authMsg.activePtyIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+          : [];
+        if (reportedActivePtys.length > 0) {
+          this.scheduleOrphanSweep(node, reportedActivePtys);
         }
 
         this.recordAudit('handshake.ok', `Encrypted session (${securityMode}, SAS ${channel.sasCode})`, {
@@ -857,12 +883,14 @@ export class RemoteWorkerGateway {
       deviceId: string | null;
       deviceFingerprint: string | null;
       remoteIp: string;
+      supportsSessionId?: boolean;
+      supportsReplace?: boolean;
     }
   ): ConnectedNode {
     const prior = this.nodes.get(machineId);
     if (prior) {
       this.nodes.delete(machineId);
-      this.emitAllPtyExit(prior, 1);
+      this.cleanupNode(prior, 'Replaced by newer connection');
       try { prior.ws.close(1000, 'Replaced by newer connection'); } catch { /* ignore */ }
     }
     const node: ConnectedNode = {
@@ -878,10 +906,40 @@ export class RemoteWorkerGateway {
       remoteIp: sec.remoteIp,
       channel: sec.channel,
       ptys: new Map(),
-      pendingRpc: new Map()
+      pendingRpc: new Map(),
+      heartbeatTimer: null,
+      heartbeatAlive: true,
+      orphanSweepTimer: null,
+      supportsSessionId: sec.supportsSessionId === true,
+      supportsReplace: sec.supportsReplace === true
     };
     this.nodes.set(machineId, node);
     this.deps.onChanged?.();
+
+    const rawHb = this.deps.heartbeatIntervalMs;
+    const hbMs = rawHb === 0
+      ? 0
+      : (typeof rawHb === 'number' && Number.isFinite(rawHb)
+        ? Math.min(Math.max(MIN_HEARTBEAT_INTERVAL_MS, rawHb), MAX_HEARTBEAT_INTERVAL_MS)
+        : DEFAULT_HEARTBEAT_INTERVAL_MS);
+    if (hbMs > 0) {
+      node.heartbeatTimer = setInterval(() => {
+        if (this.nodes.get(machineId) !== node) {
+          if (node.heartbeatTimer) { clearInterval(node.heartbeatTimer); node.heartbeatTimer = null; }
+          return;
+        }
+        if (!node.heartbeatAlive) {
+          if (node.heartbeatTimer) { clearInterval(node.heartbeatTimer); node.heartbeatTimer = null; }
+          try { ws.terminate(); } catch { /* ignore */ }
+          return;
+        }
+        node.heartbeatAlive = false;
+        try { ws.ping(); } catch { /* ignore */ }
+      }, hbMs);
+      if (typeof node.heartbeatTimer.unref === 'function') node.heartbeatTimer.unref();
+    }
+    ws.on('pong', () => { node.heartbeatAlive = true; });
+    ws.on('ping', () => { node.heartbeatAlive = true; });
 
     ws.on('message', (raw) => {
       let msg: Record<string, unknown>;
@@ -915,18 +973,22 @@ export class RemoteWorkerGateway {
           return;
         }
       }
+      node.heartbeatAlive = true;
       void this.handleNodeMessage(node, msg);
     });
 
     ws.on('close', () => {
+      if (node.heartbeatTimer) {
+        clearInterval(node.heartbeatTimer);
+        node.heartbeatTimer = null;
+      }
+      if (node.orphanSweepTimer) {
+        clearTimeout(node.orphanSweepTimer);
+        node.orphanSweepTimer = null;
+      }
       if (this.nodes.get(machineId) !== node) return;
       this.nodes.delete(machineId);
-      for (const rpc of node.pendingRpc.values()) {
-        clearTimeout(rpc.timer);
-        rpc.resolve({ ok: false, error: 'Remote worker disconnected' });
-      }
-      node.pendingRpc.clear();
-      this.emitAllPtyExit(node, 1);
+      this.cleanupNode(node, 'Remote worker disconnected');
       this.deps.onChanged?.();
     });
 
@@ -934,10 +996,64 @@ export class RemoteWorkerGateway {
     return node;
   }
 
+  /** Re-arm heartbeats after host sleep/wake so a healthy tunnel gets a fresh
+   *  probe ping rather than terminating immediately on the first post-wake tick. */
+  resetHeartbeatsOnResume(): void {
+    for (const node of this.nodes.values()) {
+      node.heartbeatAlive = true;
+      if (node.ws.readyState === 1) {
+        try { node.ws.ping(); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  /** Locate the online machine currently tracking `ptyId` (including in-flight spawns). */
+  findMachineForPty(ptyId: string): string | null {
+    for (const [machineId, node] of this.nodes.entries()) {
+      if (node.ptys.has(ptyId)) return machineId;
+    }
+    return null;
+  }
+
+  private scheduleOrphanSweep(node: ConnectedNode, reportedPtyIds: string[]): void {
+    if (node.orphanSweepTimer) {
+      clearTimeout(node.orphanSweepTimer);
+      node.orphanSweepTimer = null;
+    }
+    node.orphanSweepTimer = setTimeout(() => {
+      node.orphanSweepTimer = null;
+      if (this.nodes.get(node.machineId) !== node || node.ws.readyState !== 1) return;
+      for (const orphanId of reportedPtyIds) {
+        if (!node.ptys.has(orphanId)) {
+          this.sendJson(node, { type: 'pty.kill', ptyId: orphanId });
+        }
+      }
+    }, ORPHAN_SWEEP_DELAY_MS);
+    if (typeof node.orphanSweepTimer.unref === 'function') node.orphanSweepTimer.unref();
+  }
+
+  private cleanupNode(node: ConnectedNode, reason: string): void {
+    if (node.heartbeatTimer) {
+      clearInterval(node.heartbeatTimer);
+      node.heartbeatTimer = null;
+    }
+    if (node.orphanSweepTimer) {
+      clearTimeout(node.orphanSweepTimer);
+      node.orphanSweepTimer = null;
+    }
+    for (const rpc of node.pendingRpc.values()) {
+      clearTimeout(rpc.timer);
+      rpc.resolve({ ok: false, error: reason });
+    }
+    node.pendingRpc.clear();
+    this.emitAllPtyExit(node, 1);
+  }
+
   private emitAllPtyExit(node: ConnectedNode, exitCode: number): void {
     for (const pty of node.ptys.values()) {
       if (pty.exited) continue;
       pty.exited = true;
+      pty.exitInfo = { exitCode };
       for (const cb of pty.exitListeners) {
         try { cb({ exitCode }); } catch { /* ignore */ }
       }
@@ -949,6 +1065,17 @@ export class RemoteWorkerGateway {
     const type = String(msg.type ?? '');
 
     if (type === 'hello') {
+      const caps = Array.isArray(msg.capabilities)
+        ? msg.capabilities.filter((x): x is string => typeof x === 'string')
+        : [];
+      if (caps.includes('pty.sessionId')) node.supportsSessionId = true;
+      if (caps.includes('pty.replace')) node.supportsReplace = true;
+      const reportedActivePtys = Array.isArray(msg.activePtyIds)
+        ? msg.activePtyIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+        : [];
+      if (reportedActivePtys.length > 0) {
+        this.scheduleOrphanSweep(node, reportedActivePtys);
+      }
       this.deps.store.recordProbe(node.machineId, {
         ok: true,
         platform: typeof msg.platform === 'string' ? msg.platform : null,
@@ -967,6 +1094,7 @@ export class RemoteWorkerGateway {
       if (pending) {
         clearTimeout(pending.timer);
         node.pendingRpc.delete(msg.reqId);
+        if (msg.ok === true) pending.onSuccess?.();
         pending.resolve({
           ok: msg.ok === true,
           data: (msg.data && typeof msg.data === 'object' ? msg.data : undefined) as Record<string, unknown> | undefined,
@@ -996,8 +1124,27 @@ export class RemoteWorkerGateway {
     if (type === 'pty.data' && typeof msg.ptyId === 'string' && typeof msg.data === 'string') {
       const pty = node.ptys.get(msg.ptyId);
       if (pty && !pty.exited) {
-        for (const cb of pty.dataListeners) {
-          try { cb(msg.data); } catch { /* ignore */ }
+        const msgSid = typeof msg.sessionId === 'string' && msg.sessionId ? msg.sessionId : null;
+        if (msgSid ? msgSid !== pty.sessionId : !pty.spawned) return;
+        if (pty.dataListeners.size > 0) {
+          for (const cb of pty.dataListeners) {
+            try { cb(msg.data); } catch { /* ignore */ }
+          }
+        } else {
+          let chunk = msg.data;
+          let chunkBytes = Buffer.byteLength(chunk, 'utf8');
+          if (chunkBytes > MAX_PENDING_PTY_DATA_BYTES) {
+            chunk = Buffer.from(chunk, 'utf8').subarray(chunkBytes - MAX_PENDING_PTY_DATA_BYTES).toString('utf8');
+            chunkBytes = Buffer.byteLength(chunk, 'utf8');
+            pty.pendingData.length = 0;
+            pty.pendingDataBytes = 0;
+          }
+          pty.pendingData.push(chunk);
+          pty.pendingDataBytes += chunkBytes;
+          while (pty.pendingDataBytes > MAX_PENDING_PTY_DATA_BYTES && pty.pendingData.length > 1) {
+            const dropped = pty.pendingData.shift()!;
+            pty.pendingDataBytes -= Buffer.byteLength(dropped, 'utf8');
+          }
         }
       }
       return;
@@ -1006,10 +1153,13 @@ export class RemoteWorkerGateway {
     if (type === 'pty.exit' && typeof msg.ptyId === 'string') {
       const pty = node.ptys.get(msg.ptyId);
       if (pty && !pty.exited) {
+        const msgSid = typeof msg.sessionId === 'string' && msg.sessionId ? msg.sessionId : null;
+        if (msgSid ? msgSid !== pty.sessionId : !pty.spawned) return;
         pty.exited = true;
         node.ptys.delete(msg.ptyId);
         const exitCode = typeof msg.exitCode === 'number' ? msg.exitCode : 0;
         const signal = typeof msg.signal === 'number' ? msg.signal : undefined;
+        pty.exitInfo = { exitCode, signal };
         for (const cb of pty.exitListeners) {
           try { cb({ exitCode, signal }); } catch { /* ignore */ }
         }
@@ -1033,7 +1183,8 @@ export class RemoteWorkerGateway {
     node: ConnectedNode,
     type: string,
     payload?: Record<string, unknown>,
-    timeoutMs = 15_000
+    timeoutMs = 15_000,
+    onSuccess?: () => void
   ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }> {
     return new Promise((resolve) => {
       const reqId = `gw-${Date.now()}-${randomBytes(4).toString('hex')}`;
@@ -1041,7 +1192,7 @@ export class RemoteWorkerGateway {
         node.pendingRpc.delete(reqId);
         resolve({ ok: false, error: `Remote RPC ${type} timed out` });
       }, timeoutMs);
-      node.pendingRpc.set(reqId, { resolve, timer });
+      node.pendingRpc.set(reqId, { resolve, timer, onSuccess });
       const sent = this.sendJson(node, { type, reqId, ...(payload ? { payload } : {}) });
       if (!sent) {
         clearTimeout(timer);
@@ -1085,24 +1236,117 @@ export class RemoteWorkerGateway {
       return { ok: false, error: 'Remote worker agent is offline. Start md-remote-worker.cjs on that machine first.' };
     }
 
+    const sessionId = `s-${Date.now()}-${randomBytes(4).toString('hex')}`;
+    const prev = node.ptys.get(req.ptyId);
+    if (prev) {
+      prev.superseded = true;
+      if (!prev.exited) {
+        prev.exited = true;
+        prev.exitInfo = { exitCode: 1 };
+        for (const cb of prev.exitListeners) {
+          try { cb({ exitCode: 1 }); } catch { /* ignore */ }
+        }
+      }
+    }
     const active: ActiveVirtualPty = {
       ptyId: req.ptyId,
+      sessionId,
       cols: req.cols,
       rows: req.rows,
       pid: 0,
       command: req.command,
       dataListeners: new Set(),
       exitListeners: new Set(),
-      exited: false
+      pendingData: [],
+      pendingDataBytes: 0,
+      spawned: false,
+      exited: false,
+      exitInfo: null,
+      killedByHost: false,
+      superseded: false
     };
-    // Register BEFORE rpc resolves so early startup stdout bytes are never dropped
+    // Register BEFORE rpc resolves so early startup stdout bytes are buffered cleanly
     node.ptys.set(req.ptyId, active);
 
-    const res = await this.sendRpc(node, 'pty.spawn', req as unknown as Record<string, unknown>, 20_000);
+    const markSpawnedIfLive = () => {
+      if (!active.superseded && !active.killedByHost) active.spawned = true;
+    };
+    let res = await this.sendRpc(
+      node,
+      'pty.spawn',
+      { ...(req as unknown as Record<string, unknown>), sessionId, replace: true },
+      20_000,
+      markSpawnedIfLive
+    );
+
+    // Backward compatibility: older md-remote-worker.cjs ignores `replace: true` and rejects
+    // with `pty already exists`. Explicitly kill the orphaned id once and retry.
+    if (
+      !res.ok
+      && !node.supportsReplace
+      && !active.superseded
+      && !active.killedByHost
+      && this.nodes.get(machineId) === node
+      && node.ws.readyState === 1
+      && /pty already exists/i.test(res.error ?? '')
+    ) {
+      this.sendJson(node, { type: 'pty.kill', ptyId: req.ptyId });
+      await new Promise((r) => setTimeout(r, 150));
+      if (!active.superseded && !active.killedByHost && this.nodes.get(machineId) === node && node.ws.readyState === 1) {
+        node.ptys.set(req.ptyId, active);
+        res = await this.sendRpc(
+          node,
+          'pty.spawn',
+          { ...(req as unknown as Record<string, unknown>), sessionId, replace: true },
+          20_000,
+          markSpawnedIfLive
+        );
+      }
+    }
+
+    if (res.ok && res.data?.sessionId === sessionId) {
+      node.supportsSessionId = true;
+      node.supportsReplace = true;
+    }
+
     if (!res.ok) {
-      node.ptys.delete(req.ptyId);
+      if (node.ptys.get(req.ptyId) === active) node.ptys.delete(req.ptyId);
+      if (
+        !active.superseded
+        && !active.killedByHost
+        && /timed out/i.test(res.error ?? '')
+        && this.nodes.get(machineId) === node
+        && node.ws.readyState === 1
+      ) {
+        // Cancel a slow remote spawn so it cannot finish after timeout as an orphan.
+        this.sendJson(node, {
+          type: 'pty.kill',
+          ptyId: active.ptyId,
+          ...(node.supportsSessionId ? { sessionId } : {})
+        });
+      }
       return { ok: false, error: res.error ?? 'Remote pty.spawn failed' };
     }
+    if (active.superseded || active.killedByHost) {
+      if (node.ptys.get(req.ptyId) === active) node.ptys.delete(req.ptyId);
+      // Only send pty.kill if the worker scopes kills by sessionId OR no replacement owns ptyId.
+      if (
+        this.nodes.get(machineId) === node
+        && node.ws.readyState === 1
+        && (node.supportsSessionId || !node.ptys.has(active.ptyId))
+      ) {
+        this.sendJson(node, {
+          type: 'pty.kill',
+          ptyId: active.ptyId,
+          ...(node.supportsSessionId ? { sessionId } : {})
+        });
+      }
+      return { ok: false, error: active.killedByHost ? 'Remote PTY killed during spawn' : 'Remote PTY spawn superseded' };
+    }
+    if (this.nodes.get(machineId) !== node || node.ws.readyState !== 1) {
+      return { ok: false, error: 'Remote worker disconnected during spawn' };
+    }
+    active.spawned = true;
     active.pid = typeof res.data?.pid === 'number' ? res.data.pid : 0;
     const resolvedCwd = typeof res.data?.resolvedCwd === 'string' ? res.data.resolvedCwd : req.remoteCwd;
     this.deps.onChanged?.();
@@ -1114,31 +1358,78 @@ export class RemoteWorkerGateway {
       get process() { return active.command; },
       write: (data: string) => {
         if (active.exited) return;
-        this.sendJson(node, { type: 'pty.input', ptyId: active.ptyId, data });
+        this.sendJson(node, { type: 'pty.input', ptyId: active.ptyId, sessionId: active.sessionId, data });
       },
       resize: (cols: number, rows: number) => {
         active.cols = cols;
         active.rows = rows;
         if (active.exited) return;
-        this.sendJson(node, { type: 'pty.resize', ptyId: active.ptyId, cols, rows });
+        this.sendJson(node, { type: 'pty.resize', ptyId: active.ptyId, sessionId: active.sessionId, cols, rows });
       },
       kill: () => {
-        if (active.exited) return;
+        if (active.killedByHost) return;
+        const wasExited = active.exited;
+        active.killedByHost = true;
         active.exited = true;
-        node.ptys.delete(active.ptyId);
-        this.sendJson(node, { type: 'pty.kill', ptyId: active.ptyId });
+        const owned = node.ptys.get(active.ptyId) === active;
+        if (owned) {
+          node.ptys.delete(active.ptyId);
+        }
+        // On legacy workers without sessionId scoping, never send an unscoped pty.kill
+        // after this instance has already exited (a newer session may now own ptyId).
+        if (!wasExited || node.supportsSessionId) {
+          this.sendJson(node, {
+            type: 'pty.kill',
+            ptyId: active.ptyId,
+            ...(node.supportsSessionId ? { sessionId: active.sessionId } : {})
+          });
+        }
         this.deps.onChanged?.();
       },
       onData: (cb) => {
         active.dataListeners.add(cb);
+        if (active.pendingData.length > 0) {
+          const buffered = active.pendingData.splice(0);
+          active.pendingDataBytes = 0;
+          for (const chunk of buffered) {
+            try { cb(chunk); } catch { /* ignore */ }
+          }
+        }
         return { dispose: () => { active.dataListeners.delete(cb); } };
       },
       onExit: (cb) => {
+        let disposed = false;
         active.exitListeners.add(cb);
-        return { dispose: () => { active.exitListeners.delete(cb); } };
+        if (active.exited && !active.killedByHost && !active.superseded) {
+          const info = active.exitInfo ?? { exitCode: 1 };
+          // Defer to next macrotask (`setImmediate`) rather than microtask so
+          // `spawnAgentCore` finishes recording `ptyToAgent` / `agentRuns` first.
+          setImmediate(() => {
+            if (!disposed && !active.killedByHost && !active.superseded && active.exitListeners.has(cb)) {
+              try { cb(info); } catch { /* ignore */ }
+            }
+          });
+        }
+        return { dispose: () => { disposed = true; active.exitListeners.delete(cb); } };
       }
     };
     return { ok: true, proc, resolvedCwd };
+  }
+
+  /** Force-kill a remote PTY by id on an online worker even if the host-side
+   *  virtual PTY wrapper was already dropped (e.g. post-disconnect orphan cleanup). */
+  killRemotePty(machineId: string, ptyId: string): boolean {
+    const node = this.nodes.get(machineId);
+    if (!node || node.ws.readyState !== 1) return false;
+    const active = node.ptys.get(ptyId);
+    if (active) {
+      active.killedByHost = true;
+      active.exited = true;
+      node.ptys.delete(ptyId);
+    }
+    const sent = this.sendJson(node, { type: 'pty.kill', ptyId });
+    if (active) this.deps.onChanged?.();
+    return sent;
   }
 
   async verifyRemoteRepo(

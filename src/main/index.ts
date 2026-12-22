@@ -13,7 +13,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { fileBackedMessage } from './submitMessageFile';
-import { PtyManager, type SpawnOptions } from './pty';
+import { PtyManager, findWedgedLocalPtys, type SpawnOptions } from './pty';
 import { createSpawnAgent, type AgentRun, type AgentSpawnOptions, type SpawnResult } from '../core/spawnAgent';
 import { draftForTest } from '../core/integrationTest';
 import { setGitPrivateRoot } from '../core/gitSafe';
@@ -75,7 +75,7 @@ import { MemoryReflector, type ReflectSettings } from './reflect';
 import { HandoffJob } from './handoffJob';
 import { PersistStore } from './db';
 import { SuperAgentRuntime } from './superagent/runtime';
-import { RemoteExecutionManager } from './remote/manager';
+import { RemoteExecutionManager, resolveRemoteMachineIdForPtyKill } from './remote/manager';
 import { createWorkspaceFsRouter } from './remote/workspaceFsRouter';
 import { createWorkspaceGitRouter } from './remote/workspaceGitRouter';
 import { isRemoteCliDetected, resolveRemoteSpawnTarget } from './remote/remoteSpawnValidator';
@@ -5478,7 +5478,19 @@ ipcMain.handle('pty:kill', (_evt, id: string, why?: unknown) => {
   // Kill the process, then run the shared lifecycle teardown (archive the agent,
   // remove its isolated worktree, drop the maps). teardownPty is idempotent, so
   // node-pty firing onExit once the child actually dies is a harmless no-op.
-  const res = ptyManager.kill(id);
+  const runRemoteMachineId = resolveRemoteMachineIdForPtyKill(id, {
+    runRemoteMachineId: agentRuns.get(id)?.opts.remoteMachineId,
+    mappedAgentId: ptyToAgent.get(id),
+    registryAgents: hive.enabled() ? hive.registry().agents : undefined,
+    rosterAgents: (roster.read()?.agents as Array<{ id?: string; ptyId?: string; remoteMachineId?: string }> | undefined),
+    gatewayMachineId: remoteManager.findMachineForPty(id)
+  });
+  let res = ptyManager.kill(id);
+  if (!res.ok && runRemoteMachineId) {
+    if (remoteManager.killRemotePty(runRemoteMachineId, id)) {
+      res = { ok: true };
+    }
+  }
   ptyCoordinator.forgetPty(id);
   teardownPty(id, reason);
   // A Stop or Restart during install or sign in ends that setup too; a later
@@ -9984,19 +9996,7 @@ let resumeHealthTimer: NodeJS.Timeout | null = null;
  *  follow-on renderer auto-revive card. */
 function healthCheckPtys(reason: string, awayMs: number | null): void {
   const ptys = ptyManager.list();
-  const dead: string[] = [];
-  for (const p of ptys) {
-    if (typeof p.pid === 'number' && p.pid > 0) {
-      try { process.kill(p.pid, 0); }   // liveness probe only — never kills
-      catch (e) {
-        // ONLY ESRCH MEANS GONE. EPERM means the process is ALIVE and not ours
-        // to signal, and a bare catch used to call that dead too. "Dead" is the
-        // dangerous direction here: the revive that follows KILLS the agent. So
-        // it needs proof, and anything that is not ESRCH is treated as alive.
-        if ((e as NodeJS.ErrnoException)?.code === 'ESRCH') dead.push(p.id);
-      }
-    }
-  }
+  const dead = findWedgedLocalPtys(ptys);
   const away = awayMs != null ? ` (away ~${Math.round(awayMs / 1000)}s)` : '';
   if (dead.length) {
     console.warn(`[power] ${reason}${away}: ${dead.length}/${ptys.length} PTY(s) look wedged (process gone):`, dead.join(', '));
@@ -10048,6 +10048,7 @@ function onSystemResume(reason: string): void {
   // 0.5.6: a start that failed before the sleep is tried now, not when its wait is up.
   try { slackRetry.tryNow(); } catch (e) { console.error('[power] slack retry on resume', e); }
   try { syncKeepAwake(); } catch (e) { console.error('[power] syncKeepAwake on resume', e); }
+  try { remoteManager.onSystemResume(); } catch (e) { console.error('[power] remoteManager on resume', e); }
   const awayMs = lastSuspendAt != null ? Date.now() - lastSuspendAt : null;
   // Give PTYs a beat to resume their pipes before judging them wedged; reset any
   // pending check so a resume quickly followed by unlock runs the probe just once.
