@@ -17,7 +17,7 @@ import { acquireTerminal, disposeTerminal, resetTerminal } from './terminalPool'
 import { terminalInstanceKey } from './terminalRecovery';
 import { Icon } from './Icon';
 import { MemoryGraphPanel } from './MemoryGraphPanel';
-import { AgentOrgEditor, DepartmentsManager } from './OrgConfigSection';
+import { AgentOrgEditor, OrgManagementTab } from './OrgConfigSection';
 import type { HiveDepartment } from '@shared/orgHierarchy';
 import { useFleetTelemetry } from '@/hooks/useTelemetry';
 import { COMMAND_GROUPS } from '@shared/claudeCommands';
@@ -74,7 +74,7 @@ const TABS: { key: CCTab; labelKey: string; icon: Parameters<typeof Icon>[0]['na
 export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent; fullscreen?: boolean }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<CCTab>('terminal');
-  const [workersSub, setWorkersSub] = useState<'watchdog' | 'floor' | 'machines'>('watchdog');
+  const [workersSub, setWorkersSub] = useState<'watchdog' | 'floor' | 'org' | 'machines'>('watchdog');
   const [triggersSub, setTriggersSub] = useState<'triggers' | 'skills' | 'activity'>('triggers');
   // The trigger-history ledger has nothing to say until an outside party can
   // reach us, so its tab appears only once an org key or a webhook exists. This
@@ -94,6 +94,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
     if (!ccTabRequest) return;
     const raw = ccTabRequest.tab;
     if (raw === 'floor') { setTab('workers'); setWorkersSub('floor'); return; }
+    if (raw === 'org') { setTab('workers'); setWorkersSub('org'); return; }
     if (raw === 'machines') { setTab('workers'); setWorkersSub('machines'); return; }
     if (raw === 'skills') { setTab('triggers'); setTriggersSub('skills'); return; }
     if (raw === 'activity') { setTab('triggers'); setTriggersSub('activity'); return; }
@@ -352,6 +353,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
               {([
                 ['watchdog', t('superagent.tabs.workers')],
                 ['floor', t('commandCenter.tabs.floor')],
+                ['org', t('orgConfig.tabTitle')],
                 ['machines', t('remoteMachines.tabTitle')]
               ] as const).map(([k, lbl]) => (
                 <button
@@ -370,9 +372,11 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
             </div>
             {workersSub === 'watchdog'
               ? <WorkersTab />
-              : workersSub === 'machines'
-                ? <RemoteMachinesPanel />
-                : <FloorTab seed={dispatchSeed} />}
+              : workersSub === 'org'
+                ? <OrgManagementTab />
+                : workersSub === 'machines'
+                  ? <RemoteMachinesPanel />
+                  : <FloorTab seed={dispatchSeed} onOpenOrg={() => setWorkersSub('org')} />}
           </div>
         )}
       </div>
@@ -382,7 +386,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
 
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
-function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
+function FloorTab({ seed, onOpenOrg }: { seed: { text: string; seq: number }; onOpenOrg?: () => void }) {
   const { t } = useTranslation();
   const modelCatalogState = useModelCatalog();
   const rtl = useRtl();
@@ -752,12 +756,16 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
       </Section>
 
       <Section title={t('commandCenter.agents')}>
-        <DepartmentsManager
-          agents={agents}
-          departments={departments}
-          godId={hiveGodId}
-          onChanged={reloadDepartments}
-        />
+        <div style={{ marginBottom: 8, padding: '5px 8px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-ink-700)' }}>
+            {t('orgConfig.departmentsTitle')} ({departments.length})
+          </span>
+          {onOpenOrg && (
+            <PixelButton size="sm" variant="secondary" onClick={onOpenOrg}>
+              {t('orgConfig.openOrgTab')}
+            </PixelButton>
+          )}
+        </div>
         {agents.map((a) => {
           const agentProvider = inferAgentProvider(a.command, a.provider);
           const agentPreset = providerPreset(agentProvider);

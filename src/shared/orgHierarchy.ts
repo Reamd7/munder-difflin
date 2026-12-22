@@ -23,13 +23,15 @@ export interface HiveLeadConfig {
 export interface HiveDepartment {
   id: string;
   name: string;
+  /** Optional organizational summary / charter (machine- and repo-agnostic). */
+  description?: string;
   /** Agent ID of the department's Router / Lead. */
   leadId?: string;
-  /** Primary repository path (optional; departments may share the same repo). */
+  /** Optional single-repo advisory path (leave unset for cross-machine or multi-repo departments; each agent owns its own cwd). */
   repoPath?: string;
-  /** Base branch this department forks worktrees from (e.g. 'develop'). */
+  /** Optional advisory base branch for single-repo worktree conventions. */
   baseBranch?: string;
-  /** Worktree directory prefix convention (e.g. 'cli-', 'web-', 'nsh-'). */
+  /** Optional worktree directory prefix convention (e.g. 'cli-', 'web-', 'nsh-'). */
   worktreePrefix?: string;
   /** Advisory write-scope globs (e.g. ['rust-cli/**']). */
   writeScopes?: string[];
@@ -848,6 +850,7 @@ export function buildLeadPromptLines(args: {
   ];
   for (const d of leadDepts) {
     const scopeParts: string[] = [`department=${d.id} (${d.name})`];
+    if (d.description) scopeParts.push(`charter=${d.description}`);
     if (d.baseBranch) scopeParts.push(`baseBranch=${d.baseBranch}`);
     if (d.worktreePrefix) scopeParts.push(`worktreePrefix=${d.worktreePrefix}*`);
     if (d.writeScopes?.length) scopeParts.push(`writeScopes=${d.writeScopes.join(',')}`);
@@ -1282,6 +1285,7 @@ export function validateDepartments(
     const dept: HiveDepartment = {
       id,
       name,
+      ...(typeof d.description === 'string' && d.description.trim() ? { description: d.description.trim() } : {}),
       ...(leadId ? { leadId } : {}),
       ...(typeof d.repoPath === 'string' && d.repoPath.trim() ? { repoPath: d.repoPath.trim() } : {}),
       ...(typeof d.baseBranch === 'string' && d.baseBranch.trim() ? { baseBranch: d.baseBranch.trim() } : {}),

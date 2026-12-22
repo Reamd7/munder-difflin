@@ -1,12 +1,14 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sortProvidersForRemote, type RemoteMachineView } from '@shared/remoteMachines';
+import { descendantIdsOf, type HiveDepartment } from '@shared/orgHierarchy';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { CharacterPicker } from './CharacterPicker';
 import { ProviderLogo } from './ProviderLogo';
 import { Icon } from './Icon';
 import { RemoteFolderPickerModal } from './RemoteFolderPickerModal';
+import { emitHiveRegistryChanged } from './OrgConfigSection';
 import { useStore, type Agent } from '@/store/store';
 import type { OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
@@ -38,13 +40,23 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const { t } = useTranslation();
   const modelCatalogState = useModelCatalog();
   const updateAgent = useStore((s) => s.updateAgent);
+  const allAgents = useStore((s) => s.agents);
   const [config, setConfig] = useState<HarnessConfig | null>(null);
   const [remoteMachines, setRemoteMachines] = useState<RemoteMachineView[]>([]);
+  const [departments, setDepartments] = useState<HiveDepartment[]>([]);
+  const [godId, setGodId] = useState<string>('god');
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
 
   const [name, setName] = useState(agent.name);
   const [character, setCharacter] = useState<OfficeCharacterName>(agent.character);
   const [accent, setAccent] = useState<AccentColorName>(agent.accent);
+  const [departmentId, setDepartmentId] = useState<string>(agent.departmentId ?? '');
+  const [parentId, setParentId] = useState<string>(agent.parentId ?? '');
+  const [parentAutoFromDept, setParentAutoFromDept] = useState<string | null>(null);
+  const [deptAutoFromParent, setDeptAutoFromParent] = useState<string | null>(null);
+  const [confirmLeadChange, setConfirmLeadChange] = useState(false);
+  const [orgError, setOrgError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [execTarget, setExecTarget] = useState<'local' | 'remote'>(agent.remoteMachineId ? 'remote' : 'local');
   const [remoteMachineId, setRemoteMachineId] = useState<string>(agent.remoteMachineId ?? '');
   const [cwd, setCwd] = useState<string>(agent.cwd);
@@ -56,10 +68,17 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const [goal, setGoal] = useState(agent.goal ?? '');
 
   useEffect(() => {
-    void window.cth.getConfig().then(setConfig).catch(() => setConfig(null));
+    let alive = true;
+    void window.cth.getConfig().then((c) => { if (alive) setConfig(c); }).catch(() => { if (alive) setConfig(null); });
     void window.cth.remoteListMachines?.().then((list) => {
-      if (Array.isArray(list)) setRemoteMachines(list);
+      if (alive && Array.isArray(list)) setRemoteMachines(list);
     }).catch(() => { /* ignore */ });
+    void window.cth.hiveRegistry?.().then((reg) => {
+      if (!alive || !reg) return;
+      setDepartments(Array.isArray(reg.departments) ? reg.departments : []);
+      if (reg.godId) setGodId(reg.godId);
+    }).catch(() => { /* ignore */ });
+    return () => { alive = false; };
   }, []);
 
   // Keep form in sync when the selected agent changes while the modal is open.
@@ -67,6 +86,12 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setName(agent.name);
     setCharacter(agent.character);
     setAccent(agent.accent);
+    setDepartmentId(agent.departmentId ?? '');
+    setParentId(agent.parentId ?? '');
+    setParentAutoFromDept(null);
+    setDeptAutoFromParent(null);
+    setConfirmLeadChange(false);
+    setOrgError(null);
     setExecTarget(agent.remoteMachineId ? 'remote' : 'local');
     setRemoteMachineId(agent.remoteMachineId ?? '');
     setCwd(agent.cwd);
@@ -75,6 +100,27 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
   }, [agent.id]);
+
+  const parentCandidates = useMemo(() => {
+    const byId = Object.fromEntries(allAgents.map((a) => [a.id, a]));
+    const descendants = descendantIdsOf(byId, agent.id);
+    return allAgents.filter(
+      (a) => a.id !== agent.id && !a.archived && !a.isAssistant && a.tier !== 'temp' && !descendants.has(a.id)
+    );
+  }, [allAgents, agent.id]);
+  const ownedDepts = useMemo(
+    () => departments.filter((d) => d.leadId === agent.id),
+    [departments, agent.id]
+  );
+  const isCurrentLead = agent.tier === 'lead' || ownedDepts.length > 0;
+  const orgEdited = !agent.isGod && (
+    departmentId !== (agent.departmentId ?? '')
+    || parentId !== (agent.parentId ?? '')
+  );
+  const riskyLeadEdit = orgEdited && isCurrentLead && (
+    (ownedDepts.length > 0 && !ownedDepts.some((d) => d.id === departmentId))
+    || (ownedDepts.length > 0 && Boolean(parentId) && parentId !== godId && parentId !== (agent.parentId ?? ''))
+  );
 
   const isRemoteMode = execTarget === 'remote';
   const selectedRemote = isRemoteMode
@@ -107,7 +153,13 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     || (model ?? '') !== (agent.model ?? '')
     || targetEdited;
 
-  const save = () => {
+  const save = async (confirmedLead = false) => {
+    setOrgError(null);
+    if (riskyLeadEdit && !confirmedLead) {
+      setConfirmLeadChange(true);
+      return;
+    }
+    setConfirmLeadChange(false);
     const trimmedName = name.trim() || agent.name;
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
@@ -116,6 +168,30 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     const command = config
       ? buildSpawnCommand(config, model, provider)
       : agent.command;
+
+    let nextTier = agent.tier;
+    if (orgEdited && window.cth.hiveSetAgentOrg) {
+      setSaving(true);
+      try {
+        const orgPatch = {
+          parentId: parentId || null,
+          departmentId: departmentId || null,
+          tier: agent.tier ?? ((parentId || departmentId) ? 'member' as const : undefined)
+        };
+        const res = await window.cth.hiveSetAgentOrg(agent.id, orgPatch);
+        if (!res.ok) {
+          setOrgError(res.error ?? t('orgConfig.saveFailed'));
+          return;
+        }
+        nextTier = orgPatch.tier ?? agent.tier;
+        emitHiveRegistryChanged();
+      } catch (e) {
+        setOrgError(e instanceof Error ? e.message : t('orgConfig.saveFailed'));
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
 
     updateAgent(agent.id, {
       name: trimmedName,
@@ -130,7 +206,12 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       remoteMachineName: isRemoteMode ? (selectedRemote?.name ?? agent.remoteMachineName) : undefined,
       remoteMachineMode: isRemoteMode ? (selectedRemote?.mode ?? agent.remoteMachineMode) : undefined,
       description: trimmedDescription,
-      goal: trimmedGoal || undefined
+      goal: trimmedGoal || undefined,
+      ...(orgEdited ? {
+        parentId: parentId || undefined,
+        departmentId: departmentId || undefined,
+        tier: nextTier
+      } : {})
     });
     onClose();
   };
@@ -413,17 +494,117 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   onChange={(e) => setGoal(e.target.value)}
                   placeholder="long-running directive injected on every prompt"
                   rows={4}
-                  style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)', resize: 'vertical', minHeight: 200 }}
+                  style={{ ...inputStyle, fontFamily: 'var(--cth-font-ui)', resize: 'vertical', minHeight: 160 }}
                 />
               </Row>
             </Section>
+
+            {!agent.isGod && (departments.length > 0 || parentCandidates.length > 0) && (
+              <div style={{ marginTop: 14 }}>
+                <Section label={t('orgConfig.sectionLabel')} hint={t('orgConfig.orgSectionHint')}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <Row label={t('orgConfig.department')}>
+                      <select
+                        value={departmentId}
+                        onChange={(e) => {
+                          const nextDept = e.target.value;
+                          setDepartmentId(nextDept);
+                          setDeptAutoFromParent(null);
+                          setConfirmLeadChange(false);
+                          setOrgError(null);
+                          if (!isCurrentLead) {
+                            const dept = departments.find((d) => d.id === nextDept);
+                            const validLead = dept?.leadId && parentCandidates.some((p) => p.id === dept.leadId)
+                              ? dept.leadId
+                              : null;
+                            if (!nextDept || !validLead) {
+                              if (parentAutoFromDept && parentId === parentAutoFromDept) setParentId('');
+                              setParentAutoFromDept(null);
+                            } else if (!parentId || parentId === parentAutoFromDept || parentId === godId) {
+                              setParentId(validLead);
+                              setParentAutoFromDept(validLead);
+                            }
+                          }
+                        }}
+                        style={{ ...inputStyle, fontSize: 'var(--cth-text-md)' }}
+                      >
+                        <option value="">{t('orgConfig.noDepartment')}</option>
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>{d.name}</option>
+                        ))}
+                        {departmentId && !departments.some((d) => d.id === departmentId) && (
+                          <option value={departmentId}>{departmentId}</option>
+                        )}
+                      </select>
+                    </Row>
+                    <Row label={t('orgConfig.parent')}>
+                      <select
+                        value={parentId}
+                        onChange={(e) => {
+                          const nextParent = e.target.value;
+                          setParentId(nextParent);
+                          setParentAutoFromDept(null);
+                          setConfirmLeadChange(false);
+                          setOrgError(null);
+                          if (!nextParent) {
+                            if (deptAutoFromParent && departmentId === deptAutoFromParent) setDepartmentId('');
+                            setDeptAutoFromParent(null);
+                          } else if (!isCurrentLead && (!departmentId || departmentId === deptAutoFromParent)) {
+                            const inferred = departments.find((d) => d.leadId === nextParent)?.id
+                              || parentCandidates.find((p) => p.id === nextParent)?.departmentId
+                              || '';
+                            if (inferred) {
+                              setDepartmentId(inferred);
+                              setDeptAutoFromParent(inferred);
+                            } else if (deptAutoFromParent) {
+                              setDepartmentId('');
+                              setDeptAutoFromParent(null);
+                            }
+                          }
+                        }}
+                        style={{ ...inputStyle, fontSize: 'var(--cth-text-md)' }}
+                      >
+                        <option value="">{t('orgConfig.bossDefault')}</option>
+                        {parentId && !parentCandidates.some((p) => p.id === parentId) && (
+                          <option value={parentId}>{parentId}</option>
+                        )}
+                        {parentCandidates.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}{p.isGod ? ' (BOSS)' : p.tier === 'lead' ? ' (Lead)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </Row>
+                  </div>
+                  {riskyLeadEdit && (
+                    <div style={{ padding: '6px 8px', background: 'var(--cth-lemon-light, var(--cth-paper-100))', boxShadow: 'inset 0 0 0 1px var(--cth-status-blocked)', fontSize: 'var(--cth-text-xs)', color: 'var(--cth-status-blocked)' }}>
+                      {t('orgConfig.demoteLeadWarn', {
+                        name: agent.name,
+                        dept: ownedDepts.map((d) => d.name).join(', ') || (agent.departmentId ?? t('orgRoster.leadBadge')),
+                        count: allAgents.filter((a) => !a.archived && a.parentId === agent.id).length
+                      })}
+                    </div>
+                  )}
+                  {orgError && (
+                    <div style={{ fontSize: 'var(--cth-text-xs)', color: 'var(--cth-status-blocked)' }}>{orgError}</div>
+                  )}
+                </Section>
+              </div>
+            )}
               </div>
             </div>
 
             <div data-edit-agent-actions style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4, flexShrink: 0 }}>
               <PixelButton variant="ghost" size="md" onClick={onClose}>cancel</PixelButton>
               <div style={{ flex: 1 }} />
-              <PixelButton variant="primary" size="md" onClick={save}>save changes</PixelButton>
+              {confirmLeadChange ? (
+                <>
+                  <PixelButton variant="ghost" size="md" disabled={saving} onClick={() => setConfirmLeadChange(false)}>{t('common.cancel')}</PixelButton>
+                  <PixelButton variant="primary" size="md" disabled={saving} onClick={() => { void save(true); }}>{t('orgConfig.confirmDemoteBtn')}</PixelButton>
+                </>
+              ) : (
+                <PixelButton variant="primary" size="md" disabled={saving} onClick={() => { void save(false); }}>save changes</PixelButton>
+              )}
             </div>
           </div>
         </PixelPanel>
