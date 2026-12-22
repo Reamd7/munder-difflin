@@ -1119,7 +1119,17 @@ export class RemoteWorkerGateway {
         const claimedPtyId = typeof msg.ptyId === 'string' ? msg.ptyId.trim() : '';
         const trackedPty = claimedPtyId ? node.ptys.get(claimedPtyId) : undefined;
         const authenticatedCallerId = trackedPty && !trackedPty.exited ? trackedPty.agentId : null;
-        if (!authenticatedCallerId && (pathname === '/work/hire' || pathname === '/work/skill/write')) {
+        if (
+          !authenticatedCallerId
+          && (
+            pathname === '/work/hire'
+            || pathname === '/work/skill/write'
+            || pathname === '/work/org'
+            || pathname === '/work/org/list'
+            || pathname === '/work/org/departments'
+            || pathname === '/work/org/assign'
+          )
+        ) {
           this.sendJson(node, {
             type: 'work.rpc.res',
             reqId: msg.reqId,

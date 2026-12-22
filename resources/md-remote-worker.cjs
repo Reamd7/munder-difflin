@@ -1969,8 +1969,13 @@ async function main() {
           const rawRoute = typeof parsed.mdWorkRoute === 'string' && parsed.mdWorkRoute.startsWith('/work/')
             ? parsed.mdWorkRoute
             : '/work/hive-mail';
-          // Remote outbox flush is strictly for mail/report/memory fallback — never privileged hire/skill writes.
-          if (rawRoute === '/work/hire' || rawRoute === '/work/skill/write') continue;
+          // Remote outbox flush is strictly for mail/report/memory fallback — never privileged hire/skill/org writes.
+          if (
+            rawRoute === '/work/hire'
+            || rawRoute === '/work/skill/write'
+            || rawRoute === '/work/org/departments'
+            || rawRoute === '/work/org/assign'
+          ) continue;
           const route = rawRoute;
           const rpcBody = parsed.mdWorkPayload && typeof parsed.mdWorkPayload === 'object'
             ? parsed.mdWorkPayload

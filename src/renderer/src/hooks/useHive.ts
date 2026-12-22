@@ -1537,7 +1537,23 @@ export function useHive(config: HarnessConfig | null): void {
     const offArchive = window.cth.onHiveAgentArchived?.((e) => {
       if (e?.id) useStore.getState().archiveAgent(e.id);
     });
-    return () => { offSpawn?.(); offArchive?.(); };
+    const offOrgChanged = window.cth.onHiveOrgChanged?.((payload) => {
+      if (!payload) return;
+      const st = useStore.getState();
+      if (Array.isArray(payload.agents)) {
+        for (const p of payload.agents) {
+          if (!p?.id || !st.agents.some((a) => a.id === p.id)) continue;
+          const patch: Partial<Agent> = {};
+          if ('parentId' in p) patch.parentId = p.parentId ?? undefined;
+          if ('departmentId' in p) patch.departmentId = p.departmentId ?? undefined;
+          if ('tier' in p && p.tier) patch.tier = p.tier;
+          if ('leadConfig' in p) patch.leadConfig = p.leadConfig ?? undefined;
+          if (Object.keys(patch).length > 0) st.updateAgent(p.id, patch);
+        }
+      }
+      try { window.dispatchEvent(new CustomEvent('cth:hive-registry-changed')); } catch { /* noop */ }
+    });
+    return () => { offSpawn?.(); offArchive?.(); offOrgChanged?.(); };
   }, [config?.onboardingComplete]);
 
   // 5c) v0.3.4 voice bridge: main stages queue insertions (clear_context) and

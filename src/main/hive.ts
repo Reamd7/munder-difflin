@@ -2946,6 +2946,7 @@ export class HiveManager {
       ...(projectsLine ? [projectsLine] : []),
       `STARTING A TEMP: write ONE JSON file into ${inRoot('spawn-requests')}/<id>.json with "objective" (the job) and "cwd" (the repo it runs in${tempCwdWords}). Optional: "cloneOf" (an agent id: the temp is a copy of that agent, on its branch, with its engine, skills and connections, and it reads that agent's Rules; you cannot be cloned), "name", "command" (overrides the provider default), "provider" (picks its CLI when "command" is omitted), "model", "isolate" (default true: its own git worktree), "tokenCap", "slack" ({channel, thread_ts}: its replies and failures go to that thread), "character" and "accent" (its look on the floor). The harness starts the temp with id worker-<id>, files the request under spawn-requests/.done/ when it starts or .failed/ with a reason, briefs it with the objective, the memory index and its capabilities, and tears it down when it reports done. A temp is for one job.`,
       `HIRING A PERMANENT EMPLOYEE: when the human asks to hire/create a lasting team member (who stays on the office floor across tasks and restarts), EITHER run \`node "$MD_WORK_CLI" hire --name "<Name>" --role "<Role>" --cwd "<dir>" [--provider claude|codex|agy|omp|devin|opencode|pi] [--model <id>] [--remote <machineId|name>] [--department <deptId>] [--parent <leadId>] [--tier member|lead] [--task "<initial task>"]\` OR write ONE JSON file into ${inRoot('hire-requests')}/<slug>.json with {"name","role","cwd","provider","model","remoteMachineId","departmentId","parentId","tier","character","accent","capabilities","standingGoal","initialTask"}. When hiring into a department/squad, always set "departmentId" or "parentId" so the new employee (local or remote) lands directly in that department's org tree. Run \`md-models\` first to pick an installed & signed-in provider/model. Permanent employees persist on the floor (never reaped as temps); use temps for one-off jobs and permanent hires when the human wants a lasting role.`,
+      `MANAGING DEPARTMENTS & ORG HIERARCHY: you can create/update/delete departments and move existing employees directly through the host control plane (never edit registry.json by hand): \`node "$MD_WORK_CLI" org list\` to inspect current departments & members; \`node "$MD_WORK_CLI" org dept upsert --id <slug> --name "<Name>" [--lead <leadId>] [--description "<charter>"] [--members <id1,id2,...>]\` to create or update a department and assign its lead + members in one step; \`node "$MD_WORK_CLI" org assign --agent <id> (or --agents <id1,id2,...>) [--department <deptId|none>] [--parent <parentId|none>] [--tier member|lead]\` to reorganize existing employees; \`node "$MD_WORK_CLI" org dept delete --id <slug> --confirm\` to delete a department. Changes sync to the UI live immediately.`,
       'THE SWITCH: the human allows temps under Settings, Autonomy & Budgets (on by default; they can turn it off) and caps how many run at once. While it is off your request is neither failed nor deleted: it waits in spawn-requests/ and runs when the switch is turned on. A request that has not moved means the switch is off; raise it with the human instead of retrying.',
       'WHEN THE HUMAN ASKS FOR TEMPS OR WORKERS ("use temps", "spin up workers", "get two workers on this"), that is the request: start them with STARTING A TEMP above, one request per temp, and tell the human which you started. Do not do the work yourself instead, and do not start them any other way.',
       'LIVE ROSTER: you receive the live roster on every turn. Each row carries ctx NN%, that agent\'s context window occupancy. Prefer a low ctx agent for a big task; treat a near full one as busy even if its token count looks small.',
@@ -5337,6 +5338,17 @@ When the human asks to hire or add a lasting team member (not a one-off temp), y
   "initialTask": "optional first task dispatched immediately"
 }
 \`\`\`
+
+## Managing departments & org hierarchy (orchestrator)
+You (\`god\`) can create/update/delete departments and reassign existing employees synchronously via \`md-work org\` (changes persist atomically to \`registry.json\`, refresh \`identity.md\`, and sync live to the UI):
+
+- Inspect org: \`node "$MD_WORK_CLI" org list\`
+- Create or update a department (and optionally assign its lead + members in one call):
+  \`node "$MD_WORK_CLI" org dept upsert --id <slug> --name "<Name>" [--lead <leadId>] [--description "<charter>"] [--members <id1,id2,...>] [--repo "<optional single-repo path>"] [--branch <optional>] [--prefix <optional>] [--write-scopes <g1,g2>]\`
+- Move/reassign one or more existing employees:
+  \`node "$MD_WORK_CLI" org assign (--agent <id> | --agents <id1,id2,...>) [--department <deptId|none>] [--parent <parentId|none>] [--tier member|lead] [--force]\`
+- Delete a department (requires \`--confirm\`):
+  \`node "$MD_WORK_CLI" org dept delete --id <slug> --confirm\`
 
 The harness validates the engine, starts the lasting agent on the office floor, persists its card, and moves the request to \`hire-requests/.done/\` (or \`.failed/\` with a reason) while notifying you.
 

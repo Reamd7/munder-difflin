@@ -12,6 +12,7 @@ const { PersistStore } = loadTs('src/main/db.ts');
 const { openNodeSqliteDriver } = loadTs('src/main/superagent/sqliteAdapter.ts');
 const { SuperAgentRuntime } = loadTs('src/main/superagent/runtime.ts');
 const { executePermanentHire } = loadTs('src/main/superagent/permanentHire.ts');
+const { executeOrgAssign, executeOrgDepartmentOp, listOrgState } = loadTs('src/main/superagent/orgControl.ts');
 const { HiveManager } = loadTs('src/main/hive.ts');
 const { RemoteMachineStore } = loadTs('src/main/remote/store.ts');
 const { RemoteWorkerGateway } = loadTs('src/main/remote/gateway.ts');
@@ -813,4 +814,449 @@ test('RT-ORG-08: executePermanentHire rolls back and returns ok:false when apply
   assert.deepEqual(killed, ['rollback-worker']);
   assert.equal(cards.length, 0, 'failed org persistence must NOT broadcast a live card');
   assert.equal(tasks.length, 0, 'failed org persistence must NOT dispatch initialTask');
+});
+
+// ─── 9. RT-ORG-09: god-only `md-work org` department CRUD, batch assign, live broadcast & delete confirm ───
+
+test('RT-ORG-09: god creates department, batch-assigns existing agents, unassigns, and deletes with --confirm via md-work org', async (t) => {
+  const dir = mkTmp(t, 'md-org-rt09-');
+  const hive = new HiveManager(() => dir);
+  const store = new PersistStore(path.join(dir, 'harness.db'), openNodeSqliteDriver);
+  store.open();
+  t.after(() => store.close());
+
+  await hive.ensureAgent({ id: 'god', name: 'Michael', cwd: dir, isGod: true, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'nsh-lead', name: 'NSH Lead', cwd: dir, provider: 'antigravity', parentId: 'god', tier: 'lead' });
+  await hive.ensureAgent({ id: 'core-architect', name: 'Dwight', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'tasks-engine', name: 'Stanley', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'chat-agents', name: 'Pam', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'qa-e2e-auditor', name: 'Angela', cwd: dir, provider: 'antigravity' });
+
+  const broadcasts = [];
+  const orgDeps = () => ({
+    isHiveEnabled: () => hive.enabled(),
+    getRegistry: () => hive.registry(),
+    saveDepartments: (depts) => hive.saveDepartments(depts),
+    setAgentOrg: (agentId, patch) => hive.setAgentOrg(agentId, patch),
+    broadcastOrgChanged: (payload) => broadcasts.push(payload),
+    appendHiveLog: (entry) => hive.appendLog(entry)
+  });
+
+  const runtime = new SuperAgentRuntime({
+    getDb: () => store.driver,
+    onOrgList: () => listOrgState(orgDeps()),
+    onOrgDepartment: (req) => executeOrgDepartmentOp(req, orgDeps()),
+    onOrgAssign: (req) => executeOrgAssign(req, orgDeps())
+  });
+  const { endpoint } = await runtime.start(0);
+  t.after(() => runtime.stop());
+
+  const mdWorkPath = path.join(process.cwd(), 'resources', 'md-work.cjs');
+  const godEnv = {
+    ...process.env,
+    ...runtime.workerEnv({ workerId: 'god' })
+  };
+
+  // 1) Create `nsh-refactor` department with lead + 2 initial members in one CLI call
+  const createRes = await runNodeAsync(
+    [
+      mdWorkPath, 'org', 'dept', 'create',
+      '--id', 'nsh-refactor',
+      '--name', 'NSH 重构',
+      '--lead', 'nsh-lead',
+      '--description', 'NSH native preview-v2 refactor',
+      '--members', 'core-architect,tasks-engine'
+    ],
+    godEnv
+  );
+  assert.equal(createRes.code, 0, `org dept create failed: ${createRes.stderr}`);
+  const created = JSON.parse(createRes.stdout);
+  assert.equal(created.ok, true);
+  assert.equal(created.department.id, 'nsh-refactor');
+  assert.equal(created.department.leadId, 'nsh-lead');
+  assert.equal(created.department.description, 'NSH native preview-v2 refactor');
+
+  let reg = hive.registry();
+  assert.equal(reg.agents['nsh-lead'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['nsh-lead'].tier, 'lead');
+  assert.equal(reg.agents['core-architect'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['core-architect'].parentId, 'nsh-lead');
+  assert.equal(reg.agents['tasks-engine'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['tasks-engine'].parentId, 'nsh-lead');
+  assert.equal(broadcasts.length, 1);
+
+  // 2) Batch-assign two more existing employees into `nsh-refactor`
+  const assignRes = await runNodeAsync(
+    [
+      mdWorkPath, 'org', 'assign',
+      '--agents', 'chat-agents,qa-e2e-auditor',
+      '--department', 'nsh-refactor'
+    ],
+    godEnv
+  );
+  assert.equal(assignRes.code, 0, `org assign failed: ${assignRes.stderr}`);
+  const assigned = JSON.parse(assignRes.stdout);
+  assert.equal(assigned.ok, true);
+  assert.equal(assigned.updated.length, 2);
+
+  reg = hive.registry();
+  assert.equal(reg.agents['chat-agents'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['chat-agents'].parentId, 'nsh-lead');
+  assert.equal(reg.agents['qa-e2e-auditor'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['qa-e2e-auditor'].parentId, 'nsh-lead');
+
+  const view = buildOrgView(Object.values(reg.agents), reg.departments, reg.godId);
+  const nshDept = view.departments.find((d) => d.id === 'nsh-refactor');
+  assert.ok(nshDept);
+  assert.equal(nshDept.lead.id, 'nsh-lead');
+  assert.equal(nshDept.members.length, 4);
+
+  // 3) Unassign one member back to Boss direct reports (`--department none`)
+  const unassignRes = await runNodeAsync(
+    [mdWorkPath, 'org', 'assign', '--agent', 'chat-agents', '--department', 'none'],
+    godEnv
+  );
+  assert.equal(unassignRes.code, 0, unassignRes.stderr);
+  reg = hive.registry();
+  assert.equal(reg.agents['chat-agents'].departmentId, undefined);
+  assert.equal(reg.agents['chat-agents'].parentId, 'god');
+
+  // 4) Delete without --confirm must FAIL; delete with --confirm succeeds and clears departmentId
+  const delNoConfirm = await runNodeAsync(
+    [mdWorkPath, 'org', 'dept', 'delete', '--id', 'nsh-refactor'],
+    godEnv
+  );
+  assert.notEqual(delNoConfirm.code, 0, 'dept delete without --confirm must be rejected');
+
+  const delConfirm = await runNodeAsync(
+    [mdWorkPath, 'org', 'dept', 'delete', '--id', 'nsh-refactor', '--confirm'],
+    godEnv
+  );
+  assert.equal(delConfirm.code, 0, delConfirm.stderr);
+  reg = hive.registry();
+  assert.equal((reg.departments ?? []).length, 0);
+  assert.equal(reg.agents['core-architect'].departmentId, undefined);
+  assert.ok(broadcasts.length >= 4);
+});
+
+// ─── 10. RT-ORG-10: Adversarial auth, Lead privilege isolation, demotion guard & batch atomicity on /work/org/* ───
+
+test('RT-ORG-10: /work/org/* blocks non-god & Lead mutations, rejects unbound remote RPC, guards lead demotion, and enforces atomic batch validation', async (t) => {
+  const dir = mkTmp(t, 'md-org-rt10-');
+  const hive = new HiveManager(() => dir);
+  const store = new PersistStore(path.join(dir, 'harness.db'), openNodeSqliteDriver);
+  store.open();
+  t.after(() => store.close());
+
+  await hive.ensureAgent({ id: 'god', name: 'Michael', cwd: dir, isGod: true, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'xwing-develop', name: 'Andy', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'nsh-lead', name: 'NSH Lead', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'dev-a', name: 'DevA', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'dev-b', name: 'DevB', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'archived-dev', name: 'OldDev', cwd: dir, provider: 'antigravity' });
+  hive.setArchived('archived-dev', true);
+
+  assert.equal(hive.saveDepartments([
+    { id: 'xwing-develop', name: 'hifox', leadId: 'xwing-develop' },
+    { id: 'nsh-refactor', name: 'NSH', leadId: 'nsh-lead' }
+  ]).ok, true);
+  assert.equal(hive.setAgentOrg('xwing-develop', { parentId: 'god', departmentId: 'xwing-develop', tier: 'lead' }).ok, true);
+  assert.equal(hive.setAgentOrg('nsh-lead', { parentId: 'god', departmentId: 'nsh-refactor', tier: 'lead' }).ok, true);
+
+  const orgDeps = () => ({
+    isHiveEnabled: () => hive.enabled(),
+    getRegistry: () => hive.registry(),
+    saveDepartments: (depts) => hive.saveDepartments(depts),
+    setAgentOrg: (agentId, patch) => hive.setAgentOrg(agentId, patch)
+  });
+
+  const runtime = new SuperAgentRuntime({
+    getDb: () => store.driver,
+    isLeadCaller: (id) => id === 'xwing-develop' || id === 'nsh-lead',
+    onOrgList: () => listOrgState(orgDeps()),
+    onOrgDepartment: (req) => executeOrgDepartmentOp(req, orgDeps()),
+    onOrgAssign: (req) => executeOrgAssign(req, orgDeps())
+  });
+  const { endpoint } = await runtime.start(0);
+  t.after(() => runtime.stop());
+
+  // 1) Empty caller, regular worker, and even an active Lead CANNOT mutate departments or reassign employees
+  assert.equal((await runtime.handleWorkRpc('POST', '/work/org/departments', { action: 'create', id: 'rogue', name: 'Rogue' })).status, 403);
+  assert.equal((await runtime.handleWorkRpc('POST', '/work/org/assign', { agentId: 'dev-a', departmentId: 'nsh-refactor' })).status, 403);
+
+  const workerToken = runtime.mintScopedToken('dev-a');
+  const leadToken = runtime.mintScopedToken('xwing-develop');
+  assert.equal((await httpPostJson(`${endpoint}/work/org/departments`, workerToken, { from: 'god', action: 'create', id: 'evil', name: 'Evil' })).status, 403);
+  assert.equal((await httpPostJson(`${endpoint}/work/org/departments`, leadToken, { from: 'xwing-develop', action: 'create', id: 'lead-dept', name: 'Lead Dept' })).status, 403);
+  assert.equal((await httpPostJson(`${endpoint}/work/org/assign`, leadToken, { from: 'xwing-develop', agentId: 'dev-a', departmentId: 'xwing-develop' })).status, 403);
+  assert.equal((await httpPostJson(`${endpoint}/work/org/assign`, leadToken, { from: 'god', agentId: 'dev-a', departmentId: 'xwing-develop' })).status, 403);
+
+  // 2) Lead demotion & moving an active department lead requires explicit `force: true`
+  const godToken = runtime.mintScopedToken('god');
+  const demoteBlocked = await httpPostJson(`${endpoint}/work/org/assign`, godToken, {
+    from: 'god',
+    agentId: 'nsh-lead',
+    tier: 'member'
+  });
+  assert.equal(demoteBlocked.status, 400);
+  assert.match(demoteBlocked.body.error, /leads department/i);
+
+  const moveLeadBlocked = await httpPostJson(`${endpoint}/work/org/assign`, godToken, {
+    from: 'god',
+    agentId: 'nsh-lead',
+    departmentId: 'xwing-develop'
+  });
+  assert.equal(moveLeadBlocked.status, 400);
+
+  // 3) Batch atomicity: 1 valid item + 1 invalid item (archived / cycle / split-brain) must leave BOTH untouched
+  const atomicFail = await httpPostJson(`${endpoint}/work/org/assign`, godToken, {
+    from: 'god',
+    updates: [
+      { agentId: 'dev-a', departmentId: 'nsh-refactor' },
+      { agentId: 'archived-dev', departmentId: 'nsh-refactor' }
+    ]
+  });
+  assert.equal(atomicFail.status, 400);
+  assert.equal(hive.registry().agents['dev-a'].departmentId, undefined, 'failed batch must not partially mutate dev-a');
+
+  const cycleFail = await httpPostJson(`${endpoint}/work/org/assign`, godToken, {
+    from: 'god',
+    updates: [
+      { agentId: 'dev-a', parentId: 'dev-b' },
+      { agentId: 'dev-b', parentId: 'dev-a' }
+    ]
+  });
+  assert.equal(cycleFail.status, 400);
+  assert.equal(hive.registry().agents['dev-a'].parentId, undefined, 'cyclic batch must be rejected atomically');
+
+  const splitBrainFail = await httpPostJson(`${endpoint}/work/org/assign`, godToken, {
+    from: 'god',
+    agentId: 'dev-a',
+    parentId: 'xwing-develop',
+    departmentId: 'nsh-refactor'
+  });
+  assert.equal(splitBrainFail.status, 400);
+  assert.match(splitBrainFail.body.error, /Contradictory/i);
+
+  // 4) Unbound remote WebSocket work.rpc cannot call /work/org/departments or /work/org/assign
+  const rStore = new RemoteMachineStore({ getDb: () => store.driver, getDataDir: () => dir });
+  const saved = rStore.save({ name: 'MacOrgGuard', mode: 'agent', host: '127.0.0.1', defaultCwd: dir });
+  const gw = new RemoteWorkerGateway({
+    store: rStore,
+    getWorkerScriptPath: () => path.join(process.cwd(), 'resources', 'md-remote-worker.cjs'),
+    handleWorkRpc: (method, pathname, body, ctx) => runtime.handleWorkRpc(method, pathname, body, ctx)
+  });
+  const gwStatus = await gw.configure({ enabled: true, bindHost: '127.0.0.1', port: 0, tlsEnabled: false, encryptionMode: 'prefer' });
+  t.after(() => gw.stop());
+
+  const ws = new WebSocket(`ws://127.0.0.1:${gwStatus.port}/remote/ws`, {
+    headers: { authorization: `Bearer ${saved.token}` }
+  });
+  t.after(() => { try { ws.close(); } catch { /* ignore */ } });
+  const rpcResponses = new Map();
+  await new Promise((resolve, reject) => {
+    ws.once('error', reject);
+    ws.on('message', (buf) => {
+      const m = JSON.parse(String(buf));
+      if (m.type === 'work.rpc.res' && rpcResponses.has(m.reqId)) {
+        rpcResponses.get(m.reqId)(m);
+        rpcResponses.delete(m.reqId);
+      }
+    });
+    ws.once('open', () => {
+      ws.send(JSON.stringify({ type: 'hello', platform: 'darwin', arch: 'arm64', hostname: 'mac', defaultCwd: dir, detectedClis: ['agy'] }));
+      setTimeout(resolve, 40);
+    });
+  });
+  const sendRpc = (frame) => new Promise((resolve) => {
+    rpcResponses.set(frame.reqId, resolve);
+    ws.send(JSON.stringify(frame));
+  });
+  assert.equal((await sendRpc({ type: 'work.rpc', reqId: 'org-r1', method: 'POST', path: '/work/org/departments', body: { from: 'god', action: 'create', id: 'x', name: 'X' } })).status, 403);
+  assert.equal((await sendRpc({ type: 'work.rpc', reqId: 'org-r2', method: 'POST', path: '/work/org/assign', body: { from: 'god', agentId: 'dev-a', departmentId: 'nsh-refactor' } })).status, 403);
+  assert.equal((await sendRpc({ type: 'work.rpc', reqId: 'org-r3', method: 'POST', path: '/work/org/list', body: { from: 'god' } })).status, 403);
+});
+
+// ─── 11. RT-ORG-11: Red Team hardening for orgControl (H1/H2/M1-M5/L1-L3) ───
+
+test('RT-ORG-11: force lead move clears dangling leadId/leadConfig, dept promotion resets stale parentId atomically, lead swap reparents team, and CLI flags fail closed', async (t) => {
+  const dir = mkTmp(t, 'md-org-rt11-');
+  const hive = new HiveManager(() => dir);
+  const store = new PersistStore(path.join(dir, 'harness.db'), openNodeSqliteDriver);
+  store.open();
+  t.after(() => store.close());
+
+  await hive.ensureAgent({ id: 'god', name: 'Michael', cwd: dir, isGod: true, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'pam-lead', name: 'Pam', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'old-lead', name: 'OldLead', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'new-lead', name: 'NewLead', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'dev-a', name: 'DevA', cwd: dir, provider: 'antigravity' });
+  await hive.ensureAgent({ id: 'dev-b', name: 'DevB', cwd: dir, provider: 'antigravity' });
+
+  const orgDeps = () => ({
+    isHiveEnabled: () => hive.enabled(),
+    getRegistry: () => hive.registry(),
+    saveDepartments: (depts) => hive.saveDepartments(depts),
+    setAgentOrg: (agentId, patch) => hive.setAgentOrg(agentId, patch)
+  });
+
+  // M4: executeOrgAssign rejects unknown departmentId even when departments is empty ([])
+  const emptyDeptFail = executeOrgAssign({ agentId: 'dev-a', departmentId: 'typo-dept' }, orgDeps());
+  assert.equal(emptyDeptFail.ok, false);
+  assert.match(emptyDeptFail.error, /Unknown department/i);
+
+  // Set up web-team led by pam-lead, with new-lead initially reporting to dev-a under web-team
+  assert.equal(hive.saveDepartments([{ id: 'web-team', name: 'Web', leadId: 'pam-lead' }]).ok, true);
+  assert.equal(hive.setAgentOrg('pam-lead', { parentId: 'god', departmentId: 'web-team', tier: 'lead' }).ok, true);
+  assert.equal(hive.setAgentOrg('dev-a', { parentId: 'pam-lead', departmentId: 'web-team', tier: 'member' }).ok, true);
+  assert.equal(hive.setAgentOrg('new-lead', { parentId: 'dev-a', departmentId: 'web-team', tier: 'member' }).ok, true);
+
+  // H2: Atomic pre-validation — invalid member rejects BEFORE writing departments
+  const badMemberDept = executeOrgDepartmentOp({
+    action: 'create',
+    id: 'atomic-dept',
+    name: 'Atomic Dept',
+    leadId: 'old-lead',
+    members: ['nonexistent-agent']
+  }, orgDeps());
+  assert.equal(badMemberDept.ok, false);
+  assert.equal(hive.registry().departments.some((d) => d.id === 'atomic-dept'), false, 'failed dept create must not persist department');
+
+  // H2: Promoting new-lead (whose parentId was dev-a in web-team) to lead `nsh-refactor` with `members: ['dev-a']`
+  // MUST reset new-lead.parentId -> 'god' (zero cycle, zero pam-lead cross-dept governance leak!)
+  const promoted = executeOrgDepartmentOp({
+    action: 'create',
+    id: 'nsh-refactor',
+    name: 'NSH',
+    leadId: 'new-lead',
+    repoPath: 'C:\\repo',
+    baseBranch: 'develop',
+    description: 'Initial desc',
+    members: ['dev-a', 'dev-b']
+  }, orgDeps());
+  assert.equal(promoted.ok, true, promoted.error);
+  let reg = hive.registry();
+  assert.equal(reg.agents['new-lead'].parentId, 'god', 'promoted lead must not stay under dev-a or pam-lead');
+  assert.equal(reg.agents['new-lead'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['dev-a'].parentId, 'new-lead');
+  assert.equal(reg.agents['dev-b'].parentId, 'new-lead');
+
+  // M5 & R2-M1: Swapping leadId from `new-lead` to `old-lead`, and then promoting an existing department
+  // member (`dev-a`, who reports to `old-lead`) to replace `old-lead` without false cycle errors!
+  assert.equal(hive.setAgentOrg('new-lead', { leadConfig: { maxConcurrentChildren: 3 } }).ok, true);
+  const swapped = executeOrgDepartmentOp({
+    action: 'update',
+    id: 'nsh-refactor',
+    leadId: 'old-lead'
+  }, orgDeps());
+  assert.equal(swapped.ok, true, swapped.error);
+  reg = hive.registry();
+  assert.equal(reg.agents['old-lead'].tier, 'lead');
+  assert.equal(reg.agents['old-lead'].departmentId, 'nsh-refactor');
+  assert.equal(reg.agents['new-lead'].tier, 'member');
+  assert.equal(reg.agents['new-lead'].parentId, 'old-lead');
+  assert.equal(reg.agents['new-lead'].leadConfig, undefined);
+  assert.equal(reg.agents['dev-a'].parentId, 'old-lead');
+  assert.equal(reg.agents['dev-b'].parentId, 'old-lead');
+
+  // R2-M1: Promote existing department member `dev-a` (parentId: 'old-lead') to replace `old-lead` as lead
+  const promoteMember = executeOrgDepartmentOp({
+    action: 'update',
+    id: 'nsh-refactor',
+    leadId: 'dev-a'
+  }, orgDeps());
+  assert.equal(promoteMember.ok, true, promoteMember.error);
+  reg = hive.registry();
+  assert.equal(reg.agents['dev-a'].tier, 'lead');
+  assert.equal(reg.agents['dev-a'].parentId, 'god', 'promoted member must reset parentId to god to avoid cycle with replaced lead');
+  assert.equal(reg.agents['old-lead'].tier, 'member');
+  assert.equal(reg.agents['old-lead'].parentId, 'dev-a');
+  assert.equal(reg.agents['dev-b'].parentId, 'dev-a');
+
+  // Restore `old-lead` as lead so H1 + R2-L1 force-move test below verifies remaining members reparent cleanly
+  const restoreOldLead = executeOrgDepartmentOp({
+    action: 'update',
+    id: 'nsh-refactor',
+    leadId: 'old-lead'
+  }, orgDeps());
+  assert.equal(restoreOldLead.ok, true, restoreOldLead.error);
+
+  // H1 & R2-L1: force: true moving `old-lead` to `web-team` as member clears dangling `nsh-refactor.leadId`
+  // and `leadConfig`, AND reparents remaining `nsh-refactor` members to `god` so they stay in `nsh-refactor`
+  assert.equal(hive.setAgentOrg('old-lead', { leadConfig: { maxConcurrentChildren: 2 } }).ok, true);
+  const forceMoved = executeOrgAssign({
+    agentId: 'old-lead',
+    departmentId: 'web-team',
+    tier: 'member',
+    force: true
+  }, orgDeps());
+  assert.equal(forceMoved.ok, true, forceMoved.error);
+  reg = hive.registry();
+  assert.equal(reg.departments.find((d) => d.id === 'nsh-refactor').leadId, undefined, 'dangling leadId must be cleared on force move');
+  assert.equal(reg.agents['old-lead'].departmentId, 'web-team');
+  assert.equal(reg.agents['old-lead'].parentId, 'pam-lead');
+  assert.equal(reg.agents['old-lead'].tier, 'member');
+  assert.equal(reg.agents['old-lead'].leadConfig, undefined);
+  assert.equal(reg.agents['dev-b'].parentId, 'god', 'remaining member of vacated dept must reparent to god');
+  const view = buildOrgView(Object.values(reg.agents), reg.departments, reg.godId);
+  const webView = view.departments.find((d) => d.id === 'web-team');
+  const nshView = view.departments.find((d) => d.id === 'nsh-refactor');
+  assert.ok(webView.members.some((m) => m.id === 'old-lead'), 'force-moved ex-lead must appear in new department');
+  assert.ok(nshView.members.some((m) => m.id === 'dev-b'), 'remaining member must stay in vacated department');
+  assert.equal(webView.members.some((m) => m.id === 'dev-b'), false, 'remaining member must not be dragged into ex-lead new department');
+
+  // M2 & L3: tier:'temp' rejected; leadConfig on member rejected
+  assert.equal(executeOrgAssign({ agentId: 'dev-a', tier: 'temp' }, orgDeps()).ok, false);
+  assert.equal(executeOrgAssign({ agentId: 'dev-a', tier: 'member', leadConfig: { maxConcurrentChildren: 2 } }, orgDeps()).ok, false);
+
+  // M3: parentId: null without departmentId clears stale departmentId on non-lead member
+  const unparented = executeOrgAssign({ agentId: 'dev-a', parentId: null }, orgDeps());
+  assert.equal(unparented.ok, true, unparented.error);
+  reg = hive.registry();
+  assert.equal(reg.agents['dev-a'].parentId, undefined);
+  assert.equal(reg.agents['dev-a'].departmentId, undefined);
+
+  // L1, L2 & M1 over live HTTP + md-work.cjs CLI
+  const runtime = new SuperAgentRuntime({
+    getDb: () => store.driver,
+    isLeadCaller: (id) => id === 'pam-lead',
+    onOrgList: () => listOrgState(orgDeps()),
+    onOrgDepartment: (req) => executeOrgDepartmentOp(req, orgDeps()),
+    onOrgAssign: (req) => executeOrgAssign(req, orgDeps())
+  });
+  const { endpoint } = await runtime.start(0);
+  t.after(() => runtime.stop());
+
+  const workerToken = runtime.mintScopedToken('dev-a');
+  const leadToken = runtime.mintScopedToken('pam-lead');
+  const godToken = runtime.mintScopedToken('god');
+  assert.equal((await httpPostJson(`${endpoint}/work/org/list`, workerToken, { from: 'dev-a' })).status, 403);
+  assert.equal((await httpPostJson(`${endpoint}/work/org/list`, leadToken, { from: 'pam-lead' })).status, 200);
+  assert.equal((await httpPostJson(`${endpoint}/work/org/departments`, godToken, { from: 'god', action: 123 })).status, 400);
+
+  const mdWorkPath = path.join(process.cwd(), 'resources', 'md-work.cjs');
+  const godEnv = { ...process.env, ...runtime.workerEnv({ workerId: 'god' }) };
+
+  // M1: case-insensitive `NONE` clears repoPath/baseBranch/description; valueless flag & dual --agent/--agents exit 2
+  const clearRes = await runNodeAsync(
+    [mdWorkPath, 'org', 'dept', 'update', '--id', 'nsh-refactor', '--repo', 'NONE', '--branch', 'none', '--description', 'None'],
+    godEnv
+  );
+  assert.equal(clearRes.code, 0, clearRes.stderr);
+  const nshAfter = hive.registry().departments.find((d) => d.id === 'nsh-refactor');
+  assert.equal(nshAfter.repoPath, undefined);
+  assert.equal(nshAfter.baseBranch, undefined);
+  assert.equal(nshAfter.description, undefined);
+
+  const valuelessFlag = await runNodeAsync(
+    [mdWorkPath, 'org', 'dept', 'update', '--id', 'nsh-refactor', '--repo', '--branch', 'main'],
+    godEnv
+  );
+  assert.equal(valuelessFlag.code, 2, 'valueless --repo must exit 2 instead of storing "true"');
+
+  const dualAgentsFlag = await runNodeAsync(
+    [mdWorkPath, 'org', 'assign', '--agent', 'dev-a', '--agents', 'dev-b', '--department', 'web-team'],
+    godEnv
+  );
+  assert.equal(dualAgentsFlag.code, 2, 'specifying both --agent and --agents must exit 2');
 });

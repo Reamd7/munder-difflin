@@ -49,6 +49,7 @@ import {
   type AuthoredSkillLookupOptions
 } from './managedSkills';
 import type { PermanentHireRequest, PermanentHireResult } from './permanentHire';
+import type { OrgAssignRequest, OrgDepartmentRequest } from './orgControl';
 import type { SqliteDatabase } from './sqliteAdapter';
 
 export interface SuperAgentRuntimeOptions {
@@ -97,6 +98,12 @@ export interface SuperAgentRuntimeOptions {
   onRemoteHook?: (payload: Record<string, unknown>) => unknown;
   /** Router / God Agent (or active department Lead) permanent employee hire handler (`POST /work/hire`). */
   onHirePermanentAgent?: (req: PermanentHireRequest, callerId?: string) => Promise<PermanentHireResult>;
+  /** Read-only organization tree summary (`GET /work/org`, `POST /work/org/list`). */
+  onOrgList?: () => { ok: boolean; [k: string]: unknown };
+  /** Orchestrator-only department CRUD (`POST /work/org/departments`). */
+  onOrgDepartment?: (req: OrgDepartmentRequest) => { ok: boolean; [k: string]: unknown };
+  /** Orchestrator-only existing-agent reassignment (`POST /work/org/assign`). */
+  onOrgAssign?: (req: OrgAssignRequest) => { ok: boolean; [k: string]: unknown };
   /** Returns true when `callerId` is the root orchestrator (including custom `reg.godId !== 'god'`). */
   isOrchestratorCaller?: (callerId: string) => boolean;
   /** Returns true when `callerId` is an active `tier: 'lead'` agent permitted to hire into its subtree. */
@@ -742,6 +749,102 @@ export class SuperAgentRuntime {
         departmentId: typeof payload.departmentId === 'string' ? payload.departmentId : undefined,
         tier: typeof payload.tier === 'string' ? payload.tier : undefined
       }, rawCaller);
+      return { status: out.ok ? 200 : 400, body: out };
+    }
+    if ((m === 'GET' || m === 'POST') && (pathname === '/work/org' || pathname === '/work/org/list')) {
+      if (!this.opts.onOrgList) {
+        return { status: 501, body: { ok: false, error: 'Organization control handler is not configured' } };
+      }
+      const bodyCaller = typeof payload.from === 'string' && payload.from.trim()
+        ? payload.from.trim()
+        : (typeof payload.workerId === 'string' && payload.workerId.trim() ? payload.workerId.trim() : '');
+      if (authCaller && bodyCaller && bodyCaller !== authCaller) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Caller identity mismatch: authenticated as "${authCaller}" but requested from="${bodyCaller}"` }
+        };
+      }
+      const rawCaller = authCaller ?? bodyCaller;
+      const canListOrg = Boolean(rawCaller) && (this.isOrchestrator(rawCaller) || Boolean(this.opts.isLeadCaller?.(rawCaller)));
+      if (!canListOrg) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Only the Router/Orchestrator ("god") or an active department Lead may list org state (caller="${rawCaller || 'unknown'}")` }
+        };
+      }
+      const out = this.opts.onOrgList();
+      return { status: out.ok ? 200 : 400, body: out };
+    }
+    if (m === 'POST' && pathname === '/work/org/departments') {
+      if (!this.opts.onOrgDepartment) {
+        return { status: 501, body: { ok: false, error: 'Organization department handler is not configured' } };
+      }
+      const bodyCaller = typeof payload.from === 'string' && payload.from.trim()
+        ? payload.from.trim()
+        : (typeof payload.workerId === 'string' && payload.workerId.trim() ? payload.workerId.trim() : '');
+      if (authCaller && bodyCaller && bodyCaller !== authCaller) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Caller identity mismatch: authenticated as "${authCaller}" but requested from="${bodyCaller}"` }
+        };
+      }
+      const rawCaller = authCaller ?? bodyCaller;
+      if (!rawCaller || !this.isOrchestrator(rawCaller)) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Only the Router/Orchestrator ("god") may create, update, or delete departments (caller="${rawCaller || 'unknown'}")` }
+        };
+      }
+      if (payload.action !== undefined && typeof payload.action !== 'string') {
+        return { status: 400, body: { ok: false, error: '"action" must be a string' } };
+      }
+      const out = this.opts.onOrgDepartment({
+        action: typeof payload.action === 'string' ? payload.action : 'upsert',
+        id: payload.id,
+        name: payload.name,
+        description: payload.description,
+        leadId: payload.leadId,
+        repoPath: payload.repoPath,
+        baseBranch: payload.baseBranch,
+        worktreePrefix: payload.worktreePrefix,
+        writeScopes: payload.writeScopes,
+        childDefaults: payload.childDefaults,
+        members: payload.members,
+        confirm: payload.confirm,
+        force: payload.force
+      });
+      return { status: out.ok ? 200 : 400, body: out };
+    }
+    if (m === 'POST' && pathname === '/work/org/assign') {
+      if (!this.opts.onOrgAssign) {
+        return { status: 501, body: { ok: false, error: 'Organization assignment handler is not configured' } };
+      }
+      const bodyCaller = typeof payload.from === 'string' && payload.from.trim()
+        ? payload.from.trim()
+        : (typeof payload.workerId === 'string' && payload.workerId.trim() ? payload.workerId.trim() : '');
+      if (authCaller && bodyCaller && bodyCaller !== authCaller) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Caller identity mismatch: authenticated as "${authCaller}" but requested from="${bodyCaller}"` }
+        };
+      }
+      const rawCaller = authCaller ?? bodyCaller;
+      if (!rawCaller || !this.isOrchestrator(rawCaller)) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Only the Router/Orchestrator ("god") may reassign existing employees (caller="${rawCaller || 'unknown'}")` }
+        };
+      }
+      const out = this.opts.onOrgAssign({
+        agentId: payload.agentId,
+        agentIds: payload.agentIds,
+        updates: payload.updates,
+        departmentId: payload.departmentId,
+        parentId: payload.parentId,
+        tier: payload.tier,
+        leadConfig: payload.leadConfig,
+        force: payload.force
+      });
       return { status: out.ok ? 200 : 400, body: out };
     }
     if (m === 'POST' && pathname === '/work/skill/propose') {

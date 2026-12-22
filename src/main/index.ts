@@ -232,6 +232,7 @@ import { loadModelCatalog } from './modelCatalog';
 import { buildProxyEnvPatch, resolveProxySettings } from './proxyEnv';
 import { probeLocalAgyModels } from './agyModels';
 import { executePermanentHire, type PermanentHireRequest, type PermanentHireResult } from './superagent/permanentHire';
+import { executeOrgAssign, executeOrgDepartmentOp, listOrgState, type OrgControlDeps } from './superagent/orgControl';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
   codexRemoteAliasPath,
@@ -1692,6 +1693,9 @@ const superagent = new SuperAgentRuntime({
     return Boolean(a && a.tier === 'lead' && !a.archived && !a.stopped && !a.isAssistant && !a.isGod);
   },
   onHirePermanentAgent: (req, callerId) => hirePermanentAgentFromRouter(req, callerId ?? 'god'),
+  onOrgList: () => listOrgState(orgControlDeps()),
+  onOrgDepartment: (req) => executeOrgDepartmentOp(req, orgControlDeps()),
+  onOrgAssign: (req) => executeOrgAssign(req, orgControlDeps()),
   getVerifyConfig: () => readConfig().superagent?.verify ?? { enabled: true, mode: 'auto', maxBounces: 2 },
   resolveWorkerWorkspace: (workerId, assignment) => {
     const regEntry = hive.enabled() ? hive.registry().agents[workerId] : undefined;
@@ -8481,6 +8485,21 @@ function spawnRequestsDir(): string | null {
 function hireRequestsDir(): string | null {
   const root = hive.root();
   return root ? join(root, 'hire-requests') : null;
+}
+
+function orgControlDeps(): OrgControlDeps {
+  return {
+    isHiveEnabled: () => hive.enabled(),
+    getRegistry: () => (hive.enabled() ? hive.registry() : { godId: null, departments: [], agents: {} }),
+    saveDepartments: (depts) => hive.saveDepartments(depts),
+    setAgentOrg: (agentId, patch) => hive.setAgentOrg(agentId, patch),
+    broadcastOrgChanged: (payload) => {
+      try { emitRenderer('hive:orgChanged', payload); } catch { /* window torn down */ }
+    },
+    appendHiveLog: (entry) => {
+      try { hive.appendLog(entry); } catch { /* log only */ }
+    }
+  };
 }
 
 function isOrchestratorAgentId(callerId: string): boolean {

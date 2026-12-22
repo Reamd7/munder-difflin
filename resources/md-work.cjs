@@ -399,7 +399,151 @@ async function main() {
     throw new Error('MD_WORK_ENDPOINT is not configured (hint: or write JSON into HIVE_ROOT/hire-requests/<id>.json)');
   }
 
-  console.error('Unknown command. Supported: report, handback, remember, memory search, skill propose|list|write, mail send, mail inbox, hook, hire');
+  if (cmd === 'org') {
+    const sub = args[1] || '';
+    const callerId = (process.env.MD_WORKER_ID || process.env.AGENT_ID || '').trim();
+    if (!callerId) {
+      console.error('Error: MD_WORKER_ID (or AGENT_ID) is required to run "md-work org"');
+      process.exit(2);
+    }
+    if (!endpoint || !token) {
+      throw new Error('MD_WORK_ENDPOINT is not configured');
+    }
+    const parseOrgFlags = (argv, boolFlags) => {
+      const flags = {};
+      for (let i = 0; i < argv.length; i += 1) {
+        const a = argv[i];
+        if (!a.startsWith('--')) continue;
+        const eq = a.indexOf('=');
+        if (eq > 0) {
+          flags[a.slice(2, eq)] = a.slice(eq + 1);
+          continue;
+        }
+        const k = a.slice(2);
+        const next = argv[i + 1];
+        if (boolFlags.has(k)) {
+          if (next === 'true' || next === 'false' || next === '1' || next === '0') {
+            flags[k] = next;
+            i += 1;
+          } else {
+            flags[k] = true;
+          }
+          continue;
+        }
+        if (next === undefined || next.startsWith('--')) {
+          console.error(`Error: flag "--${k}" requires a value`);
+          process.exit(2);
+        }
+        flags[k] = next;
+        i += 1;
+      }
+      return flags;
+    };
+    const clearable = (v) => {
+      if (v === undefined) return undefined;
+      const s = String(v).trim();
+      return !s || s.toLowerCase() === 'none' ? null : s;
+    };
+    const splitCsvClearable = (v) => {
+      if (v === undefined) return undefined;
+      const s = String(v).trim();
+      if (!s || s.toLowerCase() === 'none') return null;
+      return s.split(',').map((x) => x.trim()).filter(Boolean);
+    };
+
+    if (sub === 'list') {
+      const res = await postJson(endpoint, '/work/org/list', token, { from: callerId }, 15_000);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    if (sub === 'dept' || sub === 'department') {
+      const action = (args[2] || '').toLowerCase();
+      if (action === 'list') {
+        const res = await postJson(endpoint, '/work/org/list', token, { from: callerId }, 15_000);
+        console.log(JSON.stringify({ ok: res.ok, departments: res.departments ?? [] }, null, 2));
+        return;
+      }
+      if (action === 'delete' || action === 'remove') {
+        const flags = parseOrgFlags(args.slice(3), new Set(['confirm']));
+        const id = flags.id || '';
+        if (!id) {
+          console.error('Usage: md-work org dept delete --id <deptId> --confirm');
+          process.exit(2);
+        }
+        const res = await postJson(endpoint, '/work/org/departments', token, {
+          from: callerId,
+          action: 'delete',
+          id,
+          confirm: flags.confirm === true || flags.confirm === 'true' || flags.confirm === '1'
+        }, 15_000);
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      if (action === 'create' || action === 'update' || action === 'upsert') {
+        const flags = parseOrgFlags(args.slice(3), new Set(['force']));
+        const rawLead = flags.lead ?? flags['lead-id'];
+        const rawDesc = flags.description ?? flags.desc;
+        const rawRepo = flags.repo ?? flags['repo-path'];
+        const rawBranch = flags.branch ?? flags['base-branch'];
+        const rawPrefix = flags.prefix ?? flags['worktree-prefix'];
+        const rawScopes = flags['write-scopes'] ?? flags.scopes;
+        const members = typeof flags.members === 'string'
+          ? flags.members.split(',').map((s) => s.trim()).filter(Boolean)
+          : undefined;
+        const payload = {
+          from: callerId,
+          action,
+          id: flags.id || undefined,
+          name: flags.name || undefined,
+          description: clearable(rawDesc),
+          leadId: clearable(rawLead),
+          repoPath: clearable(rawRepo),
+          baseBranch: clearable(rawBranch),
+          worktreePrefix: clearable(rawPrefix),
+          writeScopes: splitCsvClearable(rawScopes),
+          members,
+          force: flags.force === true || flags.force === 'true' || flags.force === '1' ? true : undefined
+        };
+        const res = await postJson(endpoint, '/work/org/departments', token, payload, 15_000);
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      console.error('Usage: md-work org dept <list|create|update|upsert|delete> --id <slug> --name "<Name>" [--lead <agentId|none>] [--description "<text|none>"] [--members <id1,id2,...>] [--repo "<path|none>"] [--branch <name|none>] [--prefix <prefix|none>] [--write-scopes <g1,g2|none>] [--confirm] [--force]');
+      process.exit(2);
+    }
+    if (sub === 'assign' || sub === 'move') {
+      const flags = parseOrgFlags(args.slice(2), new Set(['force']));
+      const agentId = flags.agent || flags.id || undefined;
+      const agentIds = typeof flags.agents === 'string'
+        ? flags.agents.split(',').map((s) => s.trim()).filter(Boolean)
+        : undefined;
+      if (agentId && agentIds && agentIds.length > 0) {
+        console.error('Error: specify either --agent or --agents, not both');
+        process.exit(2);
+      }
+      if (!agentId && (!agentIds || agentIds.length === 0)) {
+        console.error('Usage: md-work org assign (--agent <id> | --agents <id1,id2,...>) [--department <deptId|none>] [--parent <parentId|none>] [--tier member|lead] [--force]');
+        process.exit(2);
+      }
+      const rawDept = flags.department ?? flags.dept ?? flags['department-id'];
+      const rawParent = flags.parent ?? flags['parent-id'];
+      const payload = {
+        from: callerId,
+        ...(agentIds && agentIds.length > 0 ? { agentIds } : { agentId }),
+        ...(rawDept !== undefined ? { departmentId: clearable(rawDept) } : {}),
+        ...(rawParent !== undefined ? { parentId: clearable(rawParent) } : {}),
+        ...(flags.tier !== undefined ? { tier: flags.tier } : {}),
+        ...(flags.force === true || flags.force === 'true' || flags.force === '1' ? { force: true } : {})
+      };
+      const res = await postJson(endpoint, '/work/org/assign', token, payload, 15_000);
+      console.log(JSON.stringify(res, null, 2));
+      return;
+    }
+    console.error('Usage: md-work org <list | dept <list|create|update|upsert|delete> | assign>');
+    process.exit(2);
+  }
+
+  console.error('Unknown command. Supported: report, handback, remember, memory search, skill propose|list|write, mail send, mail inbox, hook, hire, org');
   process.exit(2);
 }
 

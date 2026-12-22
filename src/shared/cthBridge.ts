@@ -1,4 +1,5 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
+import type { AgentTier, HiveDepartment, HiveLeadConfig } from './orgHierarchy';
 import type { WebAccessConfigPatch, WebAccessStatus } from './webAccess';
 export type { WebAccessConfig, WebAccessConfigPatch, WebAccessHost, WebAccessStatus, WebBindMode, WebBootstrapPayload, WebCompanyInfo, WebHostKind } from './webAccess';
 
@@ -1467,6 +1468,24 @@ export function createCthBridge(transport: CthTransport) {
     const listener = (_e: CthIpcEvent, payload: { id: string }) => cb(payload);
     ipcRenderer.on('hive:agentArchived', listener);
     return () => ipcRenderer.removeListener('hive:agentArchived', listener);
+  },
+  /** A MAIN-initiated org hierarchy change (e.g. orchestrator created a department or
+   *  reassigned existing employees via `md-work org`) — syncs Zustand agents + org tree live. */
+  onHiveOrgChanged: (
+    cb: (payload: {
+      departments: HiveDepartment[];
+      agents: Array<{
+        id: string;
+        parentId?: string | null;
+        departmentId?: string | null;
+        tier?: AgentTier;
+        leadConfig?: HiveLeadConfig | null;
+      }>;
+    }) => void
+  ): (() => void) => {
+    const listener = (_e: CthIpcEvent, payload: Parameters<typeof cb>[0]) => cb(payload);
+    ipcRenderer.on('hive:orgChanged', listener);
+    return () => ipcRenderer.removeListener('hive:orgChanged', listener);
   },
   /** Register a listener for terminal work-order handoffs (#53) — hive mail to a
    *  hookless provider that can't drain an inbox; the renderer types it into the
