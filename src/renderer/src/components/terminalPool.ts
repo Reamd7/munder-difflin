@@ -685,11 +685,13 @@ export function terminalScreenLines(ptyId: string, grid?: { cols: number; rows: 
 /** Main's question while it submits into this pty (autosend): the screen,
  *  when drawn at the process grid, and whether a person's draft or menu holds
  *  the input line. A pty with no pooled terminal has no person's draft. */
-export function answerTerminalProbe(req: { ptyId: string; cols: number; rows: number }): { lines: string[] | null; safe: boolean; pooled: boolean } {
+export function answerTerminalProbe(req: { ptyId: string; cols: number; rows: number }): { lines: string[] | null; safe: boolean; pooled: boolean; opened: boolean } {
+  const entry = pool.get(req.ptyId);
   return {
     lines: terminalScreenLines(req.ptyId, { cols: req.cols, rows: req.rows }),
     safe: isTerminalAutomationSafe(req.ptyId),
-    pooled: pool.has(req.ptyId)
+    pooled: !!entry,
+    opened: entry?.opened === true
   };
 }
 

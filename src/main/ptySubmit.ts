@@ -22,6 +22,7 @@ import {
   inputBoxText,
   PTY_FINAL_WAIT_MS,
   PTY_PROOF_POLL_MS,
+  PROMPT_TAKEN_EVENTS,
   promptOnScreen,
   promptTail,
   submitEncodingFor,
@@ -47,6 +48,9 @@ export interface PtySubmitRequest {
   settleMs?: number;
   /** The text is already in the box: press the key only. */
   pressOnly?: boolean;
+  /** Explicit operator "Press Return" click on a stuck head: allows pressing on
+   *  an opened non-box TUI where automatic retries stay silent. */
+  forcePress?: boolean;
   /** The agent was idle when this was sent (false for "Send now" mid turn). */
   idle?: boolean;
   /** A person's words (QueuedMessage.person), for main/founderTurn.ts. */
@@ -56,8 +60,10 @@ export interface PtySubmitRequest {
 }
 
 /** The renderer's answer about one terminal. `lines` is null unless the
- *  terminal's grid equals the process grid it was asked with. */
-export interface TerminalProbe { lines: string[] | null; safe: boolean; pooled: boolean }
+ *  terminal's grid equals the process grid it was asked with. `pooled` means
+ *  an xterm exists in the pool (pre-warmed or opened); `opened` means a user
+ *  has actually mounted it on screen. */
+export interface TerminalProbe { lines: string[] | null; safe: boolean; pooled: boolean; opened?: boolean }
 
 export interface PtyInfo { pid: number; cols: number; rows: number; hasOutput: boolean; startedAt: number }
 
@@ -125,6 +131,10 @@ const REMOTE_MENU_RE = /Esc to continue/;
 export const COMPACT_HOLD_MAX_MS = 10 * 60_000;
 /** Codex holds this long in a row are logged once more, as stuck. */
 export const CODEX_HOLD_ALERT_MS = 5 * 60_000;
+/** How long an opened non-Claude terminal with `lines: null` (e.g. a 150ms
+ *  resize coalescer mismatch or a detached terminal whose grid differs from a
+ *  Web viewer) holds `earlierSendClear` before unblocking. */
+export const UNREADABLE_OPENED_HOLD_MS = 2_000;
 /** A Codex launch turn not begun (no SessionStart or prompt from this process) holds a queued send this long from the
  *  start, then it is typed as before: a Codex with no launch prompt, or whose hooks do not reach us, would wait for good. */
 export const CODEX_LAUNCH_WAIT_MS = 120_000;
@@ -138,7 +148,7 @@ export class PtySubmitter {
   private typedAts = new Map<string, number>();
   /** Per terminal, the last text that ended with no proof, while it may still sit in the box (R7). `withdrawn`: its
    *  row was crossed out, so it never gets an Enter; the next send still waits while it is in the box. */
-  private unproved = new Map<string, { pid: number; text: string; key: string; typedAt: number; pressed: boolean; withdrawn?: boolean }>();
+  private unproved = new Map<string, { pid: number; text: string; key: string; typedAt: number; completedAt: number; pressed: boolean; withdrawn?: boolean; unreadableSince?: number }>();
   /** The queued messages main has been handed and has not finished, by QueuedMessage.id. */
   private flying = new Map<string, PtySubmitRequest>();
   /** Those whose row was crossed out while main had them: never typed from then on, and never pressed. */
@@ -227,7 +237,7 @@ export class PtySubmitter {
       had = true;
       const left = this.unproved.get(ptyId);
       if (left && left.text === last.text) left.withdrawn = true;
-      else this.unproved.set(ptyId, { pid: last.pid, text: last.text, key: last.key, typedAt: last.typedAt, pressed: false, withdrawn: true });
+      else this.unproved.set(ptyId, { pid: last.pid, text: last.text, key: last.key, typedAt: last.typedAt, completedAt: this.now(), pressed: false, withdrawn: true });
     }
     return had;
   }
@@ -271,7 +281,7 @@ export class PtySubmitter {
         // ended, with the proof late or lost to the caller: typing it again would
         // run the same request twice.
         const typedAt = this.typedAts.get(req.ptyId);
-        if (typedAt !== undefined && this.deps.proof.promptSeen(req.agentId, typedAt, promptTail(req.text))) {
+        if (typedAt !== undefined && this.promptTakenBeforeReplacement(req.provider, req.agentId, typedAt, now?.startedAt, promptTail(req.text))) {
           this.deps.log({ kind: 'pty-submit', agentId: req.agentId ?? null, ptyId: req.ptyId, provider: req.provider, source: req.source, pressOnly: true, presses: 0, proof: 'hook', outcome: 'submitted', ms: 0 });
           return { outcome: 'submitted', proof: 'hook', presses: 0, ms: 0 };
         }
@@ -392,7 +402,24 @@ export class PtySubmitter {
         // A press alone, a beat after a stuck delivery, presses only on our own
         // text: the box may since hold a person's. Codex checks its composer
         // below; a terminal never opened holds no person's text.
-        if (req.pressOnly && req.provider !== 'codex' && p.pooled && !(p.lines && submitStillPending(p.lines, req.text) === true)) return false;
+        // - Claude keeps the strict guard on every pooled terminal (including
+        //   pre-warmed gridSized ones), never pressing into an empty box or draft.
+        // - Non-Claude engines refuse whenever a readable box shows our text
+        //   is absent, and on an OPENED terminal (`p.opened`) also refuse
+        //   AUTOMATIC retries when the box cannot be confirmed to hold our text
+        //   (prevents blind Enters into an open menu/dialog/cleared box), while
+        //   still honoring an explicit operator "Press Return" (`forcePress`).
+        if (req.pressOnly && req.provider !== 'codex') {
+          const opened = p.opened ?? p.pooled;
+          if (p.lines) {
+            const pending = submitStillPending(p.lines, req.text);
+            if (pending === false) return false;
+            if (req.provider === 'claude' && p.pooled && pending !== true) return false;
+            if (req.provider !== 'claude' && opened && !req.forcePress && pending !== true) return false;
+          } else if (req.provider === 'claude' ? p.pooled : (opened && !req.forcePress)) {
+            return false;
+          }
+        }
         return this.codexScreenOk(req, p, 'press');
       },
       ...(req.provider === 'codex' ? { stillPending: codexStillPending } : {})
@@ -411,7 +438,7 @@ export class PtySubmitter {
     // the box. Unless the CLI took it before the cross reached here: then it went, and the outcome says so.
     if (this.isWithdrawn(req) && result.outcome !== 'submitted') {
       const left = began || req.pressOnly === true;
-      if (left) this.unproved.set(req.ptyId, { pid: info.pid, text: req.text, key: encoding.key, typedAt: this.now() - result.ms, pressed: false, withdrawn: true });
+      if (left) this.unproved.set(req.ptyId, { pid: info.pid, text: req.text, key: encoding.key, typedAt: this.now() - result.ms, completedAt: this.now(), pressed: false, withdrawn: true });
       return this.withdrawnEnd(req, { presses: result.presses, ms: result.ms, left });
     }
     if (!req.pressOnly && result.outcome !== 'held') {
@@ -423,7 +450,7 @@ export class PtySubmitter {
     if (!req.pressOnly && result.outcome !== 'held') {
       this.typedPids.set(req.ptyId, info.pid);
       this.typedAts.set(req.ptyId, this.now() - result.ms);
-      if (result.outcome === 'unconfirmed' && !encoding.slash) this.unproved.set(req.ptyId, { pid: info.pid, text: req.text, key: encoding.key, typedAt: this.now() - result.ms, pressed: false });
+      if (result.outcome === 'unconfirmed' && !encoding.slash) this.unproved.set(req.ptyId, { pid: info.pid, text: req.text, key: encoding.key, typedAt: this.now() - result.ms, completedAt: this.now(), pressed: false });
       else this.unproved.delete(req.ptyId);
     }
     // Never the text, never the tail. A draft or a hold is retried on every
@@ -455,8 +482,11 @@ export class PtySubmitter {
     });
     if (req.source === 'remote-control' && result.outcome !== 'held') await this.leaveRemoteMenu(req, grid);
     if (req.settleMs && result.outcome !== 'held') await this.sleep(req.settleMs);
-    // A hold says why, as the log does.
-    return result.outcome === 'held' ? { ...result, reason: heldWhy } : result;
+    const rewrittenTail = req.text !== originalText ? promptTail(req.text) : undefined;
+    // A hold says why, as the log does. Never logged; returned over local IPC so
+    // the renderer's session check matches file-backed Antigravity messages too.
+    const out: SubmitResult = result.outcome === 'held' ? { ...result, reason: heldWhy } : result;
+    return rewrittenTail && out.outcome !== 'held' ? { ...out, typedTail: rewrittenTail } : out;
   }
 
   /**
@@ -486,31 +516,123 @@ export class PtySubmitter {
     }
   }
 
+  /** Did the CLI report taking a prompt since `since`? Antigravity never emits
+   *  UserPromptSubmit (its prompt-taken hook is PreInvocation, with no text). */
+  private promptTakenSince(provider: AgentProvider, agentId: string | undefined, since: number, tail: string): boolean {
+    if (this.deps.proof.promptSeen(agentId, since, tail)) return true;
+    return provider === 'antigravity' && this.deps.proof.eventSeen(agentId, since, PROMPT_TAKEN_EVENTS);
+  }
+
+  /** For F30 (pressOnly after process exit/replacement): a replacement process's
+   *  own `-i` startup PreInvocation (at >= replacedAt) never proves the dead
+   *  process took our text. Only a tail-matched UserPromptSubmit or an
+   *  Antigravity PreInvocation strictly before the replacement started counts. */
+  private promptTakenBeforeReplacement(
+    provider: AgentProvider,
+    agentId: string | undefined,
+    typedAt: number,
+    replacedAt: number | undefined,
+    tail: string
+  ): boolean {
+    if (this.deps.proof.promptSeen(agentId, typedAt, tail)) return true;
+    if (provider !== 'antigravity') return false;
+    const at = this.deps.proof.lastEventAt(agentId, 'PreInvocation');
+    return at > 0 && at >= typedAt && (replacedAt === undefined || at < replacedAt);
+  }
+
   /**
    * R7 (Pam, round 6). A send that ended with no proof can still sit in the
    * input box, and the next one was typed onto it: one Enter sent both as one
    * prompt with no break. Before typing, that text, when the screen shows it
    * still there, gets one Enter. False while it stays: nothing is typed onto
-   * it, and the queue tries again on its next pass. A screen that cannot be
-   * read, or a box without it, types as before.
+   * it, and the queue tries again on its next pass.
+   *
+   * Claude keeps the strict box-empty / UserPromptSubmit proof (Pam b8r6), and
+   * Codex keeps strict codexStillPending (a covered popup/choice list returns
+   * null and MUST stay held, never deleting `unproved`). Other providers
+   * (Antigravity, OMP, etc.) may never emit UserPromptSubmit, may not draw
+   * Claude's two-rule box, or may run in an unopened background terminal with
+   * `lines: null`: for non-withdrawn sends there, hold when the earlier text is
+   * seen in the box or while an opened terminal has a transient resize mismatch
+   * (`lines === null && opened`), and otherwise clear instead of deadlocking.
    */
   private async earlierSendClear(req: PtySubmitRequest, info: PtyInfo, grid: { cols: number; rows: number }): Promise<boolean> {
     const left = this.unproved.get(req.ptyId);
     if (!left) return true;
     if (left.pid !== info.pid) { this.unproved.delete(req.ptyId); return true; }
+    const stillPendingFn = req.provider === 'codex' ? codexStillPending : submitStillPending;
     const inBox = async (): Promise<boolean | null> => {
       const lines = (await this.deps.probe(req.ptyId, grid).catch(() => null))?.lines;
-      return lines ? submitStillPending(lines, left.text) : null;
+      return lines ? stillPendingFn(lines, left.text) : null;
     };
-    // Never typed onto text in the box (Pam b8r6, cycle 6: B went in after A, one prompt). The earlier send is
-    // let go only when its CLI reported it, or the box is seen empty; with no window, nobody can see a box.
-    if (this.deps.proof.promptSeen(req.agentId, left.typedAt, promptTail(left.text))) { this.unproved.delete(req.ptyId); return true; }
+    const tail = promptTail(left.text);
+    // Exact tail-matched UserPromptSubmit proves the CLI took `left` (even if
+    // withdrawn). For Antigravity (promptless hooks), a non-withdrawn send is
+    // cleared by a PreInvocation since typedAt, or by a Stop well after the
+    // unconfirmed submit finished (covers a missed PreInvocation without
+    // tripping on a stale prior-turn PostInvocation).
+    if (this.deps.proof.promptSeen(req.agentId, left.typedAt, tail)) {
+      this.unproved.delete(req.ptyId);
+      return true;
+    }
+    if (!left.withdrawn && req.provider === 'antigravity'
+      && (this.deps.proof.eventSeen(req.agentId, left.typedAt, PROMPT_TAKEN_EVENTS)
+        || this.deps.proof.eventSeen(req.agentId, left.completedAt + PTY_FINAL_WAIT_MS, ['Stop']))) {
+      this.unproved.delete(req.ptyId);
+      return true;
+    }
     const seen = await this.deps.probe(req.ptyId, grid).catch(() => null);
     if (seen === undefined) { this.unproved.delete(req.ptyId); return true; }
-    const raw = seen?.lines ? inputBoxText(seen.lines) : null;
-    if (raw !== null && inputBoxEmpty(raw)) { this.unproved.delete(req.ptyId); return true; }
-    // Something else in the box, or a box that cannot be read: held. Ours gets its one Enter below.
-    if (raw === null || !boxHoldsTail(raw, left.text, 'in')) return false;
+    // Renderer probe timed out: keep unproved intact and retry on the next pass.
+    if (seen === null) return false;
+    if (req.provider === 'codex') {
+      // Codex uses codexStillPending (its last two rules are the header box).
+      // A covered composer (popup/choice list/startup) or unreadable screen
+      // returns null and MUST remain held without deleting `unproved`.
+      if (!seen.lines) return false;
+      const pending = codexStillPending(seen.lines, left.text);
+      if (pending === false) { this.unproved.delete(req.ptyId); return true; }
+      if (pending !== true) return false;
+    } else {
+      const raw = seen.lines ? inputBoxText(seen.lines) : null;
+      if (seen.lines) left.unreadableSince = undefined;
+      if (raw !== null && inputBoxEmpty(raw)) { this.unproved.delete(req.ptyId); return true; }
+      const holdsEarlier = raw !== null && boxHoldsTail(raw, left.text, 'in');
+      if (!holdsEarlier) {
+        if (req.provider === 'claude') return false;
+        // Withdrawn text must NEVER be typed onto when a non-empty box is
+        // visible (`raw !== null`), nor cleared on an unread screen without
+        // proof. On a non-box TUI (`seen.lines && raw === null`), only a later
+        // prompt-taken hook or a Stop well after completedAt (never a stale
+        // prior-turn PostInvocation) proves the box moved on.
+        if (left.withdrawn) {
+          if (seen.lines && raw === null
+            && (this.deps.proof.eventSeen(req.agentId, left.completedAt, PROMPT_TAKEN_EVENTS)
+              || this.deps.proof.eventSeen(req.agentId, left.completedAt + PTY_FINAL_WAIT_MS, ['Stop']))) {
+            this.unproved.delete(req.ptyId);
+            return true;
+          }
+          return false;
+        }
+        // OpenCode (`openCodeBox`) and Gemini draw dedicated input boxes where
+        // a readable non-empty `raw` genuinely holds text (clipped leftover or
+        // human draft), never a markdown divider in transcript output.
+        if (raw !== null && (req.provider === 'opencode' || req.provider === 'gemini')) return false;
+        // An opened terminal with `lines: null` is often a transient 150ms
+        // resize mismatch: hold up to UNREADABLE_OPENED_HOLD_MS so R7 survives
+        // resize, without permanently deadlocking a detached multi-client pane.
+        const opened = seen.opened ?? seen.pooled;
+        if (!seen.lines && opened) {
+          left.unreadableSince ??= this.now();
+          if (this.now() - left.unreadableSince < UNREADABLE_OPENED_HOLD_MS) return false;
+        }
+        // Otherwise: either an unopened (or long-detached) terminal or a
+        // non-two-rule TUI whose box does not hold our earlier text. Clear so
+        // the queue moves.
+        this.unproved.delete(req.ptyId);
+        return true;
+      }
+    }
     // Crossed out: never pressed; the next send waits until the person clears it or the CLI takes it.
     if (left.pressed || left.withdrawn || this.deps.inputHeld?.(req.agentId)) return false;
     const p = await this.deps.probe(req.ptyId, grid).catch(() => null);
@@ -519,10 +641,9 @@ export class PtySubmitter {
     if (!res.ok) return false;
     left.pressed = true;
     const pressedAt = this.now();
-    const tail = promptTail(left.text);
     while (this.now() - pressedAt < PTY_FINAL_WAIT_MS) {
       await this.sleep(PTY_PROOF_POLL_MS);
-      const hook = this.deps.proof.promptSeen(req.agentId, left.typedAt, tail);
+      const hook = this.promptTakenSince(req.provider, req.agentId, left.typedAt, tail);
       if (hook || (await inBox()) === false) {
         this.unproved.delete(req.ptyId);
         this.deps.log({ kind: 'pty-submit', agentId: req.agentId ?? null, ptyId: req.ptyId, provider: req.provider, source: req.source, earlier: true, pressOnly: true, presses: 1, proof: hook ? 'hook' : 'screen', outcome: 'submitted', ms: this.now() - pressedAt });
@@ -583,7 +704,10 @@ export class PtySubmitter {
 
   private async readyNow(req: PtySubmitRequest, info: PtyInfo, elapsed: number): Promise<string | null> {
     if (req.provider !== 'claude') {
-      return terminalReadyToReceive(info.hasOutput, elapsed, req.provider) ? 'settle' : null;
+      // Only honor prior process age once output has been seen; a silent
+      // process still gets the full per-submit wait window before fallback.
+      const settledFor = info.hasOutput ? Math.max(elapsed, Math.max(0, this.now() - info.startedAt)) : elapsed;
+      return terminalReadyToReceive(info.hasOutput, settledFor, req.provider) ? 'settle' : null;
     }
     const p = await this.deps.probe(req.ptyId, { cols: info.cols, rows: info.rows }).catch(() => null);
     if (p?.lines) {
@@ -760,7 +884,9 @@ function validProbe(v: unknown): TerminalProbe | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const lines = Array.isArray(o.lines) && o.lines.every((l) => typeof l === 'string') ? (o.lines as string[]) : null;
-  return { lines, safe: o.safe === true, pooled: o.pooled === true };
+  const pooled = o.pooled === true;
+  const opened = typeof o.opened === 'boolean' ? o.opened : pooled;
+  return { lines, safe: o.safe === true, pooled, opened };
 }
 
 /** The main inbox nudge's memory of its last delivery to one terminal. */

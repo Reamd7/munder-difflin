@@ -14,7 +14,7 @@
  *    or the prompt's hook was lost: never typed again by itself, the row asks. */
 export async function deliverWithAcknowledgement(
   send: () => Promise<unknown>,
-  acknowledge: (proved: boolean) => void
+  acknowledge: (proved: boolean, typedTail?: string) => void
 ): Promise<boolean | 'held' | 'behind' | 'stuck' | 'gone' | 'moved'> {
   try {
     const result = await send();
@@ -22,7 +22,8 @@ export async function deliverWithAcknowledgement(
     if (outcome === 'held' && (result as { behind?: unknown }).behind === true) return 'behind';
     if (outcome === 'unconfirmed' && (result as { moved?: unknown }).moved === true) return 'moved';
     if (outcome === 'held' || outcome === 'stuck' || outcome === 'gone') return outcome;
-    acknowledge(provedByAgent(result));
+    const rawTail = (result as { typedTail?: unknown } | undefined)?.typedTail;
+    acknowledge(provedByAgent(result), typeof rawTail === 'string' && rawTail ? rawTail : undefined);
     return true;
   } catch {
     return false;
@@ -247,6 +248,27 @@ export function stuckHeadsReleasedBy(
     const stuck = q[0]?.stuck;
     if (!stuck || stuck.agentId !== fromAgent || now < stuck.typedAt) continue;
     if (matches(tail, stuck.tail)) out.push({ queueId, messageId: q[0].id });
+  }
+  return out;
+}
+
+/** The stuck heads released by a prompt-taken hook that carries no text
+ *  (Antigravity's PreInvocation): the head was typed into `fromAgent` before
+ *  `now`, so the CLI has moved on to a prompt and the queue may resume.
+ *  Never releases `moved` (trigger-prompt-058: Enter may have answered a dialog
+ *  so a resumed turn's PreInvocation proves nothing) or `boxGone` (F30: a
+ *  restarted process's `-i` boot PreInvocation proves nothing). */
+export function stuckHeadsReleasedByPromptless(
+  queues: Record<string, ReadonlyArray<{ id: string; stuck?: { agentId: string; typedAt: number; tail: string; moved?: boolean; boxGone?: boolean } }>>,
+  fromAgent: string | undefined,
+  now: number
+): Array<{ queueId: string; messageId: string }> {
+  if (!fromAgent) return [];
+  const out: Array<{ queueId: string; messageId: string }> = [];
+  for (const [queueId, q] of Object.entries(queues)) {
+    const stuck = q[0]?.stuck;
+    if (!stuck || stuck.agentId !== fromAgent || stuck.moved || stuck.boxGone || now < stuck.typedAt) continue;
+    out.push({ queueId, messageId: q[0].id });
   }
   return out;
 }

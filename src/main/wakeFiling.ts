@@ -99,7 +99,7 @@ export class WakeFiling {
    * the box: it is not read then, the wake remembered from the typing is
    * used). A text that is not a wake matters only when a wake is in the box.
    */
-  noteTyped(agentId: string | undefined, text: string, result: Pick<SubmitResult, 'outcome' | 'ms'>, pressOnly = false): void {
+  noteTyped(agentId: string | undefined, text: string, result: Pick<SubmitResult, 'outcome' | 'ms' | 'moved'>, pressOnly = false): void {
     if (!agentId) return;
     const box = this.inBox.get(agentId);
     if (pressOnly) {
@@ -107,6 +107,13 @@ export class WakeFiling {
       if (result.outcome === 'gone') {
         // The process that held the text is gone, and the box with it.
         this.inBox.delete(agentId);
+      } else if (result.outcome === 'unconfirmed' && result.moved === true) {
+        // trigger-prompt-058: the press may have answered a dialog and let an
+        // earlier turn resume. Never park in `awaiting` where the resumed turn's
+        // next PreInvocation would auto-prove it and file unread mail.
+        this.inBox.delete(agentId);
+        this.name(agentId, box.named);
+        this.doubt.set(agentId, [...(this.doubt.get(agentId) ?? []), { ...box, typedAt: this.now() - result.ms, proved: false }]);
       } else if (result.outcome === 'submitted' || result.outcome === 'unconfirmed') {
         this.submitted(agentId, { ...box, typedAt: this.now() - result.ms, proved: result.outcome === 'submitted' });
       }
@@ -129,6 +136,14 @@ export class WakeFiling {
       wake.named = [...new Set([...box.named, ...wake.named])];
     }
     if (result.outcome === 'stuck') { this.inBox.set(agentId, wake); return; }
+    if (result.outcome === 'unconfirmed' && result.moved === true) {
+      // trigger-prompt-058: keep in doubt for human retry or tail-matched UserPromptSubmit,
+      // never in awaiting where a resumed turn's PreInvocation would file unread mail.
+      this.inBox.delete(agentId);
+      this.name(agentId, wake.named);
+      this.doubt.set(agentId, [...(this.doubt.get(agentId) ?? []), wake]);
+      return;
+    }
     this.submitted(agentId, wake);
   }
 
@@ -198,6 +213,10 @@ export class WakeFiling {
     // is not: an Enter that answered a dialog lets the agent work again, and its own text was lost
     // (trigger-prompt-058, god, 9 Nov 2026: a trigger's mail filed as settled though it never ran).
     if (event === 'PreInvocation') {
+      // Promote a stuck wake sitting in `inBox` (mirroring UserPromptSubmit above)
+      // so the turn end files its inbox mail instead of re-announcing a duplicate wake.
+      const box = this.inBox.get(agentId);
+      if (box && at >= box.typedAt) this.submitted(agentId, { ...box, typedAt: at, proved: true });
       for (const w of this.awaiting.get(agentId) ?? []) {
         if (!w.proved) { w.proved = true; this.name(agentId, w.named); }
       }

@@ -135,8 +135,8 @@ export class WebAccessManager {
     });
   }
 
-  emitPtyEvent(channel: string, payload: unknown): void {
-    this.internalBridge.emitPtyEvent(channel, payload);
+  emitPtyEvent(channel: string, payload: unknown): boolean {
+    return this.internalBridge.emitPtyEvent(channel, payload);
   }
 
   async start(): Promise<void> {

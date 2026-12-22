@@ -17,6 +17,13 @@ import { evaluateWebInvokePolicy, shouldForwardBroadcastToWeb } from './webPolic
 
 const MAX_CLIENT_BUFFERED_BYTES = 4 * 1024 * 1024; // 4 MiB backpressure cap
 const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;     // 16 MiB (e.g. file upload/drop)
+/** Matches TerminalProbes' 300ms timeout: a Web client whose reply arrives past
+ *  this deadline already caused a `screen-unread` timeout and MUST NOT reset its
+ *  miss counter or un-suspend itself. After 2 consecutive timed-out probe windows
+ *  (background/locked phone, high WAN RTT, or stalled browser), the client is
+ *  suspended from headless probing so it cannot deadlock the floor. */
+const PROBE_CLIENT_DEADLINE_MS = 300;
+const PROBE_MAX_CONSECUTIVE_MISSES = 2;
 
 export interface FloorInternalBridgeDeps {
   tap: IpcTapRegistry;
@@ -54,6 +61,16 @@ export class FloorInternalBridge {
   private wss: WebSocketServer | null = null;
   private port = 0;
   private readonly clients = new Map<WebSocket, string>();
+  /** Web clients that have actively mounted `onTerminalProbe` in `<App />`
+   *  (excludes clients still loading WebShell or crashed in RootBoundary). */
+  private readonly probeMounted = new Set<WebSocket>();
+  /** Mounted Web clients temporarily suspended after consecutive probe timeouts
+   *  (e.g. locked mobile tab or WAN RTT > 300ms); re-armed on a timely reply,
+   *  explicit probe re-mount, or active human `pty:write` (`wake !== false`). */
+  private readonly probeSuspended = new Set<WebSocket>();
+  private readonly probeMissed = new Map<WebSocket, number>();
+  private readonly probeLastTimeoutAt = new Map<WebSocket, number>();
+  private readonly probePending = new Map<WebSocket, Map<number, ReturnType<typeof setTimeout>>>();
   private nextClientSeq = 1;
   private unsubBroadcast: (() => void) | null = null;
   /** Deduplicate rapid identical `pty:data:*` frames when both `PtyManager.broadcastTap`
@@ -117,6 +134,7 @@ export class FloorInternalBridge {
     this.unsubBroadcast?.();
     this.unsubBroadcast = null;
     for (const [ws, cid] of this.clients) {
+      this.clearProbeState(ws);
       this.deps.ptyCoordinator?.detachWebClient(cid);
       try { ws.close(1001, 'Floor shutting down'); } catch { /* ignore */ }
     }
@@ -144,6 +162,7 @@ export class FloorInternalBridge {
     let count = 0;
     for (const [ws, cid] of this.clients) {
       count++;
+      this.clearProbeState(ws);
       this.deps.ptyCoordinator?.detachWebClient(cid);
       try {
         this.sendJson(ws, { type: 'kicked', reason });
@@ -154,11 +173,12 @@ export class FloorInternalBridge {
     return count;
   }
 
-  /** Forward an event emitted directly by `PtyManager` (covers headless/closed-window case). */
-  emitPtyEvent(channel: string, payload: unknown): void {
+  /** Forward an event emitted directly by `PtyManager` (covers headless/closed-window case).
+   *  Returns true only when at least one live Web client received it. */
+  emitPtyEvent(channel: string, payload: unknown): boolean {
     const now = Date.now();
     this.lastPtyFrame = { channel, payload, at: now };
-    this.broadcast(channel, [payload], true);
+    return this.broadcast(channel, [payload], true) > 0;
   }
 
   private isAuthorized(req: IncomingMessage): boolean {
@@ -233,6 +253,7 @@ export class FloorInternalBridge {
     this.clients.set(ws, clientId);
     this.deps.ptyCoordinator?.attachWebClient(clientId);
     const cleanup = () => {
+      this.clearProbeState(ws);
       if (this.clients.delete(ws)) {
         this.deps.ptyCoordinator?.detachWebClient(clientId);
       }
@@ -262,6 +283,22 @@ export class FloorInternalBridge {
     if (msg.type === 'send') {
       if (typeof msg.channel !== 'string') return;
       const args = Array.isArray(msg.args) ? msg.args.map((a) => decodeWireValue(a)) : [];
+      if (msg.channel === 'terminal:probe:ready') {
+        const ready = Boolean((args[0] as { ready?: unknown } | undefined)?.ready);
+        if (ready) {
+          this.probeMounted.add(ws);
+          this.probeSuspended.delete(ws);
+          this.probeMissed.delete(ws);
+          this.probeLastTimeoutAt.delete(ws);
+        } else {
+          this.clearProbeState(ws);
+        }
+        return;
+      }
+      if (msg.channel === 'terminal:probe:reply') {
+        const replyId = (args[0] as { id?: unknown } | undefined)?.id;
+        this.markProbeReplied(ws, typeof replyId === 'number' ? replyId : null);
+      }
       this.deps.tap.dispatchSend(msg.channel, args, { __webClientId: clientId });
       return;
     }
@@ -294,6 +331,14 @@ export class FloorInternalBridge {
           return;
         }
       }
+      // Only genuine human typing (`wake !== false`, after coordinator arbitration)
+      // re-arms probing on a previously suspended tab; automatic xterm DA1/CPR/OSC
+      // reports (`wake === false`) must never un-suspend a stalled/slow client.
+      if (msg.channel === 'pty:write' && args[2] !== false && this.probeMounted.has(ws)) {
+        this.probeSuspended.delete(ws);
+        this.probeMissed.delete(ws);
+        this.probeLastTimeoutAt.delete(ws);
+      }
       try {
         const result = await this.deps.tap.invoke(msg.channel, args, { __webClientId: clientId });
         this.sendJson(ws, { type: 'result', id, ok: true, value: encodeWireValue(result) });
@@ -304,16 +349,21 @@ export class FloorInternalBridge {
     }
   }
 
-  private broadcast(channel: string, args: unknown[], fromDirectPtyTap = false): void {
-    if (this.clients.size === 0) return;
-    if (!shouldForwardBroadcastToWeb(channel)) return;
+  private broadcast(channel: string, args: unknown[], fromDirectPtyTap = false): number {
+    if (this.clients.size === 0) return 0;
+    if (!shouldForwardBroadcastToWeb(channel)) return 0;
+    // Desktop probes are handled directly by the Desktop window; never mirror
+    // them via ipcTap to Web clients. Headless probes arrive via emitPtyEvent
+    // (`fromDirectPtyTap === true`) and go only to mounted, responsive clients.
+    const isTerminalProbe = channel === 'terminal:probe';
+    if (isTerminalProbe && !fromDirectPtyTap) return 0;
 
     // Avoid sending duplicate pty:data/exit when PtyManager emits directly AND
     // immediately calls wc.send() on the desktop window.
     if (!fromDirectPtyTap && (channel.startsWith('pty:data:') || channel.startsWith('pty:exit:'))) {
       const last = this.lastPtyFrame;
       if (last && last.channel === channel && last.payload === args[0] && Date.now() - last.at < 50) {
-        return;
+        return 0;
       }
     }
 
@@ -326,15 +376,74 @@ export class FloorInternalBridge {
     try {
       text = JSON.stringify(wire);
     } catch {
-      return;
+      return 0;
     }
     const isPtyStream = channel.startsWith('pty:data:');
+    const probeId = isTerminalProbe && args[0] && typeof args[0] === 'object'
+      ? (args[0] as { id?: unknown }).id
+      : undefined;
+    let sent = 0;
     for (const ws of this.clients.keys()) {
       if (ws.readyState !== WebSocket.OPEN) continue;
+      if (isTerminalProbe && (!this.probeMounted.has(ws) || this.probeSuspended.has(ws))) continue;
       // Drop high-volume PTY chunks for stalled mobile clients so main never backs up.
       if (isPtyStream && ws.bufferedAmount > MAX_CLIENT_BUFFERED_BYTES) continue;
-      try { ws.send(text); } catch { /* ignore */ }
+      try {
+        ws.send(text);
+        sent++;
+        if (isTerminalProbe && typeof probeId === 'number') this.trackProbePending(ws, probeId);
+      } catch { /* ignore */ }
     }
+    return sent;
+  }
+
+  private trackProbePending(ws: WebSocket, probeId: number): void {
+    let map = this.probePending.get(ws);
+    if (!map) { map = new Map(); this.probePending.set(ws, map); }
+    const existing = map.get(probeId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      map?.delete(probeId);
+      if (!this.probeMounted.has(ws)) return;
+      // Coalesce concurrent probes expiring during one brief GC blip into a
+      // single missed probe window so one 350ms pause never trips >=2 misses.
+      const now = Date.now();
+      const prevTimeout = this.probeLastTimeoutAt.get(ws) ?? 0;
+      if (now - prevTimeout < PROBE_CLIENT_DEADLINE_MS) return;
+      this.probeLastTimeoutAt.set(ws, now);
+      const misses = (this.probeMissed.get(ws) ?? 0) + 1;
+      this.probeMissed.set(ws, misses);
+      if (misses >= PROBE_MAX_CONSECUTIVE_MISSES) this.probeSuspended.add(ws);
+    }, PROBE_CLIENT_DEADLINE_MS);
+    timer.unref?.();
+    map.set(probeId, timer);
+  }
+
+  private markProbeReplied(ws: WebSocket, probeId: number | null): void {
+    if (probeId === null) return;
+    const map = this.probePending.get(ws);
+    const timer = map?.get(probeId);
+    // Late replies (arriving AFTER PROBE_CLIENT_DEADLINE_MS already expired and
+    // TerminalProbes already timed out as `screen-unread`) have no pending entry
+    // and MUST NOT reset misses or un-suspend a slow/throttled client.
+    if (!timer) return;
+    clearTimeout(timer);
+    map!.delete(probeId);
+    this.probeMissed.delete(ws);
+    this.probeLastTimeoutAt.delete(ws);
+    this.probeSuspended.delete(ws);
+  }
+
+  private clearProbeState(ws: WebSocket): void {
+    const map = this.probePending.get(ws);
+    if (map) {
+      for (const t of map.values()) clearTimeout(t);
+      this.probePending.delete(ws);
+    }
+    this.probeMounted.delete(ws);
+    this.probeSuspended.delete(ws);
+    this.probeMissed.delete(ws);
+    this.probeLastTimeoutAt.delete(ws);
   }
 
   private sendJson(ws: WebSocket, payload: WebRpcServerMessage): void {

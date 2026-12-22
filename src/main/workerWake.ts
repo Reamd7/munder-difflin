@@ -122,6 +122,8 @@ export function isTurnHook(event: string | undefined): boolean {
     case 'StopFailure':
     case 'SubagentStart':
     case 'SubagentStop':
+    case 'PreInvocation':
+    case 'PostInvocation':
       return true;
     default:
       return false;
@@ -243,7 +245,7 @@ export class WorkerWakeWatchdog {
     if (!agentId) return;
     this.questions.note(agentId, event, tool);
     this.hookSeenAt.set(agentId, at);
-    if (isTurnHook(event) && at > (this.lastTurnHookAt.get(agentId) ?? 0)) {
+    if (isTurnHook(event) && at >= (this.lastTurnHookAt.get(agentId) ?? 0)) {
       this.lastTurnHookAt.set(agentId, at);
       this.lastTurnHookEvent.set(agentId, event as string);
     }
@@ -280,12 +282,13 @@ export class WorkerWakeWatchdog {
   }
 
   /** The agent's hooks show a turn in progress: its newest turn hook is not
-   *  Stop or StopFailure and is under WORKER_WAKE_OPEN_TURN_MS old. */
+   *  Stop, StopFailure or PostInvocation (Antigravity's per-turn end) and is
+   *  under WORKER_WAKE_OPEN_TURN_MS old. */
   openTurn(agentId: string, now = Date.now()): boolean {
     const at = this.lastTurnHookAt.get(agentId) ?? 0;
     if (at <= 0 || now - at >= WORKER_WAKE_OPEN_TURN_MS) return false;
     const event = this.lastTurnHookEvent.get(agentId);
-    return event !== 'Stop' && event !== 'StopFailure';
+    return event !== 'Stop' && event !== 'StopFailure' && event !== 'PostInvocation';
   }
 
   /** The stall rule on everything known: the beat's telemetry evidence plus

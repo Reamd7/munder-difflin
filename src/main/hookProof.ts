@@ -42,7 +42,7 @@ interface AgentHooks {
  */
 const ASKS_PERSON = /permission|approve|approval|confirm|needs your/i;
 const QUIET = /waiting for your input|is idle|waiting for input/i;
-const ASK_CLOSED: ReadonlySet<string> = new Set(['PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'SessionStart']);
+const ASK_CLOSED: ReadonlySet<string> = new Set(['PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'SessionStart', 'PreInvocation', 'PostInvocation']);
 /** A Notification's words that ask the person, never the quiet one. */
 export function asksPerson(message: string | undefined): boolean {
   const m = (message ?? '').trim();

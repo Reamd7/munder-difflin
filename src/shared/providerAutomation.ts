@@ -450,6 +450,8 @@ export interface SubmitResult {
   /** Unconfirmed: the agent moved after our press and took no prompt. Its Enter may have answered something on the
    *  screen, or the prompt's own hook was lost: never typed again by itself; the person decides (trigger-prompt-058). */
   moved?: true;
+  /** Prompt tail of the text actually written when main rewrote it (e.g. Antigravity fileBackedMessage). Never logged. */
+  typedTail?: string;
 }
 
 export interface SubmitIo {
@@ -776,9 +778,15 @@ export function inputBoxEmpty(raw: string): boolean {
   return raw.replace(INPUT_CHROME, '') === '';
 }
 
+/** Wait up to this long for Antigravity's first PTY output before falling back
+ *  to ready: avoids dumping keystrokes at 400 ms into a cold-starting binary
+ *  while still preventing the 30 s hang when output stays silent. */
+export const ANTIGRAVITY_NO_OUTPUT_READY_MS = 3_000;
+
 /** Initial TUI output needs a short provider-specific settle before typing. */
 export function terminalReadySettleMs(provider: AgentProvider): number {
   switch (provider) {
+    case 'antigravity': return 1200;
     case 'kimi': return 650;
     case 'grok': return 500;
     case 'gemini': return 500;
@@ -802,6 +810,7 @@ export function terminalReadyToReceive(
   provider: AgentProvider
 ): boolean {
   if (provider === 'antigravity') {
+    if (hasOutput === false) return elapsedMs >= ANTIGRAVITY_NO_OUTPUT_READY_MS;
     return elapsedMs >= terminalReadySettleMs(provider);
   }
   return hasOutput !== false && elapsedMs >= terminalReadySettleMs(provider);

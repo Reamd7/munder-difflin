@@ -589,9 +589,10 @@ export class PtyManager {
   setDataHook(hook: ((id: string, data: string) => void) | undefined): void { this.dataHook = hook; }
 
   /** Optional tap notified on every PTY renderer-bound message (`pty:data:*`, `pty:exit:*`)
-   *  even if the Electron window is hidden or closed, used by the Web bridge. */
-  private broadcastTap?: (channel: string, payload: unknown) => void;
-  setBroadcastTap(fn: ((channel: string, payload: unknown) => void) | undefined): void { this.broadcastTap = fn; }
+   *  even if the Electron window is hidden or closed, used by the Web bridge.
+   *  Returns true only when a live remote/web consumer actually received it. */
+  private broadcastTap?: (channel: string, payload: unknown) => boolean | void;
+  setBroadcastTap(fn: ((channel: string, payload: unknown) => boolean | void) | undefined): void { this.broadcastTap = fn; }
 
   /** Optional host-level env defaults (e.g. auto-detected HTTP_PROXY/HTTPS_PROXY + NO_PROXY)
    *  merged beneath per-agent `opts.env` for every PTY spawn and CLI probe (`agy`, `claude`, `codex`, etc.). */
@@ -1241,7 +1242,7 @@ export class PtyManager {
     const wc = (owner && !owner.isDestroyed()) ? owner : this.webContents;
     if (!wc || wc.isDestroyed()) {
       if (this.broadcastTap) {
-        try { this.broadcastTap(channel, payload); return true; } catch { return false; }
+        try { return this.broadcastTap(channel, payload) === true; } catch { return false; }
       }
       return false;
     }

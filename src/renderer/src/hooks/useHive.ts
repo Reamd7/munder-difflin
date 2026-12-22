@@ -37,7 +37,7 @@ import { resolveResponder } from '../../../shared/responder';
 import { RESPONSE_STYLE_TAG, renderResponseStyle } from '../../../shared/responseStyle';
 import { acquireTerminal, resetTerminal, isTerminalAutomationSafe, terminalAutomationBlockFor } from '@/components/terminalPool';
 import { TURN_END_READING_MS, compactAwaited, decideContextTrigger } from '../../../shared/contextTriggerDecide';
-import { canDeliverToAgent, canSendNowMidTurn, deliverWithAcknowledgement, promptSeenSince, STUCK_MAX_AUTO_PRESSES, checkPrecondition, FORCE_COMPACT_CARRY_ON, forceCompactDue, statusAfterDelivery, statusWhenBreakerClears, stuckHeadAction, stuckHeadsReleasedBy } from './queueDelivery';
+import { canDeliverToAgent, canSendNowMidTurn, deliverWithAcknowledgement, promptSeenSince, STUCK_MAX_AUTO_PRESSES, checkPrecondition, FORCE_COMPACT_CARRY_ON, forceCompactDue, statusAfterDelivery, statusWhenBreakerClears, stuckHeadAction, stuckHeadsReleasedBy, stuckHeadsReleasedByPromptless } from './queueDelivery';
 import { forgetExitedTerminals } from '../../../shared/openQuestion';
 import { openQuestions } from '@/store/openQuestions';
 import { OFFICE_CAST, DEFAULT_CHARACTER } from '@/scene/office/castRoster';
@@ -140,7 +140,7 @@ async function submitToPty(
   ptyId: string,
   text: string,
   provider: AgentProvider,
-  opts: { agentId?: string; source: 'queue' | 'seed' | 'god-boot' | 'remote-control'; settleMs?: number; idle?: boolean; pressOnly?: boolean; person?: boolean; ref?: string }
+  opts: { agentId?: string; source: 'queue' | 'seed' | 'god-boot' | 'remote-control'; settleMs?: number; idle?: boolean; pressOnly?: boolean; forcePress?: boolean; person?: boolean; ref?: string }
 ): Promise<SubmitResult> {
   const res = await window.cth.submitToPty({ ptyId, text, provider, ...opts, settleMs: opts.settleMs ?? 250 });
   if (!res?.ok || !res.result) throw new Error(res?.error ?? `pty submit failed: ${ptyId}`);
@@ -162,8 +162,22 @@ function releaseStuckByProof(fromAgent: string | undefined, tail: string): void 
   }
 }
 
+/** Same for engines whose prompt-taken hook carries no text (Antigravity PreInvocation).
+ *  Returns the released message ids so boxed handoffs are only triggered when their own
+ *  stuck queue head was genuinely released (never on `moved`/`boxGone` or unrelated turns). */
+function releaseStuckByPromptless(fromAgent: string | undefined): Set<string> {
+  const st = useStore.getState();
+  const released = new Set<string>();
+  for (const { queueId, messageId } of stuckHeadsReleasedByPromptless(st.messageQueues, fromAgent, Date.now())) {
+    st.settleHumanSend(queueId, messageId, 'delivered');
+    st.removeQueuedMessage(queueId, messageId);
+    released.add(messageId);
+  }
+  return released;
+}
+
 /** A person's sends that left with no proof, per agent: a late prompt from the CLI still moves one to delivered. */
-const unproved = new Map<string, Array<{ queueId: string; messageId: string; tail: string }>>();
+const unproved = new Map<string, Array<{ queueId: string; messageId: string; tail: string; typedAt: number }>>();
 const UNPROVED_KEPT = 8;
 
 /** Per terminal, the queued send main is submitting now: pty:began marks it typing (Pam b6g, Home words 1). */
@@ -241,6 +255,25 @@ function proveLate(fromAgent: string | undefined, tail: string): boolean {
   if (left.length) unproved.set(fromAgent, left);
   else unproved.delete(fromAgent);
   return left.length < rows.length;
+}
+
+/** Settle recent still-pending ('sent') unproved sends for an engine whose prompt-taken
+ *  hook carries no text (Antigravity PreInvocation). Never retroactively flips older
+ *  timed-out ('failed') receipts back to 'delivered'. */
+function proveLatePromptless(fromAgent: string | undefined): void {
+  const rows = fromAgent ? unproved.get(fromAgent) : undefined;
+  if (!fromAgent || !rows) return;
+  const st = useStore.getState();
+  const now = Date.now();
+  const left = rows.filter((r) => {
+    const entry = st.sentLog[r.queueId]?.find((e) => e.id === r.messageId);
+    if (!entry || entry.status !== 'sent') return false;
+    if (now < r.typedAt || now - r.typedAt > NOT_DELIVERED_AFTER_MS) return true;
+    st.settleHumanSend(r.queueId, r.messageId, 'delivered');
+    return false;
+  });
+  if (left.length) unproved.set(fromAgent, left);
+  else unproved.delete(fromAgent);
 }
 
 /** Wrap a user message as an enrich task for the assistant. The assistant's
@@ -701,6 +734,16 @@ export function useHive(config: HarnessConfig | null): void {
         if (!breakerArmed) updateAgent(e.agentId, { status: 'working' });
       } else if (e.event === 'PreInvocation') {
         // Antigravity (agy): the model is being called — it's thinking/working.
+        // Antigravity never emits UserPromptSubmit, so PreInvocation is also its
+        // late proof for plain stuck heads (never moved/boxGone) and still-pending
+        // recent receipts. Only release a boxed handoff when its own head cleared.
+        const released = releaseStuckByPromptless(e.agentId);
+        proveLatePromptless(e.agentId);
+        const boxed = handoffInBox.current[e.agentId];
+        if (boxed && released.has(boxed.itemId)) {
+          delete handoffInBox.current[e.agentId];
+          queueSwitchClear(self, boxed.wake);
+        }
         if (!breakerArmed) updateAgent(e.agentId, { status: 'working', action: 'thinking' });
       } else if (e.event === 'PostInvocation') {
         // agy's per-turn boundary. Unlike Claude, agy's Stop fires only on process
@@ -1226,22 +1269,23 @@ export function useHive(config: HarnessConfig | null): void {
             target.ptyId!,
             typed,
             inferAgentProvider(target.command, target.provider),
-            { agentId: target.id, source: 'queue', idle: !jump, pressOnly: !!stuck, ref: next.id, ...(next.person ? { person: true } : {}) }
+            { agentId: target.id, source: 'queue', idle: !jump, pressOnly: !!stuck, ...(stuck?.pressNow ? { forcePress: true } : {}), ref: next.id, ...(next.person ? { person: true } : {}) }
           ),
-          (hookProved) => {
-            const proved = hookProved || provedBeforeAcknowledge(target.id, promptTail(typed), typedAt);
+          (hookProved, typedTail) => {
+            const effectiveTail = typedTail ?? promptTail(typed);
+            const proved = hookProved || provedBeforeAcknowledge(target.id, effectiveTail, typedAt);
             // Settle BEFORE the queue drops the message. The thread reads the
             // sent log, and a message that left the queue with nothing recorded
             // in its place is exactly the disappearance being fixed (founder,
             // 3 Sep 2026); it is only ever a person's send that has a row here.
             useStore.getState().settleHumanSend(srcId, next.id, proved ? 'delivered' : 'sent', typedAt);
             if (!proved && useStore.getState().sentLog[srcId]?.some((e) => e.id === next.id)) {
-              unproved.set(target.id, [...(unproved.get(target.id) ?? []), { queueId: srcId, messageId: next.id, tail: promptTail(typed) }].slice(-UNPROVED_KEPT));
+              unproved.set(target.id, [...(unproved.get(target.id) ?? []), { queueId: srcId, messageId: next.id, tail: effectiveTail, typedAt }].slice(-UNPROVED_KEPT));
             }
             removeQueuedMessage(srcId, next.id);
             // An engine whose CLI reports its prompts: with no prompt by then, the person is told it was not
             // delivered, never left on Sent for good (Pam, round 6; Stanley, A3 x1). A late prompt still proves it.
-            if (!proved && !wakeOptionsFor(inferAgentProvider(target.command, target.provider)).selfFile) notDeliveredLater(target.id, srcId, next.id, promptTail(typed), typedAt);
+            if (!proved && !wakeOptionsFor(inferAgentProvider(target.command, target.provider)).selfFile) notDeliveredLater(target.id, srcId, next.id, effectiveTail, typedAt);
             // Zero the gauge on a DELIVERED /clear — the new session's context
             // isn't known until statusLine fires after the first post-clear
             // response, so leaving it at the old value shows a stale-full bar.

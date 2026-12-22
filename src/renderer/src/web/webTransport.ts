@@ -198,6 +198,10 @@ export function createWebTransport(bootstrap: WebBootstrapPayload): WebTransport
         const next = outboundQueue.shift();
         if (next) sock.send(next);
       }
+      // On reconnect, `<App />` stays mounted so re-announce probe capability.
+      if ((listeners.get('terminal:probe')?.size ?? 0) > 0 && sock.readyState === WebSocket.OPEN) {
+        sock.send(JSON.stringify({ type: 'send', channel: 'terminal:probe:ready', args: [{ ready: true }] }));
+      }
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(() => {
         if (sock.readyState === WebSocket.OPEN) {

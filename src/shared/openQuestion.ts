@@ -40,7 +40,7 @@ export type QuestionEffect = 'open' | 'close' | null;
 export function questionEffect(event: string | undefined, tool: string | undefined): QuestionEffect {
   if (event === 'PreToolUse') return isHumanQuestionTool(tool) ? 'open' : null;
   if (event === 'PostToolUse') return isHumanQuestionTool(tool) ? 'close' : null;
-  if (event === 'Stop' || event === 'UserPromptSubmit' || event === 'SessionStart') return 'close';
+  if (event === 'Stop' || event === 'UserPromptSubmit' || event === 'SessionStart' || event === 'PostInvocation') return 'close';
   return null;
 }
 

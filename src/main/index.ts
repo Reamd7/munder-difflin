@@ -5557,6 +5557,7 @@ ipcMain.handle('pty:submit', async (_evt, req: unknown) => {
       source: r.source as SubmitSource,
       settleMs: typeof r.settleMs === 'number' && r.settleMs >= 0 ? Math.min(r.settleMs, 10_000) : undefined,
       pressOnly: r.pressOnly === true,
+      ...(r.forcePress === true ? { forcePress: true } : {}),
       idle: r.idle !== false,
       ...(typeof r.ref === 'string' && r.ref ? { ref: r.ref } : {})
     });
@@ -9467,7 +9468,7 @@ const ptyCoordinator = new PtyClientCoordinator({
 let webAccessManager: WebAccessManager | null = null;
 ipcTap.setEventFactory(() => ({ sender: liveWebContents() }));
 ptyManager.setBroadcastTap((channel, payload) => {
-  webAccessManager?.emitPtyEvent(channel, payload);
+  return webAccessManager?.emitPtyEvent(channel, payload) === true;
 });
 
 function ensureWebAccessManager(): WebAccessManager {

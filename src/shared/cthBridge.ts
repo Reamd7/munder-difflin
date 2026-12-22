@@ -815,6 +815,7 @@ export function createCthBridge(transport: CthTransport) {
     source: 'queue' | 'seed' | 'god-boot' | 'remote-control';
     settleMs?: number;
     pressOnly?: boolean;
+    forcePress?: boolean;
     idle?: boolean;
     /** A person's words (QueuedMessage.person), for main/founderTurn.ts. */
     person?: boolean;
@@ -827,14 +828,18 @@ export function createCthBridge(transport: CthTransport) {
   /** Main asks about one terminal while it submits: its screen (only when the
    *  terminal's grid equals the process grid `cols` by `rows`) and whether a
    *  person's draft or menu holds it. The answer goes back with the same id. */
-  onTerminalProbe: (cb: (req: { ptyId: string; cols: number; rows: number }) => { lines: string[] | null; safe: boolean; pooled: boolean }): (() => void) => {
+  onTerminalProbe: (cb: (req: { ptyId: string; cols: number; rows: number }) => { lines: string[] | null; safe: boolean; pooled: boolean; opened?: boolean }): (() => void) => {
     const listener = (_e: CthIpcEvent, req: { id: number; ptyId: string; cols: number; rows: number }) => {
-      let out: { lines: string[] | null; safe: boolean; pooled: boolean } | null = null;
+      let out: { lines: string[] | null; safe: boolean; pooled: boolean; opened?: boolean } | null = null;
       try { out = cb(req); } catch { out = null; }
-      ipcRenderer.send('terminal:probe:reply', { id: req.id, ...(out ?? { lines: null, safe: false, pooled: true }) });
+      ipcRenderer.send('terminal:probe:reply', { id: req.id, ...(out ?? { lines: null, safe: false, pooled: true, opened: true }) });
     };
     ipcRenderer.on('terminal:probe', listener);
-    return () => ipcRenderer.removeListener('terminal:probe', listener);
+    ipcRenderer.send('terminal:probe:ready', { ready: true });
+    return () => {
+      ipcRenderer.removeListener('terminal:probe', listener);
+      ipcRenderer.send('terminal:probe:ready', { ready: false });
+    };
   },
   /** Main typed the first byte of a submit into this terminal: the send has left the queue's wait. */
   onPtyBegan: (cb: (ptyId: string) => void): (() => void) => {
