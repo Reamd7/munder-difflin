@@ -1,0 +1,31 @@
+# Sculpted Cozy Scandi Timber Daybed / Nap Pod (for sleeping agents!)
+# Z-up, meters. Oriented lengthwise along X (1.58m x 0.82m).
+
+# 1. Warm oak beveled timber frame + 4 tapered cylindrical legs
+_frame_deck = box(1.58, 0.82, 0.11, at=(0, 0, 0.22)) | bevel(all, 0.02, segs=3)
+_headboard = box(0.09, 0.82, 0.48, at=(-0.745, 0, 0.44)) | bevel(all, 0.022, segs=3)
+_legs = [
+  cone(0.024, 0.034, 0.19, segs=16, at=(lx, ly, 0.095))
+  for (lx, ly) in [(-0.66, -0.30), (0.66, -0.30), (-0.66, 0.30), (0.66, 0.30)]
+]
+bed_frame = _frame_deck | add(_headboard) | add(_legs)
+  | smooth(40)
+  | mat("oak_wood", color=(0.68, 0.50, 0.32), metallic=0.0, roughness=0.50)
+
+# 2. Plump rounded cream linen mattress
+mattress = box(1.46, 0.74, 0.16, at=(0.03, 0, 0.34))
+  | bevel(all, 0.055, segs=3)
+  | smooth(50)
+  | mat("cream_linen", color=(0.95, 0.93, 0.88), metallic=0.0, roughness=0.82)
+
+# 3. Cozy folded terracotta/crimson quilted duvet blanket covering lower 2/3
+blanket = box(1.02, 0.78, 0.12, at=(0.25, 0, 0.405))
+  | bevel(all, 0.048, segs=3)
+  | smooth(55)
+  | mat("cozy_duvet", color=(0.76, 0.30, 0.28), metallic=0.0, roughness=0.86)
+
+# 4. Soft puffy pillow at headboard end
+pillow = box(0.32, 0.56, 0.13, at=(-0.48, 0, 0.46))
+  | bevel(all, 0.055, segs=3)
+  | smooth(55)
+  | mat("soft_pillow", color=(0.98, 0.97, 0.94), metallic=0.0, roughness=0.85)

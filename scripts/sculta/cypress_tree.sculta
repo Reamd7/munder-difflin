@@ -1,0 +1,29 @@
+# Sculpted Mediterranean Cypress Tree in Terracotta Architectural Planter Urn
+# Z-up, meters. Total height ~3.9m.
+
+# 1. Revolved terracotta architectural urn planter
+urn = revolve([
+  (0.0, 0.0), (0.34, 0.0), (0.44, 0.26), (0.48, 0.62),
+  (0.52, 0.70), (0.44, 0.74), (0.42, 0.66), (0.0, 0.66)
+], segs=28)
+  | smooth(45)
+  | mat("terracotta", color=(0.79, 0.44, 0.30), metallic=0.0, roughness=0.68)
+
+# 2. Warm cypress trunk base peeking above urn
+trunk = cyl(0.09, 0.65, segs=16, at=(0, 0, 0.92))
+  | mat("cypress_bark", color=(0.38, 0.27, 0.19), metallic=0.0, roughness=0.82)
+
+# 3. Sculpted flame-shaped Mediterranean cypress silhouette (organic revolved multi-lobe profile)
+foliage = revolve([
+  (0.0, 1.05),
+  (0.32, 1.15),
+  (0.52, 1.45),
+  (0.56, 1.95),
+  (0.49, 2.50),
+  (0.38, 3.05),
+  (0.22, 3.55),
+  (0.08, 3.88),
+  (0.0, 4.02)
+], segs=28)
+  | smooth(55)
+  | mat("cypress_green", color=(0.24, 0.40, 0.30), metallic=0.0, roughness=0.72)

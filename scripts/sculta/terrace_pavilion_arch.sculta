@@ -1,0 +1,89 @@
+# Modular Cantilevered Department Terrace Pavilion with Vaulted Roman/Solarpunk Arches & Open Rear Pergola
+# Z-up, meters. Normalized 9.4m wide (X) x 6.6m deep (Y). Deck floor sits cleanly at Z = 0.0!
+# Substructure arches descend from Z = 0.0 down to Z = -4.2m (so tiers visually anchor into hillside!).
+# Front (-Y in Sculta -> +Z in Three.js) faces inward toward HQ with a low glass-and-brass balcony rail.
+# Rear (+Y in Sculta -> -Z in Three.js) has a sculpted open cedar-and-brass pergola colonnade (height 2.85m).
+
+# 1. Chamfered travertine architectural deck slab (top at z = -0.02, thickness 0.36m)
+deck_slab = box(9.4, 6.6, 0.36, at=(0, 0, -0.20))
+  | bevel(vertical, 0.95, segs=5)
+  | bevel(top_rim, 0.06, segs=2)
+  | smooth(35)
+  | mat("travertine", color=(0.93, 0.89, 0.82), metallic=0.0, roughness=0.76)
+
+# Warm honey-cedar inset terrace wood deck (top flush at z = 0.0!)
+wood_deck = box(8.7, 5.9, 0.06, at=(0, 0, -0.03))
+  | bevel(vertical, 0.72, segs=4)
+  | smooth(35)
+  | mat("honey_cedar", color=(0.81, 0.63, 0.43), metallic=0.0, roughness=0.50)
+
+# Department accent trim band embedded around outer fascia (Three.js tints this per department!)
+accent_band = box(9.48, 6.68, 0.14, at=(0, 0, -0.24))
+  | bevel(vertical, 0.96, segs=5)
+  | smooth(35)
+  | mat("dept_accent", color=(0.24, 0.80, 0.56), metallic=0.25, roughness=0.36)
+
+# 2. Sculpted Masonry Vaulted Arch Substructure underneath deck (Z = -4.20 to -0.36)
+# Carve 4 semicircular Roman vaults along the front/back face so it looks like a grand aqueduct/citadel!
+_vault_arches = [
+  (
+    cyl(0.86, 6.4, segs=24, axis=y, at=(-3.0 + i * 2.0, 0, -1.95))
+    | add(box(1.72, 6.4, 2.30, at=(-3.0 + i * 2.0, 0, -3.10)))
+  )
+  for i in range(4)
+]
+_side_arches = [
+  (
+    cyl(0.82, 9.2, segs=24, axis=x, at=(0, -1.15 + i * 2.30, -1.95))
+    | add(box(9.2, 1.64, 2.30, at=(0, -1.15 + i * 2.30, -3.10)))
+  )
+  for i in range(2)
+]
+arch_substructure = box(8.6, 5.7, 3.86, at=(0, 0, -2.29))
+  | bevel(vertical, 0.55, segs=4)
+  | cut(_vault_arches)
+  | cut(_side_arches)
+  | smooth(35)
+  | mat("travertine_dark", color=(0.87, 0.82, 0.74), metallic=0.0, roughness=0.80)
+
+# 3. Rear Open Cedar-and-Brass Pergola Colonnade (strictly along +Y rear rim -> ZERO occlusion!)
+# 5 slender stone-and-brass columns along y = +2.78m
+pergola_cols = [
+  cyl(0.11, 2.75, segs=18, at=(-3.4 + i * 1.7, 2.78, 1.375))
+  | add(cyl(0.16, 0.14, segs=18, at=(-3.4 + i * 1.7, 2.78, 0.07)))
+  for i in range(5)
+]
+  | smooth(35)
+  | mat("travertine", color=(0.94, 0.90, 0.84), metallic=0.0, roughness=0.72)
+
+# Sleek champagne-brass pergola top beam + side cantilever arms (only 1.15m overhang on rear rim!)
+_top_beam = box(7.4, 0.22, 0.16, at=(0, 2.78, 2.80)) | bevel(all, 0.03, segs=2)
+_front_beam = box(7.2, 0.14, 0.12, at=(0, 1.78, 2.80)) | bevel(all, 0.025, segs=2)
+_arm_beams = [
+  box(0.12, 1.25, 0.12, at=(-3.4 + i * 1.7, 2.28, 2.80)) | bevel(all, 0.02, segs=2)
+  for i in range(5)
+]
+pergola_brass = _top_beam | add(_front_beam) | add(_arm_beams)
+  | smooth(35)
+  | mat("champagne_brass", color=(0.87, 0.75, 0.47), metallic=0.88, roughness=0.24)
+
+# Rhythmic cedar brise-soleil shade louvers across rear pergola top
+pergola_louvers = [
+  box(0.09, 1.05, 0.055, at=(-3.15 + i * 0.45, 2.28, 2.88)) | bevel(all, 0.01, segs=2)
+  for i in range(15)
+]
+  | mat("cedar_louvers", color=(0.64, 0.43, 0.25), metallic=0.0, roughness=0.52)
+
+# Recessed warm tungsten cove-light bar tucked beneath rear pergola fascia
+cove_light = box(6.8, 0.06, 0.045, at=(0, 2.62, 2.70))
+  | mat("pergola_cove", color=(1.0, 0.90, 0.68), metallic=0.0, roughness=0.2, emissive=(0.95, 0.76, 0.38))
+
+# 4. Ultra-low slender brass balcony balustrade along front (-Y) edge (h = 0.44m -> unobstructed view!)
+_posts = [
+  cyl(0.026, 0.44, segs=12, at=(-3.3 + i * 1.1, -3.05, 0.22))
+  for i in range(7)
+]
+_top_rail = box(6.8, 0.045, 0.038, at=(0, -3.05, 0.44)) | bevel(all, 0.01, segs=2)
+balustrade = _top_rail | add(_posts)
+  | smooth(35)
+  | mat("champagne_brass", color=(0.87, 0.75, 0.47), metallic=0.88, roughness=0.24)

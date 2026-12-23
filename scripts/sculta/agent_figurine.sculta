@@ -1,0 +1,74 @@
+# Sculpted Designer Vinyl-Toy / Spline-Style Seated Agent Figurine (v2 — Seamless Shoulders & Face Forward -Y!)
+# Z-up, meters. Seated facing -Y (so Sculta Front & ISO views show the face directly; Three.js rotates to face desk).
+
+# 1. Smoothly tapered cozy sweater/hoodie torso with rolled neck collar
+torso = revolve([
+  (0.0, 0.48),
+  (0.145, 0.48),
+  (0.185, 0.56),
+  (0.192, 0.70),
+  (0.165, 0.82),
+  (0.095, 0.87),
+  (0.068, 0.90),
+  (0.0, 0.90)
+], segs=32)
+  | smooth(55)
+  | mat("agent_outfit", color=(0.24, 0.56, 0.82), metallic=0.0, roughness=0.55)
+
+collar = torus(0.092, 0.026, segs=28, rings=14, at=(0, 0, 0.875))
+  | smooth(55)
+  | mat("collar_cream", color=(0.94, 0.92, 0.87), metallic=0.0, roughness=0.60)
+
+# 2. Seamless tubular arms curving smoothly from shoulders forward to typing pose (-Y)
+arm_l = tube([(-0.16, 0.0, 0.79), (-0.21, -0.07, 0.74), (-0.17, -0.19, 0.69)], r=0.048)
+  | add(sphere(0.049, segs=18, rings=12, at=(-0.16, 0.0, 0.79)))
+  | smooth(55)
+  | mat("agent_outfit", color=(0.24, 0.56, 0.82), metallic=0.0, roughness=0.55)
+
+arm_r = tube([(0.16, 0.0, 0.79), (0.21, -0.07, 0.74), (0.17, -0.19, 0.69)], r=0.048)
+  | add(sphere(0.049, segs=18, rings=12, at=(0.16, 0.0, 0.79)))
+  | smooth(55)
+  | mat("agent_outfit", color=(0.24, 0.56, 0.82), metallic=0.0, roughness=0.55)
+
+# Cute rounded hands at end of sleeves
+hands = sphere(0.045, segs=18, rings=12, at=(-0.16, -0.22, 0.68))
+  | add(sphere(0.045, segs=18, rings=12, at=(0.16, -0.22, 0.68)))
+  | smooth(55)
+  | mat("skin_warm", color=(0.98, 0.84, 0.73), metallic=0.0, roughness=0.48)
+
+# 3. Designer vinyl-toy rounded squircle head (facing -Y!)
+head = box(0.32, 0.30, 0.30, at=(0, -0.01, 1.05))
+  | bevel(all, 0.11, segs=4)
+  | smooth(60)
+  | mat("skin_warm", color=(0.98, 0.84, 0.73), metallic=0.0, roughness=0.48)
+
+ears = sphere(0.040, segs=16, rings=12, at=(-0.162, 0.0, 1.04))
+  | add(sphere(0.040, segs=16, rings=12, at=(0.162, 0.0, 1.04)))
+  | smooth(55)
+  | mat("skin_warm", color=(0.98, 0.84, 0.73), metallic=0.0, roughness=0.48)
+
+# 4. Sculpted designer hair cap wrapping back & crown with cute front fringe
+_hair_crown = box(0.34, 0.31, 0.18, at=(0, 0.015, 1.145)) | bevel(all, 0.088, segs=4)
+_hair_back = box(0.33, 0.15, 0.24, at=(0, 0.085, 1.06)) | bevel(all, 0.068, segs=3)
+_hair_bang = sphere(0.092, segs=20, rings=14) | scale(1.45, 0.75, 0.58) | move(-0.04, -0.115, 1.175)
+hair = _hair_crown | add(_hair_back) | add(_hair_bang)
+  | smooth(60)
+  | mat("agent_hair", color=(0.18, 0.14, 0.13), metallic=0.0, roughness=0.58)
+
+# 5. Expressive glossy eyes, tiny button nose & warm cheeks (front -Y face!)
+eyes = sphere(0.024, segs=16, rings=12, at=(-0.064, -0.155, 1.045))
+  | add(sphere(0.024, segs=16, rings=12, at=(0.064, -0.155, 1.045)))
+  | smooth(55)
+  | mat("gloss_eye", color=(0.07, 0.08, 0.11), metallic=0.18, roughness=0.08)
+
+cheeks = (sphere(0.026, segs=14, rings=10) | scale(1.3, 0.45, 0.75) | move(-0.098, -0.148, 1.005))
+  | add(sphere(0.026, segs=14, rings=10) | scale(1.3, 0.45, 0.75) | move(0.098, -0.148, 1.005))
+  | mat("blush_pink", color=(0.96, 0.60, 0.60), metallic=0.0, roughness=0.65)
+
+# 6. Sleek matte studio headphones
+_hp_band = arc_tube(center=(0, 0.005, 1.07), rx=0.186, rz=0.182, start=0, end=180, r=0.017)
+_hp_l = cyl(0.056, 0.036, segs=22, axis=x, at=(-0.186, 0.005, 1.04)) | bevel(all, 0.010, segs=2)
+_hp_r = cyl(0.056, 0.036, segs=22, axis=x, at=(0.186, 0.005, 1.04)) | bevel(all, 0.010, segs=2)
+headphones = _hp_band | add(_hp_l) | add(_hp_r)
+  | smooth(50)
+  | mat("headphone_accent", color=(0.94, 0.92, 0.88), metallic=0.25, roughness=0.28)

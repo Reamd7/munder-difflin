@@ -1,0 +1,40 @@
+# Sculpted Travertine & Brass Spiral Stair Tower (exact 4.0m rise matching amphitheater tier ΔY!)
+# Z-up, meters. Bottom at Z = 0.0, top landing at Z = 4.0m.
+
+# 1. Central fluted travertine structural column + circular base plinth & brass crown cap
+column = cyl(0.36, 4.45, segs=28, at=(0, 0, 2.225))
+  | add(cyl(1.48, 0.16, segs=36, at=(0, 0, 0.08)) | bevel(top_rim, 0.03, segs=2))
+  | smooth(40)
+  | mat("travertine", color=(0.93, 0.89, 0.82), metallic=0.0, roughness=0.76)
+
+crown_cap = revolve([
+  (0.0, 4.42), (0.44, 4.42), (0.44, 4.52), (0.28, 4.62), (0.0, 4.68)
+], segs=28)
+  | smooth(45)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.88, roughness=0.24)
+
+# 2. 18 cantilevered travertine spiral treads (270deg sweep, rising 0.21m per step -> total 3.99m!)
+treads = [
+  (
+    box(1.12, 0.42, 0.09, at=(0.82, 0, 0.22 + i * 0.215))
+    | bevel(all, 0.022, segs=2)
+    | rot(0, 0, i * 15)
+  )
+  for i in range(18)
+]
+  | smooth(35)
+  | mat("travertine_light", color=(0.95, 0.91, 0.85), metallic=0.0, roughness=0.72)
+
+# 3. Continuous sweeping helical champagne-brass outer handrail + slender stanchion posts
+_rail_pts = [
+  (1.34 * cos((i * 15) * pi / 180), 1.34 * sin((i * 15) * pi / 180), 1.12 + i * 0.215)
+  for i in range(18)
+]
+_helical_rail = tube(_rail_pts, r=0.034)
+_posts = [
+  cyl(0.018, 0.92, segs=10, at=(1.32 * cos((i * 30) * pi / 180), 1.32 * sin((i * 30) * pi / 180), 0.68 + i * 0.43))
+  for i in range(9)
+]
+handrail = _helical_rail | add(_posts)
+  | smooth(45)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.88, roughness=0.24)

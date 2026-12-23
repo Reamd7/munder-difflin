@@ -1,0 +1,38 @@
+# Sculpted Coastal Cedar-and-Ivory Harbor Sailboat (moored in Solaris Bay for serene scale!)
+# Z-up, meters. Length 3.8m along Y (bow points -Y). Waterline at Z = 0.0.
+
+# 1. Lofted sleek wooden hull (ivory outer hull + warm cedar cockpit deck!)
+hull = loft([
+  (-0.22, [(0.0, -1.65), (0.34, -0.55), (0.38, 0.55), (0.24, 1.55), (-0.24, 1.55), (-0.38, 0.55), (-0.34, -0.55)]),
+  (0.10,  [(0.0, -1.92), (0.64, -0.60), (0.68, 0.65), (0.48, 1.72), (-0.48, 1.72), (-0.68, 0.65), (-0.64, -0.60)]),
+  (0.42,  [(0.0, -2.02), (0.72, -0.55), (0.74, 0.70), (0.54, 1.78), (-0.54, 1.78), (-0.74, 0.70), (-0.72, -0.55)])
+])
+  | smooth(45)
+  | mat("ivory_hull", color=(0.95, 0.93, 0.89), metallic=0.05, roughness=0.35)
+
+# Warm honey-cedar gunwale deck & cozy low cabin roof
+deck = box(1.18, 2.85, 0.08, at=(0, 0.12, 0.43))
+  | bevel(all, 0.03, segs=2)
+  | add(box(0.86, 1.25, 0.34, at=(0, 0.25, 0.58)) | bevel(all, 0.08, segs=3))
+  | smooth(45)
+  | mat("honey_cedar", color=(0.74, 0.50, 0.30), metallic=0.0, roughness=0.45)
+
+# Warm glowing miniature cabin porthole lanterns
+portholes = sphere(0.065, segs=14, rings=10, at=(-0.43, 0.25, 0.60))
+  | add(sphere(0.065, segs=14, rings=10, at=(0.43, 0.25, 0.60)))
+  | mat("cabin_glow", color=(1.0, 0.90, 0.64), metallic=0.0, roughness=0.2, emissive=(0.95, 0.74, 0.32))
+
+# 2. Tapered champagne-brass mast & boom
+mast = cone(0.048, 0.024, 3.65, segs=16, at=(0, -0.25, 2.25))
+  | add(cyl(0.026, 1.85, segs=12, axis=y, at=(0, 0.68, 1.05)))
+  | smooth(40)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.88, roughness=0.24)
+
+# 3. Sculpted billowed ivory canvas mainsail (thin lofted airfoil sheet!)
+mainsail = loft([
+  (1.12, [(0.0, -0.18), (0.14, 0.65), (0.04, 1.56), (-0.02, 1.56), (0.08, 0.65), (-0.03, -0.18)]),
+  (2.40, [(0.0, -0.18), (0.18, 0.42), (0.04, 1.02), (-0.02, 1.02), (0.12, 0.42), (-0.03, -0.18)]),
+  (3.88, [(0.0, -0.18), (0.05, 0.04), (0.0, 0.14), (-0.03, 0.14), (0.0, 0.04), (-0.03, -0.18)])
+])
+  | smooth(55)
+  | mat("canvas_sail", color=(0.98, 0.95, 0.88), metallic=0.0, roughness=0.78)

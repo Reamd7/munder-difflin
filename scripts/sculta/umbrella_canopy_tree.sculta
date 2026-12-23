@@ -1,0 +1,33 @@
+# Sculpted Studio Ghibli / Architectural-Maquette Umbrella Canopy Tree (Coastal Pine / Banyan)
+# Z-up, meters. Total height ~4.4m.
+
+# 1. Circular travertine tree-well curb + dark soil
+curb = revolve([
+  (0.0, 0.0), (0.82, 0.0), (0.82, 0.22), (0.68, 0.22), (0.68, 0.14), (0.0, 0.14)
+], segs=28)
+  | smooth(35)
+  | mat("travertine", color=(0.91, 0.87, 0.80), metallic=0.0, roughness=0.78)
+
+# 2. Gracefully curved bifurcated timber trunk & primary limbs
+_main_trunk = tube([(0, 0, 0.10), (0.06, -0.05, 1.10), (-0.08, 0.08, 2.25)], r=0.16)
+_limb_a = tube([(-0.04, 0.04, 1.85), (0.65, -0.35, 2.65), (1.05, -0.55, 3.05)], r=0.095)
+_limb_b = tube([(-0.06, 0.06, 1.95), (-0.68, 0.42, 2.75), (-1.02, 0.62, 3.15)], r=0.095)
+_limb_c = tube([(-0.04, 0.06, 2.05), (0.12, 0.68, 2.85), (0.18, 0.98, 3.22)], r=0.088)
+trunk = _main_trunk | add(_limb_a) | add(_limb_b) | add(_limb_c)
+  | smooth(45)
+  | mat("tree_bark", color=(0.44, 0.31, 0.22), metallic=0.0, roughness=0.80)
+
+# 3. Layered architectural pillowy foliage domes (3 harmonious sage/moss tones!)
+canopy_main = (sphere(1.25, segs=24, rings=16) | scale(1.18, 1.12, 0.56) | move(0.0, 0.08, 3.62))
+  | add(sphere(0.95, segs=22, rings=14) | scale(1.15, 1.05, 0.52) | move(1.08, -0.55, 3.18))
+  | smooth(55)
+  | mat("canopy_sage", color=(0.31, 0.50, 0.36), metallic=0.0, roughness=0.72)
+
+canopy_light = (sphere(0.98, segs=22, rings=14) | scale(1.12, 1.08, 0.54) | move(-1.02, 0.62, 3.30))
+  | add(sphere(0.84, segs=20, rings=14) | scale(1.12, 1.02, 0.50) | move(0.22, 1.02, 3.38))
+  | smooth(55)
+  | mat("canopy_moss", color=(0.41, 0.58, 0.40), metallic=0.0, roughness=0.70)
+
+canopy_deep = (sphere(0.82, segs=20, rings=14) | scale(1.15, 1.05, 0.48) | move(-0.62, -0.78, 3.12))
+  | smooth(55)
+  | mat("canopy_deep", color=(0.24, 0.40, 0.30), metallic=0.0, roughness=0.74)

@@ -74,7 +74,13 @@ export default defineConfig({
   renderer: {
     define,
     root: resolve(__dirname, 'src/renderer'),
+    optimizeDeps: {
+      esbuildOptions: {
+        target: 'esnext'
+      }
+    },
     build: {
+      target: 'esnext',
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') }
       }
@@ -83,11 +89,14 @@ export default defineConfig({
     server: { fs: { allow: [searchForWorkspaceRoot(__dirname), realpathSync(resolve(__dirname, 'node_modules'))] } },
     plugins: [react()],
     resolve: {
-      alias: {
-        '@': resolve(__dirname, 'src/renderer/src'),
-        '@brand': resolve(__dirname, 'docs'),
-        '@shared': resolve(__dirname, 'src/shared')
-      }
+      alias: [
+        { find: '@', replacement: resolve(__dirname, 'src/renderer/src') },
+        { find: '@brand', replacement: resolve(__dirname, 'docs') },
+        { find: '@shared', replacement: resolve(__dirname, 'src/shared') },
+        // Unify all `three` imports (including OrbitControls/GLTFLoader) onto `three/webgpu`
+        // so WebGPURenderer + TSL shaders share one singleton THREE instance.
+        { find: /^three$/, replacement: 'three/webgpu' }
+      ]
     }
   }
 });

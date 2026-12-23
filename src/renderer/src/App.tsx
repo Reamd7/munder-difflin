@@ -52,8 +52,8 @@ import { WindowMenuButton } from '@/components/WindowMenuButton';
 /* The office floor is the ONLY owner of the app's Pixi/WebGL context. Loaded
    lazily so `scene/office` and pixi stay out of the first paint: the hive
    picker and onboarding draw without it. */
-const OfficeFloor = lazy(async () => ({
-  default: (await import('@/scene/office/OfficeFloor')).OfficeFloor
+const FloorViewport = lazy(async () => ({
+  default: (await import('@/scene/FloorViewport')).FloorViewport
 }));
 
 /** Restored agents come back marked with this action until their session
@@ -576,7 +576,7 @@ export function App() {
       }}>
         <div style={{ flex: 1, minHeight: 0, minWidth: 0, position: 'relative' }}>
           <Suspense fallback={<div style={{ width: '100%', height: '100%', background: 'var(--cth-cream-50)' }} />}>
-            <OfficeFloor />
+            <FloorViewport />
           </Suspense>
           <MemoryPanel />
           {agentCount === 0 && godStatus === 'booting' && <MichaelBooting />}

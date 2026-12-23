@@ -1,0 +1,42 @@
+# Sculpted Coastal Solaris Lighthouse (white travertine tower, brass gallery, glass lantern room, red-terracotta dome)
+# Z-up, meters. Total height ~8.2m (sits on rocky spit overlooking Solaris Bay!).
+
+# 1. Octagonal travertine foundation bastion
+foundation = cyl(1.65, 1.4, segs=8, at=(0, 0, 0.70))
+  | bevel(top_rim, 0.14, segs=2)
+  | smooth(30)
+  | mat("travertine", color=(0.91, 0.87, 0.80), metallic=0.0, roughness=0.78)
+
+# 2. Gracefully tapered whitewashed lighthouse tower shaft with subtle stone bands
+tower = revolve([
+  (0.0, 1.30), (1.18, 1.30), (1.02, 3.20), (0.86, 5.20),
+  (0.80, 5.65), (1.08, 5.80), (1.08, 6.02), (0.0, 6.02)
+], segs=28)
+  | smooth(45)
+  | mat("white_plaster", color=(0.96, 0.94, 0.90), metallic=0.0, roughness=0.68)
+
+# Terracotta architectural accent stripe around mid-tower
+stripe = revolve([
+  (0.0, 3.40), (1.01, 3.40), (0.94, 4.25), (0.0, 4.25)
+], segs=28)
+  | smooth(45)
+  | mat("terracotta", color=(0.80, 0.41, 0.28), metallic=0.0, roughness=0.62)
+
+# 3. Brass gallery railing + lantern room mullions + glowing Fresnel beacon core
+gallery_rail = torus(1.04, 0.036, segs=28, rings=10, at=(0, 0, 6.45))
+  | add([cyl(0.022, 0.45, segs=10, at=(1.02 * cos(i * 45 * pi / 180), 1.02 * sin(i * 45 * pi / 180), 6.24)) for i in range(8)])
+  | smooth(40)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.90, roughness=0.22)
+
+beacon_core = cyl(0.56, 0.92, segs=24, at=(0, 0, 6.52))
+  | smooth(50)
+  | mat("lighthouse_beacon", color=(1.0, 0.94, 0.74), metallic=0.0, roughness=0.15, emissive=(1.0, 0.84, 0.42))
+
+# 4. Sculpted copper-terracotta dome roof & brass spire finial
+dome = revolve([
+  (0.0, 6.96), (0.76, 6.96), (0.72, 7.22), (0.50, 7.52),
+  (0.20, 7.72), (0.05, 7.80), (0.05, 8.20), (0.0, 8.22)
+], segs=28)
+  | add(sphere(0.11, segs=16, rings=12, at=(0, 0, 8.25)))
+  | smooth(50)
+  | mat("terracotta", color=(0.78, 0.39, 0.26), metallic=0.2, roughness=0.45)

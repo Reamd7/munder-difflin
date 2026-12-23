@@ -1,0 +1,27 @@
+# Sculpted Miniature Linux GPU Workstation Tower (Fractal North inspired — matte charcoal + oak front slats!)
+# Z-up, meters (stylized 0.20m x 0.34m x 0.36m). Front faces -Y.
+
+# 1. Chamfered charcoal aluminum chassis
+chassis = box(0.20, 0.34, 0.36, at=(0, 0, 0.195))
+  | bevel(all, 0.014, segs=3)
+  | smooth(35)
+  | mat("charcoal_alu", color=(0.18, 0.20, 0.24), metallic=0.72, roughness=0.34)
+
+# 2. Brass/charcoal cylindrical feet
+feet = [
+  cyl(0.020, 0.018, segs=14, at=(fx, fy, 0.009))
+  for (fx, fy) in [(-0.07, -0.12), (0.07, -0.12), (-0.07, 0.12), (0.07, 0.12)]
+]
+  | mat("exec_brass", color=(0.82, 0.68, 0.38), metallic=0.88, roughness=0.25)
+
+# 3. Signature vertical walnut front intake slats (super chic!)
+slats = [
+  box(0.014, 0.014, 0.29, at=(-0.068 + i * 0.027, -0.172, 0.195)) | bevel(all, 0.003, segs=2)
+  for i in range(6)
+]
+  | mat("walnut_wood", color=(0.56, 0.37, 0.22), metallic=0.0, roughness=0.46)
+
+# 4. Front power/telemetry LED strip (Three.js tints emerald when online, red when offline!)
+status_led = box(0.055, 0.010, 0.014, at=(0, -0.172, 0.352))
+  | bevel(all, 0.003, segs=2)
+  | mat("remote_led", color=(0.24, 0.96, 0.64), metallic=0.0, roughness=0.15, emissive=(0.16, 0.85, 0.50))

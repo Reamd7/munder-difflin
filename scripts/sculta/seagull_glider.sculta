@@ -1,0 +1,18 @@
+# Minimalist Sculpted Coastal Seabird Glider (soars lazily over Solaris Bay by day!)
+# Z-up, meters. Wingspan ~1.35m, nose points -Y.
+
+body = sphere(0.11, segs=16, rings=12)
+  | scale(0.85, 2.55, 0.72)
+  | smooth(50)
+  | mat("ivory_bird", color=(0.98, 0.97, 0.95), metallic=0.0, roughness=0.45)
+
+_wing_l = tube([(-0.06, -0.02, 0.02), (-0.36, 0.02, 0.14), (-0.68, 0.16, 0.04)], r=0.042)
+_wing_r = tube([(0.06, -0.02, 0.02), (0.36, 0.02, 0.14), (0.68, 0.16, 0.04)], r=0.042)
+wings = _wing_l | add(_wing_r)
+  | smooth(50)
+  | mat("ivory_bird", color=(0.96, 0.96, 0.94), metallic=0.0, roughness=0.45)
+
+beak = cone(0.032, 0.005, 0.11, segs=12)
+  | rot(-90, 0, 0)
+  | move(0, -0.30, 0.0)
+  | mat("gold_beak", color=(0.94, 0.68, 0.24), metallic=0.0, roughness=0.4)

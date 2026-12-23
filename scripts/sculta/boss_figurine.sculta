@@ -1,0 +1,79 @@
+# Sculpted Boss Figurine (Michael / Pony — Navy Executive Blazer, Tie, Signature Black-Frame Glasses, Gold Pin!)
+# Z-up, meters. Seated facing -Y.
+
+# 1. Tailored charcoal-navy blazer torso
+torso = revolve([
+  (0.0, 0.48),
+  (0.155, 0.48),
+  (0.195, 0.56),
+  (0.205, 0.72),
+  (0.175, 0.84),
+  (0.098, 0.88),
+  (0.070, 0.91),
+  (0.0, 0.91)
+], segs=32)
+  | smooth(55)
+  | mat("boss_blazer", color=(0.14, 0.20, 0.34), metallic=0.05, roughness=0.50)
+
+# Crisp white shirt collar + golden silk tie
+shirt_collar = torus(0.094, 0.025, segs=28, rings=14, at=(0, -0.01, 0.885))
+  | smooth(55)
+  | mat("crisp_white", color=(0.97, 0.97, 0.98), metallic=0.0, roughness=0.45)
+
+tie = box(0.048, 0.024, 0.22, at=(0, -0.192, 0.72))
+  | bevel(all, 0.008, segs=2)
+  | mat("gold_tie", color=(0.92, 0.72, 0.22), metallic=0.35, roughness=0.32)
+
+# 2. Seamless blazer arms resting forward
+arm_l = tube([(-0.17, 0.0, 0.80), (-0.22, -0.08, 0.75), (-0.17, -0.20, 0.70)], r=0.050)
+  | add(sphere(0.051, segs=18, rings=12, at=(-0.17, 0.0, 0.80)))
+  | smooth(55)
+  | mat("boss_blazer", color=(0.14, 0.20, 0.34), metallic=0.05, roughness=0.50)
+
+arm_r = tube([(0.17, 0.0, 0.80), (0.22, -0.08, 0.75), (0.17, -0.20, 0.70)], r=0.050)
+  | add(sphere(0.051, segs=18, rings=12, at=(0.17, 0.0, 0.80)))
+  | smooth(55)
+  | mat("boss_blazer", color=(0.14, 0.20, 0.34), metallic=0.05, roughness=0.50)
+
+hands = sphere(0.046, segs=18, rings=12, at=(-0.16, -0.23, 0.69))
+  | add(sphere(0.046, segs=18, rings=12, at=(0.16, -0.23, 0.69)))
+  | smooth(55)
+  | mat("skin_warm", color=(0.98, 0.84, 0.73), metallic=0.0, roughness=0.48)
+
+# 3. Rounded designer head + ears
+head = box(0.33, 0.31, 0.31, at=(0, -0.01, 1.065))
+  | bevel(all, 0.112, segs=4)
+  | smooth(60)
+  | mat("skin_warm", color=(0.98, 0.84, 0.73), metallic=0.0, roughness=0.48)
+
+ears = sphere(0.040, segs=16, rings=12, at=(-0.166, 0.0, 1.055))
+  | add(sphere(0.040, segs=16, rings=12, at=(0.166, 0.0, 1.055)))
+  | smooth(55)
+  | mat("skin_warm", color=(0.98, 0.84, 0.73), metallic=0.0, roughness=0.48)
+
+# 4. Neat executive side-part hair
+_hair_crown = box(0.35, 0.32, 0.18, at=(0, 0.015, 1.16)) | bevel(all, 0.088, segs=4)
+_hair_back = box(0.34, 0.15, 0.24, at=(0, 0.09, 1.075)) | bevel(all, 0.068, segs=3)
+hair = _hair_crown | add(_hair_back)
+  | smooth(60)
+  | mat("boss_hair", color=(0.14, 0.14, 0.16), metallic=0.0, roughness=0.52)
+
+# 5. Signature crisp black-frame glasses (instant Pony / Boss recognition!)
+_lens_l = box(0.105, 0.022, 0.072, at=(-0.068, -0.168, 1.062)) | bevel(all, 0.008, segs=2)
+  | cut(box(0.078, 0.04, 0.046, at=(-0.068, -0.168, 1.062)))
+_lens_r = box(0.105, 0.022, 0.072, at=(0.068, -0.168, 1.062)) | bevel(all, 0.008, segs=2)
+  | cut(box(0.078, 0.04, 0.046, at=(0.068, -0.168, 1.062)))
+_bridge = box(0.045, 0.018, 0.014, at=(0, -0.168, 1.072))
+glasses = _lens_l | add(_lens_r) | add(_bridge)
+  | smooth(35)
+  | mat("glasses_frame", color=(0.08, 0.09, 0.12), metallic=0.45, roughness=0.22)
+
+eyes = sphere(0.022, segs=16, rings=12, at=(-0.068, -0.158, 1.062))
+  | add(sphere(0.022, segs=16, rings=12, at=(0.068, -0.158, 1.062)))
+  | smooth(55)
+  | mat("gloss_eye", color=(0.07, 0.08, 0.11), metallic=0.18, roughness=0.08)
+
+# 6. Subtle floating miniature gold executive halo/crown pin above hair
+crown = torus(0.088, 0.018, segs=28, rings=14, at=(0, 0.0, 1.28))
+  | smooth(55)
+  | mat("gold_crown", color=(0.96, 0.78, 0.24), metallic=0.92, roughness=0.18, emissive=(0.25, 0.18, 0.04))

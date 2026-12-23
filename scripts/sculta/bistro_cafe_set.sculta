@@ -1,0 +1,42 @@
+# Sculpted Mediterranean Bistro Cafe Table, Two Chairs & Cream Parasol Umbrella (Harbor Plaza & HQ Lounge!)
+# Z-up, meters.
+
+# 1. Round travertine bistro table with tapered bronze pedestal
+table = revolve([
+  (0.0, 0.0), (0.32, 0.0), (0.28, 0.05), (0.055, 0.12),
+  (0.045, 0.72), (0.58, 0.72), (0.60, 0.77), (0.0, 0.77)
+], segs=28)
+  | smooth(40)
+  | mat("travertine", color=(0.95, 0.92, 0.87), metallic=0.0, roughness=0.45)
+
+# Two cute sculpted espresso cups on the bistro table
+cups = cyl(0.045, 0.075, segs=16, at=(-0.22, 0.12, 0.81))
+  | add(cyl(0.045, 0.075, segs=16, at=(0.24, -0.10, 0.81)))
+  | mat("terracotta", color=(0.82, 0.42, 0.28), metallic=0.0, roughness=0.36)
+
+# 2. Central champagne-brass umbrella pole + pleated cream-and-terracotta sun parasol
+pole = cyl(0.028, 2.35, segs=16, at=(0, 0, 1.18))
+  | smooth(40)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.88, roughness=0.24)
+
+parasol = cone(1.25, 0.08, 0.44, segs=10, at=(0, 0, 2.28))
+  | shell(0.03, open_top=false)
+  | smooth(25)
+  | mat("canvas_cream", color=(0.98, 0.94, 0.86), metallic=0.0, roughness=0.76)
+
+finial = sphere(0.065, segs=14, rings=10, at=(0, 0, 2.54))
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.90, roughness=0.22)
+
+# 3. Two sculptural cafe chairs facing the table
+_ch_l = (
+  cyl(0.22, 0.05, segs=20, at=(-0.82, 0, 0.44))
+  | add(cyl(0.022, 0.44, segs=10, at=(-0.92, -0.10, 0.22)))
+  | add(cyl(0.022, 0.44, segs=10, at=(-0.92, 0.10, 0.22)))
+  | add(cyl(0.022, 0.44, segs=10, at=(-0.72, -0.10, 0.22)))
+  | add(cyl(0.022, 0.44, segs=10, at=(-0.72, 0.10, 0.22)))
+  | add(box(0.06, 0.36, 0.36, at=(-1.00, 0, 0.66)) | bevel(all, 0.02, segs=2))
+)
+_ch_r = _ch_l | rot(0, 0, 180)
+chairs = _ch_l | add(_ch_r)
+  | smooth(35)
+  | mat("honey_cedar", color=(0.76, 0.54, 0.34), metallic=0.0, roughness=0.52)

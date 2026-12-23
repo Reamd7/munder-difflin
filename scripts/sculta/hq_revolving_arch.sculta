@@ -1,0 +1,20 @@
+# Sculpted HQ Executive Revolving Lobby Arch (temp workers enter from Harbor Quay!)
+# Z-up, meters. Width 2.4m, height 2.55m. Faces -Y (harbor).
+
+# 1. Travertine arched portal frame
+_portal_cut = (cyl(0.88, 0.60, segs=28, axis=y, at=(0, 0, 1.48)) | add(box(1.76, 0.60, 1.50, at=(0, 0, 0.75))))
+portal_arch = box(2.40, 0.42, 2.55, at=(0, 0, 1.275))
+  | bevel(all, 0.05, segs=2)
+  | cut(_portal_cut)
+  | smooth(35)
+  | mat("travertine", color=(0.94, 0.90, 0.84), metallic=0.0, roughness=0.72)
+
+# Champagne-brass arch trim halo + keystone emblem
+brass_trim = arc_tube(center=(0, -0.20, 1.48), rx=0.91, rz=0.91, start=0, end=180, r=0.042)
+  | add(cyl(0.055, 1.98, segs=18, at=(0, 0, 0.99)))
+  | smooth(45)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.90, roughness=0.22)
+
+# 2. 4-vane Revolving Door Rotor (separate named part so Three.js spins it gently!)
+revolving_vanes = (box(1.42, 0.036, 1.90, at=(0, 0, 0.96)) | add(box(0.036, 1.42, 1.90, at=(0, 0, 0.96))))
+  | mat("brass_glass_door", color=(0.74, 0.88, 0.94), metallic=0.25, roughness=0.14)

@@ -1,0 +1,35 @@
+# Sculpted Designer Fluted Ceramic Planter & Potted Architectural Ficus/Monstera
+# Z-up, meters.
+
+# 1. Revolved terracotta-cream ceramic pot with hollow rim
+pot = revolve([
+  (0.0, 0.0),
+  (0.14, 0.0),
+  (0.19, 0.14),
+  (0.21, 0.32),
+  (0.19, 0.36),
+  (0.17, 0.36),
+  (0.17, 0.31),
+  (0.0, 0.31)
+], segs=32)
+  | smooth(45)
+  | mat("ceramic_pot", color=(0.92, 0.88, 0.82), metallic=0.0, roughness=0.36)
+
+# 2. Dark organic soil mound
+soil = sphere(0.172, segs=24, rings=12)
+  | scale(1.0, 1.0, 0.26)
+  | move(0, 0, 0.31)
+  | mat("dark_soil", color=(0.22, 0.17, 0.14), metallic=0.0, roughness=0.92)
+
+# 3. Sculpted botanical stems + lush rounded foliage leaves (clean non-overlapping radial placement!)
+_stem_o = arc_tube(center=(0.18, 0, 0.34), rx=0.14, rz=0.36, start=95, end=175, r=0.013)
+_leaf_o = sphere(0.11, segs=18, rings=12) | scale(1.45, 0.85, 0.18) | rot(0, 28, 0) | move(0.25, 0, 0.70)
+fronds_outer = (_stem_o | add(_leaf_o)) | radial(6, r=0.0, axis=z)
+  | smooth(50)
+  | mat("botanical_green", color=(0.24, 0.56, 0.36), metallic=0.0, roughness=0.52)
+
+_stem_i = arc_tube(center=(0.11, 0, 0.36), rx=0.08, rz=0.48, start=98, end=174, r=0.012)
+_leaf_i = sphere(0.095, segs=18, rings=12) | scale(1.35, 0.82, 0.18) | rot(0, 16, 0) | move(0.15, 0, 0.85)
+fronds_inner = (_stem_i | add(_leaf_i)) | radial(4, r=0.0, axis=z) | rot(0, 0, 30)
+  | smooth(50)
+  | mat("botanical_light", color=(0.30, 0.64, 0.40), metallic=0.0, roughness=0.48)

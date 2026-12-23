@@ -1,0 +1,29 @@
+# Sculpted Two-Tier Travertine & Brass Courtyard Fountain (for Harbor Plaza focal jewel!)
+# Z-up, meters. Outer basin radius 1.45m, height ~1.75m.
+
+# 1. Outer scalloped travertine water basin
+basin = revolve([
+  (0.0, 0.0), (1.42, 0.0), (1.48, 0.16), (1.45, 0.48),
+  (1.52, 0.56), (1.28, 0.56), (1.24, 0.22), (0.0, 0.22)
+], segs=32)
+  | smooth(40)
+  | mat("travertine", color=(0.93, 0.89, 0.82), metallic=0.0, roughness=0.72)
+
+# Turquoise water pool inside lower basin
+water_pool = cyl(1.24, 0.06, segs=32, at=(0, 0, 0.43))
+  | mat("fountain_water", color=(0.36, 0.82, 0.88), metallic=0.15, roughness=0.12)
+
+# 2. Central fluted stone pedestal + upper bowl + champagne-brass finial spout
+pedestal = revolve([
+  (0.0, 0.20), (0.42, 0.20), (0.28, 0.52), (0.24, 1.02),
+  (0.76, 1.18), (0.80, 1.28), (0.68, 1.28), (0.62, 1.16),
+  (0.18, 1.16), (0.14, 1.56), (0.0, 1.56)
+], segs=28)
+  | smooth(45)
+  | mat("travertine_light", color=(0.95, 0.91, 0.85), metallic=0.0, roughness=0.68)
+
+brass_finial = revolve([
+  (0.0, 1.54), (0.12, 1.54), (0.08, 1.68), (0.14, 1.78), (0.04, 1.88), (0.0, 1.92)
+], segs=20)
+  | smooth(50)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.90, roughness=0.22)

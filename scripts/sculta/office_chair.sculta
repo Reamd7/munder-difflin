@@ -1,0 +1,37 @@
+# Sculpted Mid-Century Ergonomic Swivel Office Chair
+# Z-up, meters. Front of chair faces +Y (toward desk).
+
+# 1. 5-star brushed aluminum caster base + hydraulic column
+_arm = box(0.28, 0.042, 0.032, at=(0.14, 0, 0.07)) | bevel(all, 0.008, segs=2)
+_wheel = cyl(0.026, 0.028, segs=16, axis=y, at=(0.26, 0, 0.028))
+_star_legs = (_arm | add(_wheel)) | radial(5, r=0.0, axis=z)
+_hub = cyl(0.055, 0.075, segs=24, at=(0, 0, 0.085))
+_stem = cyl(0.028, 0.34, segs=20, at=(0, 0, 0.26))
+base = _star_legs | add(_hub) | add(_stem)
+  | smooth(35)
+  | mat("brushed_alu", color=(0.78, 0.81, 0.85), metallic=0.88, roughness=0.24)
+
+# 2. Plush beveled upholstered seat cushion
+seat = box(0.50, 0.48, 0.095, at=(0, 0.02, 0.455))
+  | bevel(all, 0.032, segs=3)
+  | smooth(45)
+  | mat("chair_fabric", color=(0.25, 0.30, 0.38), metallic=0.0, roughness=0.78)
+
+# 3. Sculpted curved ergonomic backrest + rear spine bracket
+backrest = box(0.46, 0.082, 0.48, at=(0, -0.22, 0.74))
+  | bevel(all, 0.028, segs=3)
+  | smooth(45)
+  | mat("chair_fabric", color=(0.25, 0.30, 0.38), metallic=0.0, roughness=0.78)
+
+spine = tube([(0, -0.02, 0.42), (0, -0.16, 0.44), (0, -0.22, 0.56), (0, -0.22, 0.72)], r=0.022)
+  | smooth(40)
+  | mat("matte_steel", color=(0.18, 0.20, 0.24), metallic=0.75, roughness=0.35)
+
+# 4. Sleek curved armrests (left & right)
+_arm_l = box(0.048, 0.32, 0.032, at=(-0.27, -0.02, 0.65)) | bevel(all, 0.012, segs=2)
+  | add(cyl(0.016, 0.20, segs=14, at=(-0.27, -0.06, 0.55)))
+_arm_r = box(0.048, 0.32, 0.032, at=(0.27, -0.02, 0.65)) | bevel(all, 0.012, segs=2)
+  | add(cyl(0.016, 0.20, segs=14, at=(0.27, -0.06, 0.55)))
+armrests = _arm_l | add(_arm_r)
+  | smooth(35)
+  | mat("matte_steel", color=(0.18, 0.20, 0.24), metallic=0.75, roughness=0.35)

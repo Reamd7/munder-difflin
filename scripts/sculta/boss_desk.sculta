@@ -1,0 +1,71 @@
+# Sculpted Executive Boss Desk (Michael HQ) — wide chamfered walnut top, brass accents, dual screens, architect lamp, trophy
+# Z-up, meters. Front faces -Y.
+
+# 1. Wide executive walnut desktop with brass edge inlay feel
+tabletop = box(2.15, 0.96, 0.055, at=(0, 0, 0.745))
+  | bevel(all, 0.016, segs=3)
+  | smooth(40)
+  | mat("exec_walnut", color=(0.44, 0.27, 0.15), metallic=0.0, roughness=0.40)
+
+brass_trim = box(2.17, 0.98, 0.014, at=(0, 0, 0.715))
+  | bevel(all, 0.005, segs=2)
+  | mat("exec_brass", color=(0.85, 0.70, 0.36), metallic=0.90, roughness=0.22)
+
+# 2. Architectural slab pedestals (left & right) + modesty panel
+ped_l = box(0.44, 0.78, 0.71, at=(-0.76, 0.02, 0.355))
+  | bevel(all, 0.018, segs=3)
+  | smooth(40)
+  | mat("obsidian_oak", color=(0.18, 0.19, 0.23), metallic=0.12, roughness=0.45)
+
+ped_r = box(0.44, 0.78, 0.71, at=(0.76, 0.02, 0.355))
+  | bevel(all, 0.018, segs=3)
+  | smooth(40)
+  | mat("obsidian_oak", color=(0.18, 0.19, 0.23), metallic=0.12, roughness=0.45)
+
+modesty = box(1.16, 0.04, 0.56, at=(0, 0.30, 0.42))
+  | bevel(all, 0.01, segs=2)
+  | mat("exec_walnut", color=(0.44, 0.27, 0.15), metallic=0.0, roughness=0.40)
+
+# 3. Dual Studio Displays angled subtly inward
+_st_l = box(0.20, 0.16, 0.016, at=(-0.38, 0.22, 0.78)) | bevel(all, 0.005, segs=2)
+  | add(box(0.05, 0.028, 0.27, at=(-0.38, 0.26, 0.91)) | bevel(all, 0.006, segs=2))
+_st_r = box(0.20, 0.16, 0.016, at=(0.38, 0.22, 0.78)) | bevel(all, 0.005, segs=2)
+  | add(box(0.05, 0.028, 0.27, at=(0.38, 0.26, 0.91)) | bevel(all, 0.006, segs=2))
+stands = _st_l | add(_st_r)
+  | mat("brushed_alu", color=(0.78, 0.81, 0.85), metallic=0.90, roughness=0.22)
+
+_mon_l = box(0.68, 0.032, 0.40, at=(-0.38, 0.22, 1.10)) | bevel(all, 0.012, segs=3) | rot(0, 0, -10)
+_mon_r = box(0.68, 0.032, 0.40, at=(0.38, 0.22, 1.10)) | bevel(all, 0.012, segs=3) | rot(0, 0, 10)
+monitors = _mon_l | add(_mon_r)
+  | smooth(40)
+  | mat("space_gray", color=(0.20, 0.22, 0.26), metallic=0.68, roughness=0.30)
+
+monitor_screen = (box(0.63, 0.012, 0.35, at=(-0.38, 0.198, 1.10)) | rot(0, 0, -10))
+  | add(box(0.63, 0.012, 0.35, at=(0.38, 0.198, 1.10)) | rot(0, 0, 10))
+  | mat("boss_screen", color=(0.98, 0.82, 0.34), metallic=0.05, roughness=0.16, emissive=(0.45, 0.34, 0.10))
+
+# 4. Sculpted Brass Architect Desk Lamp (left corner)
+_lamp_base = cyl(0.095, 0.024, segs=28, at=(-0.84, 0.14, 0.784)) | bevel(top_rim, 0.008, segs=2)
+_lamp_neck = arc_tube(center=(-0.74, 0.14, 0.96), rx=0.10, rz=0.18, start=90, end=270, r=0.011)
+_lamp_shade = cone(0.11, 0.042, 0.12, segs=28, at=(-0.73, 0.14, 1.09)) | shell(0.008, open_top=false)
+lamp = _lamp_base | add(_lamp_neck) | add(_lamp_shade)
+  | smooth(40)
+  | mat("exec_brass", color=(0.88, 0.73, 0.38), metallic=0.90, roughness=0.22)
+
+lamp_bulb = sphere(0.036, segs=18, rings=12, at=(-0.73, 0.14, 1.05))
+  | mat("warm_bulb", color=(1.0, 0.94, 0.76), metallic=0.0, roughness=0.2, emissive=(0.95, 0.82, 0.45))
+
+# 5. Sculpted "World's Best Boss" Golden Trophy Cup (right corner)
+trophy = revolve([(0.06, 0.0), (0.06, 0.025), (0.02, 0.04), (0.018, 0.09), (0.062, 0.14), (0.072, 0.21), (0.056, 0.21), (0.048, 0.15)], segs=28)
+  | move(0.84, -0.18, 0.773)
+  | smooth(40)
+  | mat("gold_trophy", color=(0.95, 0.78, 0.26), metallic=0.95, roughness=0.18)
+
+# 6. Leather desk blotter + keyboard
+blotter = box(0.92, 0.38, 0.01, at=(0, -0.16, 0.776))
+  | bevel(vertical, 0.024, segs=3)
+  | mat("saddle_leather", color=(0.24, 0.20, 0.19), metallic=0.0, roughness=0.62)
+
+keyboard = box(0.38, 0.13, 0.022, at=(0, -0.16, 0.790))
+  | bevel(all, 0.006, segs=2)
+  | mat("keycaps_cream", color=(0.93, 0.91, 0.86), metallic=0.0, roughness=0.40)

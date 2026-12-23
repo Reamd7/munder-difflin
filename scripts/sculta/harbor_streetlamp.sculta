@@ -1,0 +1,27 @@
+# Sculpted Coastal Promenade Brass Shepherd's-Crook Streetlamp
+# Z-up, meters. Total height ~2.9m.
+
+# 1. Octagonal beveled travertine base pedestal
+base = cyl(0.22, 0.28, segs=8, at=(0, 0, 0.14))
+  | bevel(top_rim, 0.04, segs=2)
+  | mat("travertine", color=(0.92, 0.88, 0.81), metallic=0.0, roughness=0.76)
+
+# 2. Tapered dark-bronze fluted pole
+pole = revolve([
+  (0.0, 0.26), (0.095, 0.26), (0.088, 0.46), (0.056, 0.62),
+  (0.042, 2.42), (0.062, 2.48), (0.042, 2.55), (0.0, 2.55)
+], segs=20)
+  | smooth(40)
+  | mat("dark_bronze", color=(0.22, 0.20, 0.19), metallic=0.78, roughness=0.36)
+
+# 3. Graceful champagne-brass shepherd's-crook arm + lantern shade cap
+_crook = arc_tube(center=(0.26, 0, 2.52), rx=0.26, rz=0.34, start=0, end=180, r=0.024)
+_cap = cone(0.18, 0.06, 0.10, segs=24, at=(0.52, 0, 2.48))
+brass_arm = _crook | add(_cap)
+  | smooth(45)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.90, roughness=0.22)
+
+# 4. Warm frosted milk-glass globe (Three.js illuminates sequentially at Dusk/Night!)
+lamp_globe = sphere(0.155, segs=22, rings=16, at=(0.52, 0, 2.34))
+  | smooth(50)
+  | mat("lamp_globe", color=(1.0, 0.95, 0.82), metallic=0.0, roughness=0.20, emissive=(0.98, 0.80, 0.44))

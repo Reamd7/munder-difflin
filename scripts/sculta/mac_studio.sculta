@@ -1,0 +1,24 @@
+# Sculpted Miniature Apple Mac Studio (placed right on remote Mac agents' desks!)
+# Z-up, meters (stylized 0.26m x 0.26m x 0.14m so unmistakably crisp at isometric scale!)
+
+# 1. Dark recessed circular bottom pedestal base
+base = cyl(0.105, 0.018, segs=32, at=(0, 0, 0.009))
+  | mat("rubber_black", color=(0.12, 0.13, 0.15), metallic=0.1, roughness=0.65)
+
+# 2. Iconic rounded-square brushed aluminum chassis with recessed front ports
+_port_l = box(0.014, 0.03, 0.009, at=(-0.055, -0.13, 0.048))
+_port_r = box(0.014, 0.03, 0.009, at=(-0.025, -0.13, 0.048))
+_sd_slot = box(0.038, 0.03, 0.007, at=(0.022, -0.13, 0.048))
+
+chassis = box(0.26, 0.26, 0.125, at=(0, 0, 0.078))
+  | bevel(vertical, 0.042, segs=4)
+  | bevel(top_rim, 0.008, segs=2)
+  | cut(_port_l)
+  | cut(_port_r)
+  | cut(_sd_slot)
+  | smooth(40)
+  | mat("mac_aluminum", color=(0.86, 0.88, 0.91), metallic=0.92, roughness=0.20)
+
+# 3. Front status LED (Three.js tints cyan/white when online, crimson when Mac disconnects!)
+status_led = sphere(0.012, segs=12, rings=8, at=(0.082, -0.128, 0.048))
+  | mat("remote_led", color=(0.35, 0.92, 1.0), metallic=0.0, roughness=0.15, emissive=(0.25, 0.80, 0.95))

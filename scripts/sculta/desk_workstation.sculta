@@ -1,0 +1,70 @@
+# Sculpted Designer Workstation Desk (walnut top, black metal frame, ultrawide monitor, keyboard, terracotta mug)
+# Z-up, meters. Front of desk faces -Y (where the chair sits), monitor sits toward +Y.
+
+# 1. Warm walnut chamfered tabletop (1.55m wide x 0.78m deep x 0.045m thick, top at z=0.75)
+tabletop = box(1.55, 0.78, 0.045, at=(0, 0, 0.728))
+  | bevel(all, 0.012, segs=3)
+  | smooth(40)
+  | mat("walnut_wood", color=(0.56, 0.37, 0.22), metallic=0.0, roughness=0.48)
+
+# 2. Matte charcoal steel architectural leg frames (left & right U-frames + rear crossbar)
+_leg_l_f = cyl(0.022, 0.71, segs=16, at=(-0.68, -0.30, 0.355))
+_leg_l_b = cyl(0.022, 0.71, segs=16, at=(-0.68, 0.30, 0.355))
+_leg_l_bar = box(0.036, 0.62, 0.032, at=(-0.68, 0, 0.04)) | bevel(all, 0.008, segs=2)
+_leg_r_f = cyl(0.022, 0.71, segs=16, at=(0.68, -0.30, 0.355))
+_leg_r_b = cyl(0.022, 0.71, segs=16, at=(0.68, 0.30, 0.355))
+_leg_r_bar = box(0.036, 0.62, 0.032, at=(0.68, 0, 0.04)) | bevel(all, 0.008, segs=2)
+_crossbar = box(1.36, 0.036, 0.042, at=(0, 0.24, 0.67)) | bevel(all, 0.008, segs=2)
+
+frame = _leg_l_f | add(_leg_l_b) | add(_leg_l_bar) | add(_leg_r_f) | add(_leg_r_b) | add(_leg_r_bar) | add(_crossbar)
+  | smooth(35)
+  | mat("matte_steel", color=(0.16, 0.18, 0.22), metallic=0.72, roughness=0.38)
+
+# 3. Sleek recessed side drawer cabinet under right side
+drawer_box = box(0.38, 0.56, 0.44, at=(0.45, 0.02, 0.48))
+  | bevel(all, 0.015, segs=3)
+  | smooth(40)
+  | mat("cream_lacquer", color=(0.91, 0.88, 0.82), metallic=0.05, roughness=0.35)
+
+drawer_pulls = box(0.14, 0.02, 0.018, at=(0.45, -0.268, 0.58))
+  | bevel(all, 0.005, segs=2)
+  | add(box(0.14, 0.02, 0.018, at=(0.45, -0.268, 0.38)) | bevel(all, 0.005, segs=2))
+  | mat("brushed_brass", color=(0.82, 0.68, 0.38), metallic=0.88, roughness=0.25)
+
+# 4. Brushed-aluminum monitor stand & ultrawide bezel
+_stand_base = box(0.28, 0.19, 0.016, at=(0, 0.18, 0.758)) | bevel(all, 0.006, segs=2)
+_stand_neck = box(0.06, 0.03, 0.28, at=(0, 0.24, 0.89)) | bevel(all, 0.008, segs=2)
+monitor_stand = _stand_base | add(_stand_neck)
+  | smooth(35)
+  | mat("brushed_alu", color=(0.76, 0.79, 0.83), metallic=0.88, roughness=0.24)
+
+monitor_body = box(0.76, 0.036, 0.38, at=(0, 0.19, 1.07))
+  | bevel(all, 0.012, segs=3)
+  | smooth(40)
+  | mat("space_gray", color=(0.20, 0.22, 0.26), metallic=0.65, roughness=0.32)
+
+# Separate screen mesh so Three.js can tint emissive cleanly by agent status!
+monitor_screen = box(0.71, 0.012, 0.33, at=(0, 0.168, 1.07))
+  | bevel(all, 0.004, segs=2)
+  | mat("screen_glow", color=(0.16, 0.85, 0.62), metallic=0.05, roughness=0.18, emissive=(0.08, 0.45, 0.34))
+
+# 5. Desk mat, mechanical keyboard & ergonomic mouse
+desk_mat = box(0.76, 0.32, 0.008, at=(-0.02, -0.14, 0.754))
+  | bevel(vertical, 0.02, segs=3)
+  | mat("felt_mat", color=(0.24, 0.27, 0.33), metallic=0.0, roughness=0.85)
+
+keyboard = box(0.36, 0.13, 0.022, at=(-0.08, -0.14, 0.768))
+  | bevel(all, 0.006, segs=2)
+  | mat("keycaps_cream", color=(0.93, 0.91, 0.86), metallic=0.0, roughness=0.42)
+
+mouse = box(0.068, 0.11, 0.032, at=(0.21, -0.14, 0.768))
+  | bevel(all, 0.014, segs=3)
+  | smooth(45)
+  | mat("mouse_white", color=(0.94, 0.94, 0.96), metallic=0.1, roughness=0.25)
+
+# 6. Sculpted ceramic coffee mug with arc_tube handle (left desk corner)
+_mug_body = cyl(0.044, 0.095, segs=24, at=(-0.54, -0.15, 0.798)) | shell(0.008, open_top=true)
+_mug_handle = arc_tube(center=(-0.50, -0.15, 0.798), rx=0.028, rz=0.030, start=-85, end=85, r=0.008)
+mug = _mug_body | add(_mug_handle)
+  | smooth(40)
+  | mat("terracotta_mug", color=(0.82, 0.42, 0.28), metallic=0.0, roughness=0.38)

@@ -1,0 +1,19 @@
+# Sculpted Faceted Coastal Limestone Boulder Cluster (natural shoreline rocks framing harbor & lighthouse spit!)
+# Z-up, meters.
+
+rock_main = icosphere(1.55, subdiv=1)
+  | scale(1.45, 1.12, 0.74)
+  | move(0, 0, 0.48)
+  | mat("coastal_rock", color=(0.78, 0.74, 0.67), metallic=0.0, roughness=0.88)
+
+rock_side = icosphere(1.05, subdiv=1)
+  | scale(1.25, 0.95, 0.68)
+  | rot(12, 18, 35)
+  | move(1.48, 0.55, 0.26)
+  | mat("coastal_rock_dark", color=(0.70, 0.66, 0.60), metallic=0.0, roughness=0.90)
+
+rock_accent = icosphere(0.72, subdiv=1)
+  | scale(1.30, 0.90, 0.62)
+  | rot(-8, 14, -24)
+  | move(-1.35, -0.45, 0.16)
+  | mat("coastal_rock", color=(0.82, 0.78, 0.71), metallic=0.0, roughness=0.86)

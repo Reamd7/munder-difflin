@@ -1,0 +1,40 @@
+# Sculpted Segmental Stone-and-Brass Arched Footbridge (links HQ island across reflecting moat!)
+# Z-up, meters. Spans 6.6m along Y (y = -3.3 to +3.3), width 2.3m along X. Ends rest at Z = 0.0.
+
+# 1. Cambered travertine masonry arch deck with carved elliptical vault underside
+_arch_cut = cyl(2.65, 2.6, segs=36, axis=x, at=(0, 0, -2.05))
+_raw_bridge = box(2.30, 6.60, 1.15, at=(0, 0, 0.20))
+  | bevel(top_rim, 0.08, segs=2)
+bridge_stone = _raw_bridge | cut(_arch_cut)
+  | smooth(35)
+  | mat("travertine", color=(0.92, 0.88, 0.81), metallic=0.0, roughness=0.76)
+
+# Warm honey-cedar inlaid pedestrian walkway strips along bridge top
+walkway = box(1.76, 6.42, 0.04, at=(0, 0, 0.78))
+  | bevel(all, 0.01, segs=2)
+  | mat("honey_cedar", color=(0.80, 0.62, 0.42), metallic=0.0, roughness=0.52)
+
+# 2. Four carved travertine end piers framing the bridge approaches
+piers = [
+  box(0.36, 0.36, 1.18, at=(px, py, 0.59)) | bevel(all, 0.04, segs=2)
+  for (px, py) in [(-1.02, -3.08), (1.02, -3.08), (-1.02, 3.08), (1.02, 3.08)]
+]
+  | smooth(35)
+  | mat("travertine", color=(0.94, 0.90, 0.84), metallic=0.0, roughness=0.74)
+
+# 3. Graceful arched champagne-brass handrails on left & right sides
+_rail_l = tube([(-1.02, -3.08, 1.18), (-1.02, -1.6, 1.48), (-1.02, 0, 1.58), (-1.02, 1.6, 1.48), (-1.02, 3.08, 1.18)], r=0.036)
+_rail_r = tube([(1.02, -3.08, 1.18), (1.02, -1.6, 1.48), (1.02, 0, 1.58), (1.02, 1.6, 1.48), (1.02, 3.08, 1.18)], r=0.036)
+_balusters_l = [cyl(0.020, 0.72, segs=10, at=(-1.02, -2.1 + i * 1.05, 1.12)) for i in range(5)]
+_balusters_r = [cyl(0.020, 0.72, segs=10, at=(1.02, -2.1 + i * 1.05, 1.12)) for i in range(5)]
+handrails = _rail_l | add(_rail_r) | add(_balusters_l) | add(_balusters_r)
+  | smooth(40)
+  | mat("champagne_brass", color=(0.88, 0.76, 0.48), metallic=0.88, roughness=0.24)
+
+# 4. Four warm frosted-glass bollard lantern globes topping the 4 end piers
+lanterns = [
+  sphere(0.11, segs=18, rings=12, at=(px, py, 1.29))
+  for (px, py) in [(-1.02, -3.08), (1.02, -3.08), (-1.02, 3.08), (1.02, 3.08)]
+]
+  | smooth(50)
+  | mat("lamp_globe", color=(1.0, 0.94, 0.78), metallic=0.0, roughness=0.22, emissive=(0.95, 0.78, 0.42))
