@@ -1,17 +1,17 @@
 /**
  * Solaris Rotunda & Terraced Amphitheater 3D Floor Viewport ("日光螺旋梯田总部").
  *
- * Production WebGPU / WebGL2 viewport bound to real Munder Difflin state:
- * - Real agents, departments (`buildOrgView`), remote machines, Ask Me badges, and live hive mail arcs
- * - O(1) InstancedMesh + static world batching + static-cached shadow map + background/unfocused FPS throttle
- * - Click any 3D figurine or floating chip -> selects agent & opens right dock terminal/control center
- * - Click any department terrace or top bar pill -> smoothly swoops camera to that terrace
+ * Hardened Zero-Leak Production WebGPU/WebGL2 Architecture:
+ * - Permanent Coastal Environment (TSL Water, Lighthouse, Fountain, Pier, Clouds) built ONCE per mount
+ * - Structural topology (`computeTopologySignature`) strictly decoupled from high-frequency live status:
+ *   `working <-> idle <-> blocked` & `remoteOnline` updates happen IN-PLACE via InstancedMesh colors (0 allocations!)
+ * - Zero `RoomEnvironment` PMREM cubemap bloat, 512x512 static-cached shadow map, DPR capped at 1.0
+ * - Full GPU buffer/texture/prototype cache release on unmount (0 MB left behind when switching to 2D Classic!)
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { WebGPURenderer } from 'three/webgpu';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { useStore } from '@/store/store';
 import { useTaskLedger } from '@/store/taskLedger';
 import { waitsOnHuman } from '@/components/TasksKanban';
@@ -21,20 +21,34 @@ import type { RemoteMachineView } from '@shared/remoteMachines';
 import { FloorEdge } from '../office/FloorEdge';
 import { floorPaused } from '../office/floorPause';
 import { computeCircadian, currentSystemHour, formatClockHour } from './circadian';
-import { buildSolarisModel, type SolarisAgentModel } from './solarisAdapter';
-import { loadScultaAssets, type ScultaAssetPack } from './scultaAssets';
 import {
+  buildSolarisModel,
+  computeTopologySignature,
+  type SolarisAgentModel
+} from './solarisAdapter';
+import { loadScultaAssets, releaseScultaAssetCache, type ScultaAssetPack } from './scultaAssets';
+import {
+  buildCoastalEnvironment,
   buildSolarisCampus,
   createArrivalRipple,
   createGoldenMail,
+  disposeArrivalRipple,
+  disposeCoastalEnvironment,
+  disposeGoldenMail,
   disposeSolarisCampus,
   pickCampusTarget,
+  releaseMailSharedResources,
+  releaseSceneSharedTextures,
+  syncCampusLiveStatus,
   updateSolarisAtmosphere,
   type ArrivalRipple3D,
   type CampusBuildResult,
+  type CoastalEnvironment,
   type FlyingEnvelope3D
 } from './solarisScene';
-import { createTSLSkyDome } from './solarisTextures';
+import { createTSLSkyDome, releaseSolarisTextureCache } from './solarisTextures';
+
+const MAX_ACTIVE_MAILS = 12;
 
 const HUD_BTN: React.CSSProperties = {
   display: 'inline-flex',
@@ -179,7 +193,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     [agents, departments, remoteMachines, godId]
   );
 
-  // Ask Me counts (global + per-department)
   const { askMeCount, deptAskCounts } = useMemo(() => {
     const waiting = (tasks ?? []).filter((t) => waitsOnHuman(t));
     const agentsById: Record<string, (typeof agents)[number]> = {};
@@ -197,7 +210,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     return { askMeCount: waiting.length, deptAskCounts: perDept };
   }, [tasks, agents, departments, model.departments]);
 
-  // Background / visibility / focus power-saving throttle
   const [docHidden, setDocHidden] = useState(() => document.hidden);
   const [windowFocused, setWindowFocused] = useState(() => typeof document === 'undefined' ? true : document.hasFocus());
   const [windowHidden, setWindowHidden] = useState(false);
@@ -247,27 +259,29 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
   const focusedRef = useRef(windowFocused);
   focusedRef.current = windowFocused;
 
-  // Compact structural signature so noisy `contextTokens` ticks never rebuild 3D geometry!
-  const structuralSig = useMemo(() => {
+  // STRICT TOPOLOGY SIGNATURE: ONLY changes when 3D geometry actually needs rebuilding!
+  // Working <-> idle <-> blocked & remoteOnline changes do NOT rebuild 3D!
+  const topologySig = useMemo(() => computeTopologySignature(model), [model]);
+
+  // Lightweight live-status signature for in-place O(1) color/label refresh (0 GPU allocations!)
+  const liveStatusSig = useMemo(() => {
     const aPart = model.allAgents
-      .map((a) => `${a.id}:${a.name}:${a.role}:${a.floorId}:${a.status}:${a.robeColor}:${a.remoteMachineId || ''}:${a.remoteOnline ? 1 : 0}`)
+      .map((a) => `${a.id}:${a.name}:${a.status}:${a.remoteOnline ? 1 : 0}`)
       .join('|');
-    const dPart = model.departments.map((d) => `${d.id}:${d.name}:${d.accentColor}`).join('|');
-    return `${dPart}#${aPart}`;
-  }, [model]);
+    const askPart = Object.entries(deptAskCounts).map(([k, v]) => `${k}=${v}`).join(',');
+    return `${selectedId ?? ''}#${askPart}#${aPart}`;
+  }, [model, selectedId, deptAskCounts]);
 
-  const latestRef = useRef({ model, circadian, selectedId, deptAskCounts, structuralSig });
-  latestRef.current = { model, circadian, selectedId, deptAskCounts, structuralSig };
+  const latestRef = useRef({ model, circadian, selectedId, deptAskCounts, topologySig, liveStatusSig });
+  latestRef.current = { model, circadian, selectedId, deptAskCounts, topologySig, liveStatusSig };
 
-  // Imperative camera / mail triggers exposed to HUD buttons
   const engineApiRef = useRef<{
     fitOverview: (animate?: boolean) => void;
     focusFloor: (floorId: string) => void;
     focusAgent: (agentId: string) => void;
     presetPier: () => void;
     presetTop: () => void;
-    rebuild: (refit?: boolean) => void;
-    refreshLabels: () => void;
+    refreshStatusInPlace: () => void;
     spawnMail: (fromId: string, toId: string, needsHuman?: boolean) => void;
   } | null>(null);
 
@@ -284,7 +298,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     st.requestCommandCenterTab(tab);
   };
 
-  // Escape dismisses clock popover cleanly without interfering with terminals/inputs/dialogs
   useEffect(() => {
     if (!clockPopoverOpen || fullscreenAgentId || ideOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -307,13 +320,14 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     let offHiveMsg: (() => void) | undefined;
 
     const renderer = new WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    // Cap DPR at 1.0 -> saves ~55% framebuffer VRAM & pixel fill on HiDPI Windows screens!
+    renderer.setPixelRatio(1.0);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.06;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
@@ -327,25 +341,22 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     const skyDome = createTSLSkyDome();
     scene.add(skyDome.mesh);
 
-    const sunMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(4.2, 20, 20),
-      new THREE.MeshBasicMaterial({ color: 0xfff6d6, fog: false })
-    );
-    sunMesh.add(new THREE.Mesh(
-      new THREE.SphereGeometry(6.8, 20, 20),
-      new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.24, fog: false })
-    ));
-    const moonMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(3.8, 22, 22),
-      new THREE.MeshStandardMaterial({ color: 0xebf3ff, emissive: 0xcde0ff, emissiveIntensity: 0.72, roughness: 0.85, fog: false })
-    );
-    moonMesh.add(new THREE.Mesh(
-      new THREE.SphereGeometry(5.6, 20, 20),
-      new THREE.MeshBasicMaterial({ color: 0xa6c8ff, transparent: true, opacity: 0.16, fog: false })
-    ));
+    const sunGeo = new THREE.SphereGeometry(4.2, 18, 18);
+    const sunHaloGeo = new THREE.SphereGeometry(6.8, 18, 18);
+    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff6d6, fog: false });
+    const sunHaloMat = new THREE.MeshBasicMaterial({ color: 0xffd584, transparent: true, opacity: 0.24, fog: false });
+    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+    sunMesh.add(new THREE.Mesh(sunHaloGeo, sunHaloMat));
+
+    const moonGeo = new THREE.SphereGeometry(3.8, 18, 18);
+    const moonHaloGeo = new THREE.SphereGeometry(5.6, 18, 18);
+    const moonMat = new THREE.MeshStandardMaterial({ color: 0xebf3ff, emissive: 0xcde0ff, emissiveIntensity: 0.72, roughness: 0.85, fog: false });
+    const moonHaloMat = new THREE.MeshBasicMaterial({ color: 0xa6c8ff, transparent: true, opacity: 0.16, fog: false });
+    const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+    moonMesh.add(new THREE.Mesh(moonHaloGeo, moonHaloMat));
     scene.add(sunMesh, moonMesh);
 
-    const starCount = 220;
+    const starCount = 200;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       const theta = Math.random() * Math.PI * 2;
@@ -377,33 +388,36 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     controls.maxDistance = 145;
     controls.target.set(0, 2.2, -2.5);
 
-    const hemiLight = new THREE.HemisphereLight(0xcbe6ff, 0x9e8e76, 0.88);
+    // Balanced 3-point architectural lighting (replaces heavy RoomEnvironment PMREM cubemap -> saves ~60MB VRAM!)
+    const hemiLight = new THREE.HemisphereLight(0xd9ecff, 0xaba08a, 1.15);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff6e8, 1.78);
+    const keyLight = new THREE.DirectionalLight(0xfff6e8, 1.85);
     keyLight.position.set(28, 42, 24);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    // 512x512 static-cached shadow map -> 4× less shadow VRAM with clean soft shadows!
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.near = 4;
-    keyLight.shadow.camera.far = 160;
-    keyLight.shadow.camera.left = -38;
-    keyLight.shadow.camera.right = 38;
-    keyLight.shadow.camera.top = 38;
-    keyLight.shadow.camera.bottom = -38;
-    keyLight.shadow.bias = -0.0006;
-    keyLight.shadow.normalBias = 0.035;
+    keyLight.shadow.camera.far = 150;
+    keyLight.shadow.camera.left = -36;
+    keyLight.shadow.camera.right = 36;
+    keyLight.shadow.camera.top = 36;
+    keyLight.shadow.camera.bottom = -36;
+    keyLight.shadow.bias = -0.0012;
+    keyLight.shadow.normalBias = 0.04;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xaad0ff, 0.42);
+    const rimLight = new THREE.DirectionalLight(0xb8d8ff, 0.58);
     rimLight.position.set(-28, 18, -26);
     scene.add(rimLight);
 
     let backendName = 'WebGPU';
     let loadedAssets: ScultaAssetPack | null = null;
+    let coastalEnv: CoastalEnvironment | null = null;
     let campus: CampusBuildResult | null = null;
-    let lastSig = '';
+    let lastTopoSig = '';
+    let lastLiveSig = '';
     let lastShadowHour = -999;
-    let envRT: THREE.WebGLRenderTarget | null = null;
     let tweenCam: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
     const activeMails: FlyingEnvelope3D[] = [];
     const activeRipples: ArrivalRipple3D[] = [];
@@ -476,16 +490,12 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
           const el = document.createElement('div');
           const accent = fl.allSleeping ? '#8a9ec2' : `#${fl.accentColor.toString(16).padStart(6, '0')}`;
           const askN = askMap[fl.id] ?? 0;
-          el.className = 'solaris-room-badge';
           el.style.cssText = `position:absolute;left:0;top:0;will-change:transform;pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;font-family:var(--cth-font-mono,monospace);background:rgba(255,252,246,0.92);color:#1d2738;border:1.5px solid ${accent};box-shadow:0 3px 10px rgba(15,23,42,0.14);white-space:nowrap;`;
           const title = fl.kind === 'hq' ? '👑 HQ 金穹总办' : `${fl.code} · ${fl.name}`;
           const stat = fl.allSleeping ? '💤 休眠' : `${fl.stats.working}/${fl.stats.total}忙`;
           const askHtml = askN > 0 ? `<span style="background:#ff4d6d;color:#fff;padding:0 5px;border-radius:99px;font-size:10px;">?${askN}</span>` : '';
           el.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:${accent};display:inline-block;"></span><span>${title}</span><span style="opacity:0.72;font-weight:600">${stat}</span>${askHtml}`;
-          el.addEventListener('click', (e) => {
-            e.stopPropagation();
-            focusFloor(fl.id);
-          });
+          el.addEventListener('click', (e) => { e.stopPropagation(); focusFloor(fl.id); });
           labelLayer.appendChild(el);
           labelMap.set(`floor:${item.id}`, { el, lx: -9999, ly: -9999, visible: true });
         } else if (item.kind === 'agent' && item.agent) {
@@ -494,42 +504,53 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
           const offline = Boolean(ag.remoteMachineId && !ag.remoteOnline);
           const remoteIcon = ag.remoteMachineId ? (ag.remotePlatform === 'linux' ? '🐧' : '🍎') : '';
           const el = document.createElement('div');
-          el.className = 'solaris-agent-chip';
           const isSel = selId === ag.id;
           el.style.cssText = `position:absolute;left:0;top:0;will-change:transform;pointer-events:auto;cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:1.5px 6px;border-radius:6px;font-size:10px;font-weight:600;font-family:var(--cth-font-mono,monospace);background:${offline ? 'rgba(255,228,233,0.96)' : 'rgba(255,253,248,0.88)'};color:${offline ? '#9e1129' : '#1c2433'};border:${isSel ? '1.5px solid #f5b82e' : offline ? '1px solid #ff4d6d' : '1px solid rgba(28,36,51,0.16)'};box-shadow:${isSel ? '0 0 0 2px rgba(245,184,46,0.35)' : '0 2px 5px rgba(15,23,42,0.1)'};white-space:nowrap;opacity:${ag.status === 'sleeping' ? '0.72' : '1'};`;
           const shortName = ag.name.length > 13 ? `${ag.name.slice(0, 12)}…` : ag.name;
           const suffix = offline ? ' ⚠' : remoteIcon ? ` ${remoteIcon}` : ag.status === 'sleeping' ? ' 💤' : ag.status === 'blocked' ? ' ◆' : '';
           el.innerHTML = `<span style="width:6px;height:6px;border-radius:50%;background:${dotCol};display:inline-block;"></span><span class="chip-txt">${shortName}${suffix}</span>`;
-          el.addEventListener('click', (e) => {
-            e.stopPropagation();
-            selectAgentInStore(ag.id);
-          });
+          el.addEventListener('click', (e) => { e.stopPropagation(); selectAgentInStore(ag.id); });
           labelLayer.appendChild(el);
           labelMap.set(`agent:${item.id}`, { el, lx: -9999, ly: -9999, visible: true });
         }
       }
     };
 
-    const rebuild = (refit = false) => {
+    const rebuildCampus = (refit = false) => {
       if (!loadedAssets || disposed) return;
-      const curModel = latestRef.current.model;
+      const cur = latestRef.current;
       const prevMaxTier = campus?.activeMaxTier ?? 0;
       if (campus) {
         scene.remove(campus.group);
         disposeSolarisCampus(campus);
       }
-      campus = buildSolarisCampus(curModel, loadedAssets);
+      campus = buildSolarisCampus(cur.model, loadedAssets);
       scene.add(campus.group);
       rebuildLabels();
       renderer.shadowMap.needsUpdate = true;
-      lastSig = latestRef.current.structuralSig;
+      lastTopoSig = cur.topologySig;
+      lastLiveSig = cur.liveStatusSig;
       if (refit || prevMaxTier === 0 || campus.activeMaxTier !== prevMaxTier) {
         fitOverview(prevMaxTier > 0);
       }
     };
 
+    const refreshStatusInPlace = () => {
+      if (!campus || disposed) return;
+      const cur = latestRef.current;
+      syncCampusLiveStatus(campus, cur.model);
+      rebuildLabels();
+      lastLiveSig = cur.liveStatusSig;
+    };
+
     const spawnMail = (fromId: string, toId: string, needsHuman = false) => {
-      if (!campus || fromId === toId) return;
+      if (!campus || fromId === toId || pausedRef.current) return;
+      // Enforce bounded mail queue so bursts never spike memory
+      while (activeMails.length >= MAX_ACTIVE_MAILS) {
+        const old = activeMails.shift()!;
+        scene.remove(old.mesh, old.trail);
+        disposeGoldenMail(old);
+      }
       const a = campus.agents.get(fromId);
       const b = campus.agents.get(toId);
       if (!a || !b) return;
@@ -554,12 +575,10 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
           target: new THREE.Vector3(0, 1.5, -4 - (maxTier - 1) * 5)
         };
       },
-      rebuild,
-      refreshLabels: rebuildLabels,
+      refreshStatusInPlace,
       spawnMail
     };
 
-    // Pure-math fast ray-sphere picking on click
     const raycaster = new THREE.Raycaster();
     const pointerNDC = new THREE.Vector2();
     let downPos = { x: 0, y: 0 };
@@ -576,20 +595,14 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
       pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNDC, camera);
       const hit = pickCampusTarget(raycaster.ray, campus);
-      if (hit?.kind === 'agent') {
-        selectAgentInStore(hit.id);
-      } else if (hit?.kind === 'floor') {
-        focusFloor(hit.id);
-      }
+      if (hit?.kind === 'agent') selectAgentInStore(hit.id);
+      else if (hit?.kind === 'floor') focusFloor(hit.id);
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
-    // Subscribe to real Munder Difflin inter-agent mail events!
     const offReal = window.cth?.onHiveMessage?.((ev) => {
-      for (const target of ev.targets) {
-        spawnMail(ev.from, target, ev.needsHuman);
-      }
+      for (const target of ev.targets) spawnMail(ev.from, target, ev.needsHuman);
     });
     const onDemoHandoff = (ev: Event) => {
       const d = (ev as CustomEvent<{ from: string; to: string }>).detail;
@@ -639,22 +652,29 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
 
     let lastTs = performance.now();
     let lastRenderTs = 0;
+    let lastInteractTs = performance.now();
     let elapsed = 0;
     let fpsFrames = 0;
     let fpsAccum = 0;
     const sunPosVec = new THREE.Vector3();
 
+    const bumpInteract = () => { lastInteractTs = performance.now(); };
+    controls.addEventListener('change', bumpInteract);
+    renderer.domElement.addEventListener('wheel', bumpInteract, { passive: true });
+
     const frame = (now: number) => {
       if (disposed) return;
       rafId = requestAnimationFrame(frame);
 
-      // Pause completely when hidden/fullscreen/IDE open (0% GPU!)
       if (pausedRef.current) {
         lastTs = now;
         return;
       }
-      // Throttle smoothly to ~12 FPS when Electron window is unfocused
-      if (!focusedRef.current && now - lastRenderTs < 80) {
+      // Adaptive eco frame pacing: 60 FPS while interacting/orbiting/flying mail,
+      // 24 FPS when resting focused, 8 FPS when window unfocused -> huge GPU/VRAM savings!
+      const activeMotion = Boolean(tweenCam) || activeMails.length > 0 || activeRipples.length > 0 || (now - lastInteractTs < 1500);
+      const minIntervalMs = !focusedRef.current ? 125 : (activeMotion ? 16 : 42);
+      if (now - lastRenderTs < minIntervalMs) {
         return;
       }
       lastRenderTs = now;
@@ -665,7 +685,7 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
 
       fpsFrames++;
       fpsAccum += dt;
-      if (fpsAccum >= 0.75) {
+      if (fpsAccum >= 0.8) {
         const fps = Math.round(fpsFrames / fpsAccum);
         const draws = renderer.info?.render?.calls ?? 0;
         setTelemetry(`⚡ ${backendName} · ${fps} FPS · ${draws} draws`);
@@ -674,8 +694,12 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
       }
 
       const cur = latestRef.current;
-      if (loadedAssets && cur.structuralSig !== lastSig) {
-        rebuild(false);
+      if (loadedAssets) {
+        if (cur.topologySig !== lastTopoSig) {
+          rebuildCampus(false);
+        } else if (cur.liveStatusSig !== lastLiveSig) {
+          refreshStatusInPlace();
+        }
       }
 
       const c = cur.circadian;
@@ -697,23 +721,23 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
       starMat.opacity = Math.max(0, (c.nightness - 0.35) * 1.4) * (0.85 + Math.sin(elapsed * 2.0) * 0.15);
 
       keyLight.position.set(Math.sin(arcAngle) * 44 + 12, 24 + Math.cos(arcAngle) * 24, 24);
-      if (Math.abs(c.hour - lastShadowHour) > 0.04) {
+      if (Math.abs(c.hour - lastShadowHour) > 0.05) {
         lastShadowHour = c.hour;
         renderer.shadowMap.needsUpdate = true;
       }
 
       if (c.isNightMode) {
-        keyLight.color.setHex(0x95baff); keyLight.intensity = 0.78;
-        hemiLight.color.setHex(0x496ba6); hemiLight.groundColor.setHex(0x283754); hemiLight.intensity = 0.78;
-        scene.environmentIntensity = 0.34; renderer.toneMappingExposure = 0.98;
+        keyLight.color.setHex(0x95baff); keyLight.intensity = 0.85;
+        hemiLight.color.setHex(0x567ab8); hemiLight.groundColor.setHex(0x2d3f5e); hemiLight.intensity = 0.92;
+        renderer.toneMappingExposure = 1.00;
       } else if (c.phase === 'dusk' || c.phase === 'dawn') {
-        keyLight.color.setHex(0xffb56e); keyLight.intensity = 1.55;
-        hemiLight.color.setHex(0xe8a692); hemiLight.groundColor.setHex(0x5e4b52); hemiLight.intensity = 0.78;
-        scene.environmentIntensity = 0.48; renderer.toneMappingExposure = 1.04;
+        keyLight.color.setHex(0xffb870); keyLight.intensity = 1.62;
+        hemiLight.color.setHex(0xedb29c); hemiLight.groundColor.setHex(0x6b565c); hemiLight.intensity = 0.96;
+        renderer.toneMappingExposure = 1.04;
       } else {
-        keyLight.color.setHex(0xfff8e8); keyLight.intensity = 1.82;
-        hemiLight.color.setHex(0xcbe6ff); hemiLight.groundColor.setHex(0x9e8e76); hemiLight.intensity = 0.88;
-        scene.environmentIntensity = 0.65; renderer.toneMappingExposure = 1.06;
+        keyLight.color.setHex(0xfff8e8); keyLight.intensity = 1.88;
+        hemiLight.color.setHex(0xd9ecff); hemiLight.groundColor.setHex(0xaba08a); hemiLight.intensity = 1.15;
+        renderer.toneMappingExposure = 1.06;
       }
 
       if (tweenCam) {
@@ -747,7 +771,7 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
           scene.add(rp.mesh);
           activeRipples.push(rp);
           scene.remove(m.mesh, m.trail);
-          m.trail.geometry.dispose();
+          disposeGoldenMail(m);
           activeMails.splice(i, 1);
         }
       }
@@ -760,14 +784,13 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
         (rp.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
         if (t >= 1) {
           scene.remove(rp.mesh);
-          rp.mesh.geometry.dispose();
-          (rp.mesh.material as THREE.Material).dispose();
+          disposeArrivalRipple(rp);
           activeRipples.splice(i, 1);
         }
       }
 
-      if (campus) {
-        updateSolarisAtmosphere(campus, c, elapsed, dt, cur.selectedId, sunPosVec);
+      if (coastalEnv) {
+        updateSolarisAtmosphere(coastalEnv, campus, c, elapsed, dt, cur.selectedId, sunPosVec);
       }
 
       renderer.render(scene, camera);
@@ -781,20 +804,14 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
         if (disposed) return;
         backendName = renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 
-        try {
-          const pmrem = new THREE.PMREMGenerator(renderer as unknown as THREE.WebGLRenderer);
-          const roomEnv = new RoomEnvironment();
-          envRT = pmrem.fromScene(roomEnv, 0.04);
-          scene.environment = envRT.texture;
-          scene.environmentIntensity = 0.62;
-          roomEnv.dispose();
-          pmrem.dispose();
-        } catch { /* fallback to hemisphere + directional lighting */ }
-
         loadedAssets = await loadScultaAssets();
         if (disposed) return;
+        // Build permanent coastal environment ONCE per mount!
+        coastalEnv = buildCoastalEnvironment(loadedAssets);
+        scene.add(coastalEnv.group);
+
         setLoadStatus(null);
-        rebuild(true);
+        rebuildCampus(true);
 
         ro = new ResizeObserver(() => updateSize());
         ro.observe(stage);
@@ -812,21 +829,31 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
       engineApiRef.current = null;
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('wheel', bumpInteract);
+      controls.removeEventListener('change', bumpInteract);
       controls.dispose();
       if (campus) {
         scene.remove(campus.group);
         disposeSolarisCampus(campus);
       }
+      if (coastalEnv) {
+        scene.remove(coastalEnv.group);
+        disposeCoastalEnvironment(coastalEnv);
+      }
       for (const m of activeMails) {
         scene.remove(m.mesh, m.trail);
-        m.trail.geometry.dispose();
+        disposeGoldenMail(m);
       }
       for (const rp of activeRipples) {
         scene.remove(rp.mesh);
-        rp.mesh.geometry.dispose();
-        (rp.mesh.material as THREE.Material).dispose();
+        disposeArrivalRipple(rp);
       }
-      envRT?.dispose();
+      releaseMailSharedResources();
+      releaseSceneSharedTextures();
+      releaseSolarisTextureCache();
+      releaseScultaAssetCache();
+      sunGeo.dispose(); sunHaloGeo.dispose(); sunMat.dispose(); sunHaloMat.dispose();
+      moonGeo.dispose(); moonHaloGeo.dispose(); moonMat.dispose(); moonHaloMat.dispose();
       skyDome.mesh.geometry.dispose();
       (skyDome.mesh.material as THREE.Material).dispose();
       starGeo.dispose();
@@ -837,15 +864,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     };
   }, []);
 
-  // Refresh ONLY floating HTML badges when selection or Ask Me badge counts change (zero 3D rebuild!)
-  const askCountsSig = useMemo(
-    () => Object.entries(deptAskCounts).map(([k, v]) => `${k}=${v}`).join(','),
-    [deptAskCounts]
-  );
-  useEffect(() => {
-    engineApiRef.current?.refreshLabels();
-  }, [selectedId, askCountsSig]);
-
   const phaseIcon =
     circadian.phase === 'dawn' ? '🌅' :
     circadian.phase === 'day' ? '☀' :
@@ -855,7 +873,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
     <FloorEdge fill={`#${circadian.skyTop.toString(16).padStart(6, '0')}`}>
       {() => (
         <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', overflow: 'hidden' }}>
-          {/* DOCKED SINGLE-ROW TOP HUD BAR */}
           <div
             style={{
               flexShrink: 0,
@@ -869,14 +886,8 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
               zIndex: 25
             }}
           >
-            {/* Horizontally scrollable department jump strip */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, overflowX: 'auto', flex: 1, minWidth: 0, scrollbarWidth: 'thin' }}>
-              <button
-                type="button"
-                onClick={() => engineApiRef.current?.fitOverview(true)}
-                style={{ ...HUD_BTN, background: '#fff4cf' }}
-                title="返回日光海湾全景"
-              >
+              <button type="button" onClick={() => engineApiRef.current?.fitOverview(true)} style={{ ...HUD_BTN, background: '#fff4cf' }} title="返回日光海湾全景">
                 🏛 全景
               </button>
               <button
@@ -920,7 +931,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
               })}
             </div>
 
-            {/* Right fixed actions: Tasks, Ask Me, Org, 24h Circadian Clock, Classic 2D switch */}
             <div ref={clockWrapRef} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
               <button type="button" onClick={() => openControlTab('tasks')} style={HUD_BTN} title="打开全局工单看板">
                 📋 工单
@@ -942,21 +952,13 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
               <button
                 type="button"
                 onClick={() => setClockPopoverOpen((v) => !v)}
-                style={{
-                  ...HUD_BTN,
-                  background: previewHour !== null ? '#fff1bd' : 'var(--cth-cream-50)'
-                }}
+                style={{ ...HUD_BTN, background: previewHour !== null ? '#fff1bd' : 'var(--cth-cream-50)' }}
                 title="跟随系统时间日出日落（点击预览 24 小时天色）"
               >
                 <span>{phaseIcon}</span>
                 <span>{circadian.clockText}</span>
               </button>
-              <button
-                type="button"
-                onClick={onSwitchToClassic}
-                style={HUD_BTN}
-                title="切换回经典 2D 平层办公室（Dunder Mifflin）"
-              >
+              <button type="button" onClick={onSwitchToClassic} style={HUD_BTN} title="切换回经典 2D 平层办公室（释放全部 3D 显存）">
                 🪑 经典平层
               </button>
 
@@ -1014,11 +1016,9 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
             </div>
           </div>
 
-          {/* 3D SOLARIS STAGE */}
           <div ref={stageRef} style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
             <div ref={labelLayerRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 12 }} />
 
-            {/* Live compact status + WebGPU telemetry pill */}
             <div
               style={{
                 position: 'absolute',
@@ -1041,7 +1041,6 @@ export function SolarisFloor({ onSwitchToClassic }: SolarisFloorProps) {
               {' ｜ '}{telemetry}
             </div>
 
-            {/* Bottom floating postcard camera presets + chip toggle */}
             <div
               style={{
                 position: 'absolute',

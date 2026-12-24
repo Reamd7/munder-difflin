@@ -261,6 +261,23 @@ export function buildSolarisModel(
 }
 
 /**
+ * Compute a strict structural topology signature that ONLY changes when 3D geometry
+ * actually needs to be rebuilt (department add/remove/rename, agent add/remove/move,
+ * sleeping <-> awake daybed swap, or remote hardware attach/detach).
+ *
+ * High-frequency status flips (`working <-> idle <-> blocked`), `remoteOnline` blinks,
+ * `action` text, and `selectedId` MUST NOT alter this signature — they update in-place
+ * via O(1) InstancedMesh colors with ZERO GPU buffer allocations!
+ */
+export function computeTopologySignature(model: SolarisCampusModel): string {
+  const dPart = model.departments.map((d) => `${d.id}:${d.accentColor}:${d.allSleeping ? 1 : 0}`).join('|');
+  const aPart = model.allAgents
+    .map((a) => `${a.id}:${a.role}:${a.floorId}:${a.status === 'sleeping' ? 1 : 0}:${a.robeColor}:${a.remoteMachineId ? (a.remotePlatform ?? 'm') : ''}`)
+    .join('|');
+  return `${dPart}#${aPart}`;
+}
+
+/**
  * Append-only stable horseshoe amphitheater slot generator.
  * Guarantees:
  *   - Adding new departments NEVER shifts existing terraces

@@ -144,6 +144,40 @@ test('buildSolarisModel maps org departments, sleeping state, and remote desktop
   assert.equal(model.totals.total, 6);
 });
 
+test('computeTopologySignature stays invariant across high-frequency working/idle/blocked/remoteOnline flips (zero 3D rebuild leak)', () => {
+  const baseDepts = [{ id: 'hifox', name: 'hifox', leadId: 'andy' }];
+  const baseAgents = [
+    { id: 'god', name: 'Michael', isGod: true, status: 'working', tier: 'root' },
+    { id: 'andy', name: 'Andy', status: 'working', departmentId: 'hifox', tier: 'lead' },
+    { id: 'mac-1', name: 'MacFix', status: 'working', departmentId: 'hifox', parentId: 'andy', remoteMachineId: 'rm-mac' }
+  ];
+  const mOnline = adapter.buildSolarisModel(baseAgents, baseDepts, [
+    { id: 'rm-mac', name: 'Mac', status: 'online', platform: 'darwin', mode: 'daemon' }
+  ], 'god');
+
+  // Flip working -> idle / blocked AND remote online -> offline: MUST NOT alter topology signature!
+  const flippedAgents = [
+    { id: 'god', name: 'Michael', isGod: true, status: 'idle', tier: 'root' },
+    { id: 'andy', name: 'Andy', status: 'blocked', departmentId: 'hifox', tier: 'lead' },
+    { id: 'mac-1', name: 'MacFix', status: 'idle', departmentId: 'hifox', parentId: 'andy', remoteMachineId: 'rm-mac' }
+  ];
+  const mOffline = adapter.buildSolarisModel(flippedAgents, baseDepts, [
+    { id: 'rm-mac', name: 'Mac', status: 'offline', platform: 'darwin', mode: 'daemon' }
+  ], 'god');
+
+  assert.equal(adapter.computeTopologySignature(mOnline), adapter.computeTopologySignature(mOffline));
+
+  // Putting an agent to sleep (desk -> daybed swap) MUST alter topology signature!
+  const sleepingAgents = [
+    ...flippedAgents.slice(0, 2),
+    { ...flippedAgents[2], sleeping: true }
+  ];
+  const mSleep = adapter.buildSolarisModel(sleepingAgents, baseDepts, [
+    { id: 'rm-mac', name: 'Mac', status: 'offline', platform: 'darwin', mode: 'daemon' }
+  ], 'god');
+  assert.notEqual(adapter.computeTopologySignature(mOnline), adapter.computeTopologySignature(mSleep));
+});
+
 test('all 24 Sculta GLB assets exist in src/renderer/public/models/', () => {
   const dir = path.join(ROOT, 'src/renderer/public/models');
   const glbs = fs.readdirSync(dir).filter((f) => f.endsWith('.glb'));

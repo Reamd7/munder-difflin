@@ -141,6 +141,23 @@ export function getSoftGlowTexture(): THREE.CanvasTexture {
   return cachedGlowSprite;
 }
 
+/** Dispose cached procedural CanvasTextures cleanly when leaving 3D mode. */
+export function releaseSolarisTextureCache(): void {
+  if (cachedTravertine) {
+    cachedTravertine.map.dispose();
+    cachedTravertine.bump.dispose();
+    cachedTravertine = null;
+  }
+  if (cachedCedar) {
+    cachedCedar.dispose();
+    cachedCedar = null;
+  }
+  if (cachedGlowSprite) {
+    cachedGlowSprite.dispose();
+    cachedGlowSprite = null;
+  }
+}
+
 export interface SkyDomeHandle {
   mesh: THREE.Mesh;
   topColor: { value: THREE.Color };

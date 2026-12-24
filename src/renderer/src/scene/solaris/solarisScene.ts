@@ -1,9 +1,15 @@
 /**
- * "The Solaris Rotunda & Terraced Amphitheater" — Production O(1) Instanced WebGPU Scene
+ * "The Solaris Rotunda & Terraced Amphitheater" — Zero-Leak O(1) Instanced WebGPU Scene
  *
- * Consumes real `SolarisCampusModel` built from live Munder Difflin agents, departments,
- * and remote machines (`solarisAdapter.ts`). Maintains constant ~45-55 draw calls even at
- * 30+ departments and 120+ employees via static world batching + `THREE.InstancedMesh`.
+ * Memory & GPU Architecture:
+ * 1. `buildCoastalEnvironment()` builds TSL Aegean Water, headlands, clouds, seabirds, pier,
+ *    fountain, cafes, boulders, lighthouse, sailboat & streetlamps ONCE per mount (ZERO TSL shader leaks!).
+ * 2. `buildSolarisCampus()` builds ONLY the HQ island + amphitheater terraces + instanced agents;
+ *    rebuilt ONLY on structural topology changes (`computeTopologySignature`).
+ * 3. `syncCampusLiveStatus()` updates `working/idle/blocked/remoteOnline` in-place via `InstancedMesh`
+ *    colors (monitor screens, floor rings, remote LEDs, blocked diamonds) with ZERO GPU allocations!
+ * 4. `disposeSolarisCampus()` explicitly calls `.dispose()` on EVERY `InstancedMesh`, geometry, and material.
+ * 5. `createGoldenMail()` / `createArrivalRipple()` reuse shared module geometries & materials (zero mail leaks!).
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -54,7 +60,9 @@ export interface AgentHandle {
   pickRadius: number;
   instanceIdx: number;
   ringIdx: number;
+  screenIdx: number;
   remoteLedIdx: number;
+  beaconIdx: number;
   basePos: THREE.Vector3;
   baseRotY: number;
   isSleeping: boolean;
@@ -87,27 +95,9 @@ interface InstancedFigurinePart {
   isHeadphones: boolean;
 }
 
-export interface CampusBuildResult {
+/** Permanent Coastal World built ONCE per mount — never recreated on org/status changes! */
+export interface CoastalEnvironment {
   group: THREE.Group;
-  rooms: RoomHandle[];
-  agents: Map<string, AgentHandle>;
-  labels: ProjectedLabel[];
-  instFigurineParts: InstancedFigurinePart[];
-  instRings: THREE.InstancedMesh | null;
-  instRemoteLeds: THREE.InstancedMesh | null;
-  instBlockedBeacons: THREE.InstancedMesh | null;
-  blockedAgents: AgentHandle[];
-  sleepZSprites: Array<{ sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; phase: number }>;
-  activeCoveMat: THREE.MeshStandardMaterial;
-  sleepCoveMat: THREE.MeshStandardMaterial;
-  activeWoodMat: THREE.MeshStandardMaterial;
-  sleepWoodMat: THREE.MeshStandardMaterial;
-  bossFigurine: THREE.Group | null;
-  bossBaseY: number;
-  hqHalo: THREE.Sprite;
-  streetlamps: StreetlampHandle[];
-  revolvingVanes: THREE.Object3D[];
-  sailboat: THREE.Group;
   water: AegeanWaterHandle;
   hqLight: THREE.PointLight;
   pierLight: THREE.PointLight;
@@ -116,9 +106,35 @@ export interface CampusBuildResult {
   lighthouseHalo: THREE.Sprite;
   fountainDrops: THREE.Points;
   fountainDropData: Float32Array;
+  sailboat: THREE.Group;
   seabirds: SeabirdHandle[];
   cloudsGroup: THREE.Group;
   villageLightsMat: THREE.PointsMaterial;
+  streetlamps: StreetlampHandle[];
+  ownedGeometries: THREE.BufferGeometry[];
+  ownedMaterials: THREE.Material[];
+}
+
+export interface CampusBuildResult {
+  group: THREE.Group;
+  rooms: RoomHandle[];
+  agents: Map<string, AgentHandle>;
+  labels: ProjectedLabel[];
+  instFigurineParts: InstancedFigurinePart[];
+  instBands: THREE.InstancedMesh | null;
+  instRings: THREE.InstancedMesh | null;
+  instScreens: THREE.InstancedMesh | null;
+  instRemoteLeds: THREE.InstancedMesh | null;
+  instBlockedBeacons: THREE.InstancedMesh | null;
+  sleepZSprites: Array<{ sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; phase: number }>;
+  activeCoveMat: THREE.MeshStandardMaterial;
+  sleepCoveMat: THREE.MeshStandardMaterial;
+  activeWoodMat: THREE.MeshStandardMaterial;
+  sleepWoodMat: THREE.MeshStandardMaterial;
+  bossFigurine: THREE.Group | null;
+  bossBaseY: number;
+  hqHalo: THREE.Sprite;
+  revolvingVanes: THREE.Object3D[];
   activeMaxTier: number;
   hasActiveTemp: boolean;
   wakeFlashTimer: number;
@@ -156,6 +172,13 @@ function getSleepZTexture(): THREE.CanvasTexture {
   cachedZTexture = new THREE.CanvasTexture(c);
   cachedZTexture.colorSpace = THREE.SRGBColorSpace;
   return cachedZTexture;
+}
+
+export function releaseSceneSharedTextures(): void {
+  if (cachedZTexture) {
+    cachedZTexture.dispose();
+    cachedZTexture = null;
+  }
 }
 
 function createGlowSprite(colorHex: number, scale: number, ownedMaterials: THREE.Material[]): THREE.Sprite {
@@ -231,7 +254,7 @@ function buildAmphitheaterCliffRing(
   const g = new THREE.Group();
   const startAngle = (-132 * Math.PI) / 180;
   const endAngle = (132 * Math.PI) / 180;
-  const segs = 40;
+  const segs = 36;
 
   const shape = new THREE.Shape();
   for (let i = 0; i <= segs; i++) {
@@ -274,11 +297,37 @@ function buildAmphitheaterCliffRing(
   return g;
 }
 
-function buildCoastalHeadlandsAndVillageLights(
-  ownedGeometries: THREE.BufferGeometry[],
-  ownedMaterials: THREE.Material[]
-): { group: THREE.Group; villageLightsMat: THREE.PointsMaterial } {
-  const g = new THREE.Group();
+/**
+ * Build the permanent Solaris Bay coastal world ONCE per mount:
+ * TSL Aegean Water, headlands, village lights, clouds, seabirds, harbor pier,
+ * fountain + spray, bistro cafes, coastal boulders, lighthouse + sweep beam, sailboat & streetlamps.
+ */
+export function buildCoastalEnvironment(assets: ScultaAssetPack): CoastalEnvironment {
+  const group = new THREE.Group();
+  const staticEnv = new THREE.Group();
+  const ownedGeometries: THREE.BufferGeometry[] = [];
+  const ownedMaterials: THREE.Material[] = [];
+  const streetlamps: StreetlampHandle[] = [];
+
+  const trav = getTravertineTextures();
+  const cedarTex = getCedarDeckTexture();
+  const sharedStoneMat = new THREE.MeshStandardMaterial({
+    map: trav.map,
+    bumpMap: trav.bump,
+    bumpScale: 0.07,
+    color: 0xf7efe4,
+    roughness: 0.78
+  });
+  const sharedCedarMat = new THREE.MeshStandardMaterial({ map: cedarTex, roughness: 0.52 });
+  ownedMaterials.push(sharedStoneMat, sharedCedarMat);
+
+  // 1. TSL Aegean Water (created ONCE -> zero shader recompilation leak!)
+  const water = createTSLAegeanWater();
+  ownedGeometries.push(water.mesh.geometry);
+  ownedMaterials.push(water.mesh.material as THREE.Material);
+  group.add(water.mesh);
+
+  // 2. Coastal Headlands & Distant Village Lights
   const ridgeConfigs = [
     { angleDeg: -56, dist: 94, rx: 32, ry: 12.5, rz: 18 },
     { angleDeg: -14, dist: 112, rx: 42, ry: 16.5, rz: 22 },
@@ -290,8 +339,7 @@ function buildCoastalHeadlandsAndVillageLights(
   const hillMat = new THREE.MeshStandardMaterial({ color: 0x648575, roughness: 0.92, metalness: 0.0 });
   ownedMaterials.push(hillMat);
   const hillGeos: THREE.BufferGeometry[] = [];
-  const baseSphere = new THREE.SphereGeometry(1, 18, 12);
-
+  const baseSphere = new THREE.SphereGeometry(1, 16, 12);
   for (const r of ridgeConfigs) {
     const rad = (r.angleDeg * Math.PI) / 180;
     const hx = r.dist * Math.sin(rad);
@@ -300,11 +348,8 @@ function buildCoastalHeadlandsAndVillageLights(
     geo.scale(r.rx, r.ry, r.rz);
     geo.translate(hx, -1.8, hz);
     hillGeos.push(geo);
-
     for (let k = 0; k < 7; k++) {
-      const ox = ((k * 37) % 24) - 12;
-      const oy = 0.8 + ((k * 13) % 4) * 0.85;
-      villagePts.push(hx + ox, oy, hz + r.rz * 0.72);
+      villagePts.push(hx + ((k * 37) % 24) - 12, 0.8 + ((k * 13) % 4) * 0.85, hz + r.rz * 0.72);
     }
   }
   baseSphere.dispose();
@@ -312,178 +357,75 @@ function buildCoastalHeadlandsAndVillageLights(
   for (const hg of hillGeos) hg.dispose();
   if (mergedHills) {
     ownedGeometries.push(mergedHills);
-    g.add(new THREE.Mesh(mergedHills, hillMat));
+    group.add(new THREE.Mesh(mergedHills, hillMat));
   }
-
   const vGeo = new THREE.BufferGeometry();
   vGeo.setAttribute('position', new THREE.Float32BufferAttribute(villagePts, 3));
-  ownedGeometries.push(vGeo);
   const villageLightsMat = new THREE.PointsMaterial({ color: 0xffd282, size: 0.85, transparent: true, opacity: 0 });
+  ownedGeometries.push(vGeo);
   ownedMaterials.push(villageLightsMat);
-  g.add(new THREE.Points(vGeo, villageLightsMat));
-  return { group: g, villageLightsMat };
-}
+  group.add(new THREE.Points(vGeo, villageLightsMat));
 
-function buildSoftCloudBanks(ownedGeometries: THREE.BufferGeometry[], ownedMaterials: THREE.Material[]): THREE.Group {
-  const clouds = new THREE.Group();
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.95,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.82
-  });
+  // 3. Soft Drifting Cloud Banks
+  const cloudsGroup = new THREE.Group();
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.82 });
   ownedMaterials.push(cloudMat);
-  const base = new THREE.SphereGeometry(1, 12, 8);
-  const geos: THREE.BufferGeometry[] = [];
-  for (const cl of [
-    { x: -46, y: 34, z: -68, s: 1.35 },
-    { x: 18, y: 39, z: -82, s: 1.65 },
-    { x: 64, y: 32, z: -58, s: 1.2 }
-  ]) {
+  const cBase = new THREE.SphereGeometry(1, 12, 8);
+  const cGeos: THREE.BufferGeometry[] = [];
+  for (const cl of [{ x: -46, y: 34, z: -68, s: 1.35 }, { x: 18, y: 39, z: -82, s: 1.65 }, { x: 64, y: 32, z: -58, s: 1.2 }]) {
     for (const [px, py, pz, sx, sy, sz] of [
-      [0, 0, 0, 6.2, 2.2, 3.4],
-      [-4.6, -0.4, 0.8, 4.4, 1.8, 2.8],
-      [4.8, -0.3, -0.6, 4.8, 1.9, 2.9],
-      [1.2, 1.2, -0.4, 3.8, 1.7, 2.5]
+      [0, 0, 0, 6.2, 2.2, 3.4], [-4.6, -0.4, 0.8, 4.4, 1.8, 2.8],
+      [4.8, -0.3, -0.6, 4.8, 1.9, 2.9], [1.2, 1.2, -0.4, 3.8, 1.7, 2.5]
     ]) {
-      const g = base.clone();
+      const g = cBase.clone();
       g.scale(sx * cl.s, sy * cl.s, sz * cl.s);
       g.translate(cl.x + px * cl.s, cl.y + py * cl.s, cl.z + pz * cl.s);
-      geos.push(g);
+      cGeos.push(g);
     }
   }
-  base.dispose();
-  const merged = mergeGeometries(geos, false);
-  for (const gg of geos) gg.dispose();
-  if (merged) {
-    ownedGeometries.push(merged);
-    clouds.add(new THREE.Mesh(merged, cloudMat));
+  cBase.dispose();
+  const mergedClouds = mergeGeometries(cGeos, false);
+  for (const cg of cGeos) cg.dispose();
+  if (mergedClouds) {
+    ownedGeometries.push(mergedClouds);
+    cloudsGroup.add(new THREE.Mesh(mergedClouds, cloudMat));
   }
-  return clouds;
-}
-
-export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAssetPack): CampusBuildResult {
-  const group = new THREE.Group();
-  const staticWorld = new THREE.Group();
-  const ownedGeometries: THREE.BufferGeometry[] = [];
-  const ownedMaterials: THREE.Material[] = [];
-
-  const rooms: RoomHandle[] = [];
-  const agentsMap = new Map<string, AgentHandle>();
-  const labels: ProjectedLabel[] = [];
-  const streetlamps: StreetlampHandle[] = [];
-  const revolvingVanes: THREE.Object3D[] = [];
-  const sleepZSprites: Array<{ sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; phase: number }> = [];
-
-  const activeCoveMat = new THREE.MeshStandardMaterial({
-    color: 0xffefc2, emissive: 0xffc46b, emissiveIntensity: 0.35, roughness: 0.25
-  });
-  const sleepCoveMat = new THREE.MeshStandardMaterial({
-    color: 0xaabbe0, emissive: 0x6e88c9, emissiveIntensity: 0.1, roughness: 0.35
-  });
-  const activeWoodMat = new THREE.MeshStandardMaterial({
-    color: 0xcfa06b, emissive: 0x6b4118, emissiveIntensity: 0.0, roughness: 0.50
-  });
-  const sleepWoodMat = new THREE.MeshStandardMaterial({
-    color: 0x6e7b94, emissive: 0x162238, emissiveIntensity: 0.0, roughness: 0.62
-  });
-  const screenMats: Record<string, THREE.MeshStandardMaterial> = {
-    working: new THREE.MeshStandardMaterial({ color: 0x2ec476, emissive: 0x2ec476, emissiveIntensity: 0.55, roughness: 0.18 }),
-    idle: new THREE.MeshStandardMaterial({ color: 0x56a8e8, emissive: 0x56a8e8, emissiveIntensity: 0.25, roughness: 0.18 }),
-    blocked: new THREE.MeshStandardMaterial({ color: 0xff5a5f, emissive: 0xff5a5f, emissiveIntensity: 0.78, roughness: 0.18 }),
-    offline: new THREE.MeshStandardMaterial({ color: 0xff4d6d, emissive: 0xff4d6d, emissiveIntensity: 0.85, roughness: 0.18 })
-  };
-  ownedMaterials.push(activeCoveMat, sleepCoveMat, activeWoodMat, sleepWoodMat, ...Object.values(screenMats));
-
-  const ringEntries: Array<{ pos: THREE.Vector3; isBoss: boolean; color: number }> = [];
-  const figurineEntries: Array<{
-    pos: THREE.Vector3;
-    rotY: number;
-    sleeping: boolean;
-    outfitColor: number;
-    hairColor: number;
-    headphoneColor: number;
-  }> = [];
-  const remoteLedEntries: Array<{ worldMat: THREE.Matrix4; color: number; offline: boolean }> = [];
-  const accentBandEntries: Array<{ worldMat: THREE.Matrix4; color: number }> = [];
-  const blockedAgents: AgentHandle[] = [];
-
-  const deptSlots = computeDepartmentSlots(model.departments.length);
-  const activeMaxTier = deptSlots.reduce((m, s) => Math.max(m, s.tier), 1);
-
-  const trav = getTravertineTextures();
-  const cedarTex = getCedarDeckTexture();
-  const sharedCliffStoneMat = new THREE.MeshStandardMaterial({
-    map: trav.map,
-    bumpMap: trav.bump,
-    bumpScale: 0.07,
-    color: 0xf7efe4,
-    roughness: 0.78
-  });
-  const sharedTurfMat = new THREE.MeshStandardMaterial({ color: 0x5f8860, roughness: 0.86 });
-  const sharedCedarMat = new THREE.MeshStandardMaterial({ map: cedarTex, roughness: 0.52 });
-  const sharedBrassMat = new THREE.MeshStandardMaterial({ color: 0xdec078, metalness: 0.86, roughness: 0.24 });
-  ownedMaterials.push(sharedCliffStoneMat, sharedTurfMat, sharedCedarMat, sharedBrassMat);
-
-  // 1. TSL Aegean Water, Headlands, Clouds, Seabirds
-  const water = createTSLAegeanWater();
-  ownedGeometries.push(water.mesh.geometry);
-  ownedMaterials.push(water.mesh.material as THREE.Material);
-  group.add(water.mesh);
-
-  const { group: headlands, villageLightsMat } = buildCoastalHeadlandsAndVillageLights(ownedGeometries, ownedMaterials);
-  group.add(headlands);
-
-  const cloudsGroup = buildSoftCloudBanks(ownedGeometries, ownedMaterials);
   group.add(cloudsGroup);
 
+  // 4. Gliding Coastal Seabirds
   const seabirds: SeabirdHandle[] = [];
   for (let i = 0; i < 3; i++) {
     const bird = cloneAssetShared(assets.seagullGlider);
     bird.scale.setScalar(1.15);
     group.add(bird);
-    seabirds.push({
-      mesh: bird,
-      orbitRadius: 24 + i * 9,
-      altitude: 17 + i * 3.5,
-      speed: 0.24 + i * 0.05,
-      phase: i * 2.1
-    });
+    seabirds.push({ mesh: bird, orbitRadius: 24 + i * 9, altitude: 17 + i * 3.5, speed: 0.24 + i * 0.05, phase: i * 2.1 });
   }
 
-  // 2. Stepped Cliffs, Harbor Pier, Fountain, Bistro Cafes, Boulders, Lighthouse, Sailboat
-  for (let t = 1; t <= activeMaxTier; t++) {
-    const innerR = t === 1 ? 9.4 : 16.8 + (t - 2) * 12.6 + 4.4;
-    const outerR = 16.8 + (t - 1) * 12.6 + 5.6;
-    const benchY = t === 1 ? 1.15 : 3.2 + (t - 2) * 4.0 + 0.85;
-    staticWorld.add(buildAmphitheaterCliffRing(innerR, outerR, benchY, sharedCliffStoneMat, sharedTurfMat, ownedGeometries));
-  }
-
+  // 5. Harbor Pier, Fountain Plaza, Bistro Cafes, Boulders, Lighthouse
   const pierGeo = new THREE.BoxGeometry(6.8, 1.35, 8.2);
   ownedGeometries.push(pierGeo);
-  const harborPier = new THREE.Mesh(pierGeo, sharedCliffStoneMat);
+  const harborPier = new THREE.Mesh(pierGeo, sharedStoneMat);
   harborPier.position.set(0, 0.25, 13.8);
   harborPier.castShadow = true;
-  staticWorld.add(harborPier);
+  staticEnv.add(harborPier);
 
   const deckGeo = new THREE.BoxGeometry(3.2, 0.05, 7.6);
   ownedGeometries.push(deckGeo);
   const pierDeck = new THREE.Mesh(deckGeo, sharedCedarMat);
   pierDeck.position.set(0, 0.94, 13.6);
-  staticWorld.add(pierDeck);
+  staticEnv.add(pierDeck);
 
   const headGeo = new THREE.CylinderGeometry(4.2, 4.6, 1.35, 32);
   ownedGeometries.push(headGeo);
-  const pierHead = new THREE.Mesh(headGeo, sharedCliffStoneMat);
+  const pierHead = new THREE.Mesh(headGeo, sharedStoneMat);
   pierHead.position.set(0, 0.25, 18.2);
   pierHead.castShadow = true;
-  staticWorld.add(pierHead);
+  staticEnv.add(pierHead);
 
   const fountain = cloneAssetShared(assets.harborFountain);
   fountain.position.set(0, 0.92, 18.2);
   fountain.scale.setScalar(0.95);
-  staticWorld.add(fountain);
+  staticEnv.add(fountain);
 
   const dropCount = 24;
   const dropPos = new Float32Array(dropCount * 3);
@@ -508,7 +450,7 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     cafe.position.set(bx, 0.92, bz);
     cafe.rotation.y = rot;
     cafe.scale.setScalar(0.86);
-    staticWorld.add(cafe);
+    staticEnv.add(cafe);
   }
 
   for (const [rx, ry, rz, s, rot] of [
@@ -522,13 +464,15 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     rock.position.set(rx, ry, rz);
     rock.scale.setScalar(s);
     rock.rotation.y = rot;
-    staticWorld.add(rock);
+    staticEnv.add(rock);
   }
 
   const lighthouse = cloneAssetShared(assets.harborLighthouse);
   lighthouse.position.set(-22.5, 1.95, 15.8);
   lighthouse.scale.setScalar(1.05);
-  staticWorld.add(lighthouse);
+  staticEnv.add(lighthouse);
+
+  group.add(batchStaticGroup(staticEnv, ownedGeometries));
 
   const lighthouseHalo = createGlowSprite(0xffd57a, 4.8, ownedMaterials);
   lighthouseHalo.position.set(-22.5, 8.8, 15.8);
@@ -561,6 +505,10 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
   sailboat.scale.setScalar(1.18);
   group.add(sailboat);
 
+  const hqLight = new THREE.PointLight(0xffd280, 0.8, 22, 1.3);
+  hqLight.position.set(0, 4.6, -0.3);
+  group.add(hqLight);
+
   const pierLight = new THREE.PointLight(0xffcb78, 0, 24, 1.35);
   pierLight.position.set(0, 4.5, 16.2);
   group.add(pierLight);
@@ -589,6 +537,89 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
   addStreetlamp(-10.5, 1.32, 3.8, -0.5);
   addStreetlamp(10.5, 1.32, 3.8, Math.PI + 0.5);
 
+  return {
+    group,
+    water,
+    hqLight,
+    pierLight,
+    lighthouseBeamPivot,
+    lighthouseBeamMat,
+    lighthouseHalo,
+    fountainDrops,
+    fountainDropData,
+    sailboat,
+    seabirds,
+    cloudsGroup,
+    villageLightsMat,
+    streetlamps,
+    ownedGeometries,
+    ownedMaterials
+  };
+}
+
+export function disposeCoastalEnvironment(env: CoastalEnvironment): void {
+  for (const g of env.ownedGeometries) { try { g.dispose(); } catch { /* ignore */ } }
+  for (const m of env.ownedMaterials) { try { m.dispose(); } catch { /* ignore */ } }
+  env.ownedGeometries.length = 0;
+  env.ownedMaterials.length = 0;
+}
+
+/**
+ * Build the structural HQ + Department Terraces + O(1) Instanced Agents layer.
+ * Only called when structural topology changes (NOT on working <-> idle flips!).
+ */
+export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAssetPack): CampusBuildResult {
+  const group = new THREE.Group();
+  const staticWorld = new THREE.Group();
+  const ownedGeometries: THREE.BufferGeometry[] = [];
+  const ownedMaterials: THREE.Material[] = [];
+
+  const rooms: RoomHandle[] = [];
+  const agentsMap = new Map<string, AgentHandle>();
+  const labels: ProjectedLabel[] = [];
+  const revolvingVanes: THREE.Object3D[] = [];
+  const sleepZSprites: Array<{ sprite: THREE.Sprite; baseX: number; baseY: number; baseZ: number; phase: number }> = [];
+
+  const activeCoveMat = new THREE.MeshStandardMaterial({ color: 0xffefc2, emissive: 0xffc46b, emissiveIntensity: 0.35, roughness: 0.25 });
+  const sleepCoveMat = new THREE.MeshStandardMaterial({ color: 0xaabbe0, emissive: 0x6e88c9, emissiveIntensity: 0.1, roughness: 0.35 });
+  const activeWoodMat = new THREE.MeshStandardMaterial({ color: 0xcfa06b, emissive: 0x6b4118, emissiveIntensity: 0.0, roughness: 0.50 });
+  const sleepWoodMat = new THREE.MeshStandardMaterial({ color: 0x6e7b94, emissive: 0x162238, emissiveIntensity: 0.0, roughness: 0.62 });
+  const trav = getTravertineTextures();
+  const sharedCliffStoneMat = new THREE.MeshStandardMaterial({ map: trav.map, bumpMap: trav.bump, bumpScale: 0.07, color: 0xf7efe4, roughness: 0.78 });
+  const sharedTurfMat = new THREE.MeshStandardMaterial({ color: 0x5f8860, roughness: 0.86 });
+  const sharedBrassMat = new THREE.MeshStandardMaterial({ color: 0xdec078, metalness: 0.86, roughness: 0.24 });
+  ownedMaterials.push(activeCoveMat, sleepCoveMat, activeWoodMat, sleepWoodMat, sharedCliffStoneMat, sharedTurfMat, sharedBrassMat);
+
+  const ringEntries: Array<{ pos: THREE.Vector3; isBoss: boolean; color: number }> = [];
+  const screenEntries: Array<{ worldMat: THREE.Matrix4; color: number }> = [];
+  const figurineEntries: Array<{
+    pos: THREE.Vector3;
+    rotY: number;
+    sleeping: boolean;
+    outfitColor: number;
+    hairColor: number;
+    headphoneColor: number;
+  }> = [];
+  const remoteLedEntries: Array<{ worldMat: THREE.Matrix4; color: number }> = [];
+  const accentBandEntries: Array<{ worldMat: THREE.Matrix4; color: number }> = [];
+  let awakeAgentCount = 0;
+
+  const deptSlots = computeDepartmentSlots(model.departments.length);
+  const activeMaxTier = deptSlots.reduce((m, s) => Math.max(m, s.tier), 1);
+
+  for (let t = 1; t <= activeMaxTier; t++) {
+    const innerR = t === 1 ? 9.4 : 16.8 + (t - 2) * 12.6 + 4.4;
+    const outerR = 16.8 + (t - 1) * 12.6 + 5.6;
+    const benchY = t === 1 ? 1.15 : 3.2 + (t - 2) * 4.0 + 0.85;
+    staticWorld.add(buildAmphitheaterCliffRing(innerR, outerR, benchY, sharedCliffStoneMat, sharedTurfMat, ownedGeometries));
+  }
+
+  let screenProtoGeo: THREE.BufferGeometry | null = null;
+  for (const sm of findPartsByName(assets.deskWorkstation, ['monitor_screen', 'screen_glow'])) {
+    screenProtoGeo = sm.geometry;
+    break;
+  }
+
   const placeRegularEmployee = (
     agent: SolarisAgentModel,
     parentWorldMat: THREE.Matrix4,
@@ -614,7 +645,9 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     const ringIdx = ringEntries.length;
     ringEntries.push({ pos: worldPos.clone(), isBoss: false, color: statusHex(agent) });
 
+    let screenIdx = -1;
     let remoteLedIdx = -1;
+    let beaconIdx = -1;
 
     if (agent.status === 'sleeping') {
       const bed = cloneAssetShared(assets.sleepDaybed);
@@ -638,17 +671,22 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
       group.add(zSprite);
       sleepZSprites.push({ sprite: zSprite, baseX: zx, baseY: worldPos.y + 0.92, baseZ: zz, phase });
     } else {
+      beaconIdx = awakeAgentCount++;
       const desk = cloneAssetShared(assets.deskWorkstation);
       const deskLocal = new THREE.Object3D();
       deskLocal.position.set(0, 0, 0.50);
       deskLocal.rotation.y = Math.PI;
       deskLocal.updateMatrix();
-      desk.applyMatrix4(new THREE.Matrix4().multiplyMatrices(worldMat, deskLocal.matrix));
-      const scrMat = offline ? screenMats.offline : (screenMats[agent.status] ?? screenMats.idle);
+      const deskWorldMat = new THREE.Matrix4().multiplyMatrices(worldMat, deskLocal.matrix);
+      desk.applyMatrix4(deskWorldMat);
+      // Extract monitor screen into O(1) instScreens so working <-> idle color updates NEVER rebuild 3D!
       for (const sm of findPartsByName(desk, ['monitor_screen', 'screen_glow'])) {
-        sm.material = scrMat;
+        sm.parent?.remove(sm);
       }
       staticWorld.add(desk);
+
+      screenIdx = screenEntries.length;
+      screenEntries.push({ worldMat: deskWorldMat, color: statusHex(agent) });
 
       const chair = cloneAssetShared(assets.officeChair);
       const chairLocal = new THREE.Object3D();
@@ -668,17 +706,14 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
         pLocal.updateMatrix();
         const propWorldMat = new THREE.Matrix4().multiplyMatrices(worldMat, pLocal.matrix);
         prop.applyMatrix4(propWorldMat);
-        for (const lm of findPartsByName(prop, ['status_led', 'remote_led'])) {
-          lm.parent?.remove(lm);
-        }
+        for (const lm of findPartsByName(prop, ['status_led', 'remote_led'])) lm.parent?.remove(lm);
         staticWorld.add(prop);
 
         const ledPos = new THREE.Vector3(isMac ? 0.08 : 0, isMac ? 0.05 : 0.35, isMac ? 0.13 : 0.18).applyMatrix4(propWorldMat);
         remoteLedIdx = remoteLedEntries.length;
         remoteLedEntries.push({
           worldMat: new THREE.Matrix4().makeTranslation(ledPos.x, ledPos.y, ledPos.z),
-          color: offline ? 0xff2e4c : (isMac ? 0x56e0ff : 0x38f29c),
-          offline
+          color: offline ? 0xff2e4c : (isMac ? 0x56e0ff : 0x38f29c)
         });
       }
     }
@@ -695,33 +730,33 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     });
 
     const anchorWorld = new THREE.Vector3(worldPos.x, worldPos.y + 1.52, worldPos.z);
-    const handle: AgentHandle = {
+    agentsMap.set(agent.id, {
       agent,
       anchorWorld,
       pickCenter: new THREE.Vector3(worldPos.x, worldPos.y + 0.85, worldPos.z),
       pickRadius: 0.95,
       instanceIdx,
       ringIdx,
+      screenIdx,
       remoteLedIdx,
+      beaconIdx,
       basePos: worldPos.clone(),
       baseRotY: worldRotY,
       isSleeping: agent.status === 'sleeping',
       phase
-    };
-    agentsMap.set(agent.id, handle);
-    if (agent.status === 'blocked') blockedAgents.push(handle);
+    });
     labels.push({ kind: 'agent', id: agent.id, worldPos: anchorWorld.clone(), agent });
   };
 
-  // 3. Central HQ Rotunda Island
-  const hqIslandGeo = new THREE.CylinderGeometry(6.3, 6.75, 1.75, 44);
+  // HQ Central Rotunda Island
+  const hqIslandGeo = new THREE.CylinderGeometry(6.3, 6.75, 1.75, 40);
   ownedGeometries.push(hqIslandGeo);
   const hqIsland = new THREE.Mesh(hqIslandGeo, sharedCliffStoneMat);
   hqIsland.position.y = 0.375;
   hqIsland.castShadow = true;
   staticWorld.add(hqIsland);
 
-  const trimGeo = new THREE.TorusGeometry(6.35, 0.08, 10, 44);
+  const trimGeo = new THREE.TorusGeometry(6.35, 0.08, 10, 40);
   ownedGeometries.push(trimGeo);
   const hqBrassTrim = new THREE.Mesh(trimGeo, sharedBrassMat);
   hqBrassTrim.rotation.x = Math.PI / 2;
@@ -738,7 +773,6 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
   hqHalo.position.set(0, 4.9, -0.55);
   group.add(hqHalo);
 
-  // Boss Michael bespoke desk + chair + figurine
   const bossDesk = cloneAssetShared(assets.bossDesk);
   bossDesk.position.set(0, 1.72, 0.07);
   bossDesk.rotation.y = Math.PI;
@@ -769,7 +803,9 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
       pickRadius: 1.35,
       instanceIdx: -1,
       ringIdx: bossRingIdx,
+      screenIdx: -1,
       remoteLedIdx: -1,
+      beaconIdx: -1,
       basePos: new THREE.Vector3(0, 1.73, -0.59),
       baseRotY: 0,
       isSleeping: model.god.status === 'sleeping',
@@ -778,7 +814,6 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     labels.push({ kind: 'agent', id: model.god.id, worldPos: bossAnchor.clone(), agent: model.god });
   }
 
-  // HQ Revolving Arch
   const revArch = cloneAssetShared(assets.hqRevolvingArch);
   revArch.position.set(0, 1.25, 5.65);
   revArch.updateMatrixWorld(true);
@@ -792,20 +827,16 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
   }
   staticWorld.add(revArch);
 
-  // HQ Direct Reports & Temps along sunlit veranda arc (supports up to 12+ gracefully via 2 radial arcs!)
   const identityMat = new THREE.Matrix4();
-  const hqAgents = model.hqFloor.agents;
-  hqAgents.forEach((agent, i) => {
+  model.hqFloor.agents.forEach((agent, i) => {
     const ring = i < 6 ? 0 : 1;
-    const idxInRing = i % 6;
     const angles = [-54, 54, -22, 22, -82, 82];
-    const deg = angles[idxInRing] + (ring > 0 ? 12 : 0);
+    const deg = angles[i % 6] + (ring > 0 ? 12 : 0);
     const rad = (deg * Math.PI) / 180;
     const dist = ring === 0 ? 4.65 : 3.25;
     placeRegularEmployee(agent, identityMat, dist * Math.sin(rad), 1.25, dist * Math.cos(rad), rad * 0.55, (i + 1) * 1.15);
   });
 
-  // 3 Arched Stone-and-Brass Footbridges
   for (const bs of [
     { x: 0, y: 0.48, z: 8.6, rotY: 0 },
     { x: -7.6, y: 0.48, z: -2.4, rotY: 1.22 },
@@ -825,14 +856,10 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     staticWorld.add(cyp);
   }
 
-  const hqLight = new THREE.PointLight(0xffd280, 0.8, 22, 1.3);
-  hqLight.position.set(0, 4.6, -0.3);
-  group.add(hqLight);
-
   rooms.push({ floor: model.hqFloor, center: new THREE.Vector3(0, 1.72, 0), radius: 6.5, allSleeping: model.hqFloor.allSleeping });
   labels.push({ kind: 'floor', id: model.hqFloor.id, worldPos: new THREE.Vector3(0, 6.95, -0.55), floor: model.hqFloor });
 
-  // 4. Amphitheater Department Terraces (B1..B60+ O(1) batched & instanced!)
+  // Department Terraces
   let accentBandProtoGeo: THREE.BufferGeometry | null = null;
   for (const ab of findPartsByName(assets.terracePavilionArch, ['accent_band', 'dept_accent'])) {
     accentBandProtoGeo = ab.geometry;
@@ -843,7 +870,6 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     const slot = deptSlots[idx];
     const team = floor.agents;
     const allSleeping = floor.allSleeping;
-
     const thetaRad = (slot.angleDeg * Math.PI) / 180;
     const tx = slot.radius * Math.sin(thetaRad);
     const tz = -slot.radius * Math.cos(thetaRad);
@@ -950,19 +976,20 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     staticWorld.add(m);
   }
 
-  // 5. Merge Static World + Build O(1) InstancedMeshes
+  // Merge Static World + Build O(1) InstancedMeshes
   group.add(batchStaticGroup(staticWorld, ownedGeometries));
 
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
 
+  let instBands: THREE.InstancedMesh | null = null;
   if (accentBandProtoGeo && accentBandEntries.length > 0) {
     const bandMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.36, metalness: 0.25 });
     ownedMaterials.push(bandMat);
-    const instBands = new THREE.InstancedMesh(accentBandProtoGeo, bandMat, accentBandEntries.length);
+    instBands = new THREE.InstancedMesh(accentBandProtoGeo, bandMat, accentBandEntries.length);
     accentBandEntries.forEach((e, i) => {
-      instBands.setMatrixAt(i, e.worldMat);
-      instBands.setColorAt(i, tmpColor.setHex(e.color));
+      instBands!.setMatrixAt(i, e.worldMat);
+      instBands!.setColorAt(i, tmpColor.setHex(e.color));
     });
     instBands.instanceMatrix.needsUpdate = true;
     if (instBands.instanceColor) instBands.instanceColor.needsUpdate = true;
@@ -988,6 +1015,21 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     instRings.instanceMatrix.needsUpdate = true;
     if (instRings.instanceColor) instRings.instanceColor.needsUpdate = true;
     group.add(instRings);
+  }
+
+  // O(1) Instanced Monitor Screens (enables live working <-> idle <-> blocked tinting with ZERO rebuilds!)
+  let instScreens: THREE.InstancedMesh | null = null;
+  if (screenProtoGeo && screenEntries.length > 0) {
+    const scrMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    ownedMaterials.push(scrMat);
+    instScreens = new THREE.InstancedMesh(screenProtoGeo, scrMat, screenEntries.length);
+    screenEntries.forEach((se, i) => {
+      instScreens!.setMatrixAt(i, se.worldMat);
+      instScreens!.setColorAt(i, tmpColor.setHex(se.color));
+    });
+    instScreens.instanceMatrix.needsUpdate = true;
+    if (instScreens.instanceColor) instScreens.instanceColor.needsUpdate = true;
+    group.add(instScreens);
   }
 
   const instFigurineParts: InstancedFigurinePart[] = [];
@@ -1059,13 +1101,18 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     group.add(instRemoteLeds);
   }
 
+  // Fixed-capacity Blocked Diamond Beacon pool sized to awake agents (toggle via scale=0/1 with ZERO rebuilds!)
   let instBlockedBeacons: THREE.InstancedMesh | null = null;
-  if (blockedAgents.length > 0) {
+  if (awakeAgentCount > 0) {
     const bGeo = new THREE.OctahedronGeometry(0.18, 0);
     const bMat = new THREE.MeshStandardMaterial({ color: 0xff5a5f, emissive: 0xff4550, emissiveIntensity: 0.78, roughness: 0.22 });
     ownedGeometries.push(bGeo);
     ownedMaterials.push(bMat);
-    instBlockedBeacons = new THREE.InstancedMesh(bGeo, bMat, blockedAgents.length);
+    instBlockedBeacons = new THREE.InstancedMesh(bGeo, bMat, awakeAgentCount);
+    dummy.scale.setScalar(0.0001);
+    dummy.updateMatrix();
+    for (let i = 0; i < awakeAgentCount; i++) instBlockedBeacons.setMatrixAt(i, dummy.matrix);
+    instBlockedBeacons.instanceMatrix.needsUpdate = true;
     group.add(instBlockedBeacons);
   }
 
@@ -1075,10 +1122,11 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     agents: agentsMap,
     labels,
     instFigurineParts,
+    instBands,
     instRings,
+    instScreens,
     instRemoteLeds,
     instBlockedBeacons,
-    blockedAgents,
     sleepZSprites,
     activeCoveMat,
     sleepCoveMat,
@@ -1087,20 +1135,7 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
     bossFigurine,
     bossBaseY: 1.73,
     hqHalo,
-    streetlamps,
     revolvingVanes,
-    sailboat,
-    water,
-    hqLight,
-    pierLight,
-    lighthouseBeamPivot,
-    lighthouseBeamMat,
-    lighthouseHalo,
-    fountainDrops,
-    fountainDropData,
-    seabirds,
-    cloudsGroup,
-    villageLightsMat,
     activeMaxTier,
     hasActiveTemp: model.allAgents.some((a) => a.role === 'temp' && a.status === 'working'),
     wakeFlashTimer: 0,
@@ -1109,8 +1144,68 @@ export function buildSolarisCampus(model: SolarisCampusModel, assets: ScultaAsse
   };
 }
 
-/** Dispose all scene-owned GPU geometries and materials cleanly (never touches cached Sculta prototype buffers!). */
+/**
+ * In-place O(1) live status update when agents flip `working <-> idle <-> blocked` or `remoteOnline` changes.
+ * Allocates ZERO GPU buffers and triggers ZERO 3D scene rebuilds!
+ */
+export function syncCampusLiveStatus(campus: CampusBuildResult, model: SolarisCampusModel): void {
+  const byId = new Map<string, SolarisAgentModel>();
+  for (const a of model.allAgents) byId.set(a.id, a);
+  const floorById = new Map<string, SolarisFloorModel>();
+  for (const f of model.allFloors) floorById.set(f.id, f);
+
+  const tmpColor = new THREE.Color();
+  let screensDirty = false;
+  let ledsDirty = false;
+
+  for (const handle of campus.agents.values()) {
+    const fresh = byId.get(handle.agent.id);
+    if (!fresh) continue;
+    handle.agent = fresh;
+
+    if (handle.screenIdx >= 0 && campus.instScreens) {
+      campus.instScreens.setColorAt(handle.screenIdx, tmpColor.setHex(statusHex(fresh)));
+      screensDirty = true;
+    }
+    if (handle.remoteLedIdx >= 0 && campus.instRemoteLeds) {
+      const offline = Boolean(fresh.remoteMachineId && !fresh.remoteOnline);
+      const col = offline ? 0xff2e4c : (fresh.remotePlatform === 'linux' ? 0x38f29c : 0x56e0ff);
+      campus.instRemoteLeds.setColorAt(handle.remoteLedIdx, tmpColor.setHex(col));
+      ledsDirty = true;
+    }
+  }
+
+  // Refresh projected label payload references so HTML labels show latest stats without 3D rebuild!
+  for (const item of campus.labels) {
+    if (item.kind === 'agent') {
+      const fresh = byId.get(item.id);
+      if (fresh) item.agent = fresh;
+    } else if (item.kind === 'floor') {
+      const fresh = floorById.get(item.id);
+      if (fresh) item.floor = fresh;
+    }
+  }
+
+  campus.hasActiveTemp = model.allAgents.some((a) => a.role === 'temp' && a.status === 'working');
+
+  if (screensDirty && campus.instScreens?.instanceColor) {
+    campus.instScreens.instanceColor.needsUpdate = true;
+  }
+  if (ledsDirty && campus.instRemoteLeds?.instanceColor) {
+    campus.instRemoteLeds.instanceColor.needsUpdate = true;
+  }
+}
+
+/** Dispose ALL GPU buffers including InstancedMesh storage buffers so WebGPU VRAM never leaks! */
 export function disposeSolarisCampus(campus: CampusBuildResult): void {
+  try { campus.instBands?.dispose(); } catch { /* ignore */ }
+  try { campus.instRings?.dispose(); } catch { /* ignore */ }
+  try { campus.instScreens?.dispose(); } catch { /* ignore */ }
+  try { campus.instRemoteLeds?.dispose(); } catch { /* ignore */ }
+  try { campus.instBlockedBeacons?.dispose(); } catch { /* ignore */ }
+  for (const p of campus.instFigurineParts) {
+    try { p.mesh.dispose(); } catch { /* ignore */ }
+  }
   for (const g of campus.ownedGeometries) {
     try { g.dispose(); } catch { /* ignore */ }
   }
@@ -1153,7 +1248,8 @@ const _animDummy = new THREE.Object3D();
 const _animColor = new THREE.Color();
 
 export function updateSolarisAtmosphere(
-  campus: CampusBuildResult,
+  env: CoastalEnvironment,
+  campus: CampusBuildResult | null,
   circadian: CircadianState,
   elapsed: number,
   dt: number,
@@ -1164,48 +1260,40 @@ export function updateSolarisAtmosphere(
   const g = circadian.goldenHour;
 
   if (circadian.phase === 'day') {
-    campus.water.shallowColor.value.setHex(0x63d0d6);
-    campus.water.deepColor.value.setHex(0x287ea3);
-    campus.water.foamColor.value.setHex(0xf5fbfc);
-    campus.water.sunColor.value.setHex(0xfff4d6);
+    env.water.shallowColor.value.setHex(0x63d0d6);
+    env.water.deepColor.value.setHex(0x287ea3);
+    env.water.foamColor.value.setHex(0xf5fbfc);
+    env.water.sunColor.value.setHex(0xfff4d6);
   } else if (circadian.phase === 'dawn') {
-    campus.water.shallowColor.value.setHex(0x7fb4ba);
-    campus.water.deepColor.value.setHex(0x416080);
-    campus.water.foamColor.value.setHex(0xfae2d4);
-    campus.water.sunColor.value.setHex(0xffc994);
+    env.water.shallowColor.value.setHex(0x7fb4ba);
+    env.water.deepColor.value.setHex(0x416080);
+    env.water.foamColor.value.setHex(0xfae2d4);
+    env.water.sunColor.value.setHex(0xffc994);
   } else if (circadian.phase === 'dusk') {
-    campus.water.shallowColor.value.setHex(0x6d7ea1);
-    campus.water.deepColor.value.setHex(0x3a486b);
-    campus.water.foamColor.value.setHex(0xf5c8ad);
-    campus.water.sunColor.value.setHex(0xffaa66);
+    env.water.shallowColor.value.setHex(0x6d7ea1);
+    env.water.deepColor.value.setHex(0x3a486b);
+    env.water.foamColor.value.setHex(0xf5c8ad);
+    env.water.sunColor.value.setHex(0xffaa66);
   } else {
-    campus.water.shallowColor.value.setHex(0x234c6b);
-    campus.water.deepColor.value.setHex(0x112442);
-    campus.water.foamColor.value.setHex(0x88b2d6);
-    campus.water.sunColor.value.setHex(0xb8d4ff);
+    env.water.shallowColor.value.setHex(0x234c6b);
+    env.water.deepColor.value.setHex(0x112442);
+    env.water.foamColor.value.setHex(0x88b2d6);
+    env.water.sunColor.value.setHex(0xb8d4ff);
   }
-  campus.water.sunDir.value.copy(sunPos).normalize();
+  env.water.sunDir.value.copy(sunPos).normalize();
 
-  if (campus.wakeFlashTimer > 0) campus.wakeFlashTimer = Math.max(0, campus.wakeFlashTimer - dt * 1.15);
-  const waveBoost = Math.sin(campus.wakeFlashTimer * Math.PI) * 1.35;
-
-  campus.hqLight.intensity = 0.6 + g * 1.4 + n * 2.8;
-  campus.pierLight.intensity = g * 1.0 + n * 2.2;
-  campus.activeCoveMat.emissiveIntensity = 0.24 + g * 0.60 + n * 1.10 + waveBoost;
-  campus.activeWoodMat.emissiveIntensity = g * 0.14 + n * 0.44 + waveBoost * 0.35;
-  campus.sleepCoveMat.emissiveIntensity = 0.05 + n * 0.24;
-  campus.sleepWoodMat.emissiveIntensity = n * 0.22;
-  (campus.hqHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.85, g * 0.35 + n * 0.62 + waveBoost * 0.4);
+  env.hqLight.intensity = 0.6 + g * 1.4 + n * 2.8;
+  env.pierLight.intensity = g * 1.0 + n * 2.2;
 
   const nightGlow = Math.max(0, Math.min(1, n + g * 0.55));
-  campus.lighthouseBeamPivot.rotation.y = elapsed * 0.55;
-  campus.lighthouseBeamMat.opacity = nightGlow * 0.22;
-  (campus.lighthouseHalo.material as THREE.SpriteMaterial).opacity = nightGlow * 0.78;
-  campus.villageLightsMat.opacity = Math.max(0, (n - 0.25) * 1.25);
+  env.lighthouseBeamPivot.rotation.y = elapsed * 0.55;
+  env.lighthouseBeamMat.opacity = nightGlow * 0.22;
+  (env.lighthouseHalo.material as THREE.SpriteMaterial).opacity = nightGlow * 0.78;
+  env.villageLightsMat.opacity = Math.max(0, (n - 0.25) * 1.25);
 
-  const fPos = campus.fountainDrops.geometry.attributes.position as THREE.BufferAttribute;
+  const fPos = env.fountainDrops.geometry.attributes.position as THREE.BufferAttribute;
   const fArr = fPos.array as Float32Array;
-  const fMeta = campus.fountainDropData;
+  const fMeta = env.fountainDropData;
   for (let i = 0; i < fMeta.length / 3; i++) {
     const ang = fMeta[i * 3];
     const rad = fMeta[i * 3 + 1];
@@ -1216,16 +1304,12 @@ export function updateSolarisAtmosphere(
   }
   fPos.needsUpdate = true;
 
-  campus.sailboat.position.y = 0.08 + Math.sin(elapsed * 1.4) * 0.06;
-  campus.sailboat.rotation.z = Math.sin(elapsed * 1.1) * 0.038;
-  campus.sailboat.rotation.x = Math.cos(elapsed * 0.9) * 0.025;
-
-  if (campus.hasActiveTemp) {
-    for (const vane of campus.revolvingVanes) vane.rotation.y += 0.012;
-  }
+  env.sailboat.position.y = 0.08 + Math.sin(elapsed * 1.4) * 0.06;
+  env.sailboat.rotation.z = Math.sin(elapsed * 1.1) * 0.038;
+  env.sailboat.rotation.x = Math.cos(elapsed * 0.9) * 0.025;
 
   const showBirds = !circadian.isNightMode;
-  for (const sb of campus.seabirds) {
+  for (const sb of env.seabirds) {
     sb.mesh.visible = showBirds;
     if (!showBirds) continue;
     const ang = elapsed * sb.speed + sb.phase;
@@ -1233,17 +1317,32 @@ export function updateSolarisAtmosphere(
     sb.mesh.rotation.y = -ang;
     sb.mesh.rotation.z = 0.22;
   }
-  campus.cloudsGroup.visible = n < 0.72;
-  campus.cloudsGroup.position.x = Math.sin(elapsed * 0.03) * 14;
+  env.cloudsGroup.visible = n < 0.72;
+  env.cloudsGroup.position.x = Math.sin(elapsed * 0.03) * 14;
 
   const lampPower = Math.max(0, Math.min(1, (n + g * 0.65 - 0.15) * 1.4));
-  for (const sl of campus.streetlamps) {
-    const threshold = (sl.orderIndex / Math.max(1, campus.streetlamps.length)) * 0.45;
+  for (const sl of env.streetlamps) {
+    const threshold = (sl.orderIndex / Math.max(1, env.streetlamps.length)) * 0.45;
     const onAmt = Math.max(0, Math.min(1, (lampPower - threshold) * 2.5));
     const gMat = sl.globeMesh.material as THREE.MeshStandardMaterial;
     gMat.emissive.setHex(0xffc970);
     gMat.emissiveIntensity = 0.08 + onAmt * 1.15;
     (sl.haloSprite.material as THREE.SpriteMaterial).opacity = onAmt * 0.68;
+  }
+
+  if (!campus) return;
+
+  if (campus.wakeFlashTimer > 0) campus.wakeFlashTimer = Math.max(0, campus.wakeFlashTimer - dt * 1.15);
+  const waveBoost = Math.sin(campus.wakeFlashTimer * Math.PI) * 1.35;
+
+  campus.activeCoveMat.emissiveIntensity = 0.24 + g * 0.60 + n * 1.10 + waveBoost;
+  campus.activeWoodMat.emissiveIntensity = g * 0.14 + n * 0.44 + waveBoost * 0.35;
+  campus.sleepCoveMat.emissiveIntensity = 0.05 + n * 0.24;
+  campus.sleepWoodMat.emissiveIntensity = n * 0.22;
+  (campus.hqHalo.material as THREE.SpriteMaterial).opacity = Math.min(0.85, g * 0.35 + n * 0.62 + waveBoost * 0.4);
+
+  if (campus.hasActiveTemp) {
+    for (const vane of campus.revolvingVanes) vane.rotation.y += 0.012;
   }
 
   if (campus.bossFigurine) {
@@ -1252,8 +1351,11 @@ export function updateSolarisAtmosphere(
   }
 
   let figsDirty = false;
+  let beaconsDirty = false;
+  let ledsDirty = false;
+
   for (const handle of campus.agents.values()) {
-    const { agent, instanceIdx, ringIdx, remoteLedIdx, basePos, baseRotY, isSleeping, phase } = handle;
+    const { agent, instanceIdx, ringIdx, remoteLedIdx, beaconIdx, basePos, baseRotY, isSleeping, phase } = handle;
     const isSel = selectedAgentId === agent.id;
     const offline = Boolean(agent.remoteMachineId && !agent.remoteOnline);
 
@@ -1291,12 +1393,28 @@ export function updateSolarisAtmosphere(
       figsDirty = true;
     }
 
+    if (beaconIdx >= 0 && campus.instBlockedBeacons) {
+      if (agent.status === 'blocked') {
+        _animDummy.position.set(basePos.x, basePos.y + 1.88 + Math.sin(elapsed * 3.8 + phase) * 0.12, basePos.z);
+        _animDummy.rotation.set(0, elapsed * 2.2, 0);
+        _animDummy.scale.setScalar(1.0);
+      } else {
+        _animDummy.position.set(0, -100, 0);
+        _animDummy.rotation.set(0, 0, 0);
+        _animDummy.scale.setScalar(0.0001);
+      }
+      _animDummy.updateMatrix();
+      campus.instBlockedBeacons.setMatrixAt(beaconIdx, _animDummy.matrix);
+      beaconsDirty = true;
+    }
+
     if (remoteLedIdx >= 0 && campus.instRemoteLeds && offline) {
       const on = Math.sin(elapsed * 9) > 0;
       campus.instRemoteLeds.setColorAt(remoteLedIdx, _animColor.setHex(on ? 0xff2e4c : 0x550814));
-      if (campus.instRemoteLeds.instanceColor) campus.instRemoteLeds.instanceColor.needsUpdate = true;
+      ledsDirty = true;
     }
   }
+
   if (campus.instRings) {
     campus.instRings.instanceMatrix.needsUpdate = true;
     if (campus.instRings.instanceColor) campus.instRings.instanceColor.needsUpdate = true;
@@ -1304,16 +1422,11 @@ export function updateSolarisAtmosphere(
   if (figsDirty) {
     for (const part of campus.instFigurineParts) part.mesh.instanceMatrix.needsUpdate = true;
   }
-
-  if (campus.instBlockedBeacons) {
-    campus.blockedAgents.forEach((h, i) => {
-      _animDummy.position.set(h.basePos.x, h.basePos.y + 1.88 + Math.sin(elapsed * 3.8 + h.phase) * 0.12, h.basePos.z);
-      _animDummy.rotation.set(0, elapsed * 2.2, 0);
-      _animDummy.scale.setScalar(1.0);
-      _animDummy.updateMatrix();
-      campus.instBlockedBeacons!.setMatrixAt(i, _animDummy.matrix);
-    });
+  if (beaconsDirty && campus.instBlockedBeacons) {
     campus.instBlockedBeacons.instanceMatrix.needsUpdate = true;
+  }
+  if (ledsDirty && campus.instRemoteLeds?.instanceColor) {
+    campus.instRemoteLeds.instanceColor.needsUpdate = true;
   }
 
   for (const z of campus.sleepZSprites) {
@@ -1323,17 +1436,60 @@ export function updateSolarisAtmosphere(
   }
 }
 
+// =========================================================================
+// ZERO-LEAK SHARED GEOMETRIES & MATERIALS FOR FLYING MAIL + ARRIVAL RIPPLES
+// =========================================================================
+let mailShared: {
+  bodyGeo: THREE.BoxGeometry;
+  sealGeo: THREE.CylinderGeometry;
+  sealMat: THREE.MeshStandardMaterial;
+  trailMat: THREE.PointsMaterial;
+  bodyMats: Map<number, THREE.MeshStandardMaterial>;
+  rippleGeo: THREE.RingGeometry;
+} | null = null;
+
+function getMailShared() {
+  if (!mailShared) {
+    const rippleGeo = new THREE.RingGeometry(0.45, 0.62, 24);
+    rippleGeo.rotateX(-Math.PI / 2);
+    mailShared = {
+      bodyGeo: new THREE.BoxGeometry(0.46, 0.06, 0.30),
+      sealGeo: new THREE.CylinderGeometry(0.065, 0.065, 0.08, 12),
+      sealMat: new THREE.MeshStandardMaterial({ color: 0xe03e4f, roughness: 0.35 }),
+      trailMat: new THREE.PointsMaterial({ color: 0xffe082, size: 0.32, transparent: true, opacity: 0.78 }),
+      bodyMats: new Map(),
+      rippleGeo
+    };
+  }
+  return mailShared;
+}
+
+export function releaseMailSharedResources(): void {
+  if (!mailShared) return;
+  mailShared.bodyGeo.dispose();
+  mailShared.sealGeo.dispose();
+  mailShared.sealMat.dispose();
+  mailShared.trailMat.dispose();
+  mailShared.rippleGeo.dispose();
+  for (const m of mailShared.bodyMats.values()) m.dispose();
+  mailShared = null;
+}
+
 export function createGoldenMail(from: THREE.Vector3, to: THREE.Vector3, delay: number, colorHex: number): FlyingEnvelope3D {
+  const sh = getMailShared();
+  let bodyMat = sh.bodyMats.get(colorHex);
+  if (!bodyMat) {
+    bodyMat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.55,
+      roughness: 0.28,
+      metalness: 0.25
+    });
+    sh.bodyMats.set(colorHex, bodyMat);
+  }
   const mesh = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.06, 0.30),
-    new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.55, roughness: 0.28, metalness: 0.25 })
-  );
-  const seal = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.065, 0.065, 0.08, 16),
-    new THREE.MeshStandardMaterial({ color: 0xe03e4f, roughness: 0.35 })
-  );
-  mesh.add(body, seal);
+  mesh.add(new THREE.Mesh(sh.bodyGeo, bodyMat), new THREE.Mesh(sh.sealGeo, sh.sealMat));
   mesh.position.copy(from);
 
   const count = 16;
@@ -1345,20 +1501,23 @@ export function createGoldenMail(from: THREE.Vector3, to: THREE.Vector3, delay: 
   }
   const trailGeo = new THREE.BufferGeometry();
   trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
-  const trail = new THREE.Points(
-    trailGeo,
-    new THREE.PointsMaterial({ color: 0xffe082, size: 0.32, transparent: true, opacity: 0.78 })
-  );
+  const trail = new THREE.Points(trailGeo, sh.trailMat);
 
   return { mesh, trail, trailPositions, from: from.clone(), to: to.clone(), elapsed: -delay, duration: 1.55 };
 }
 
+export function disposeGoldenMail(mail: FlyingEnvelope3D): void {
+  try { mail.trail.geometry.dispose(); } catch { /* ignore */ }
+}
+
 export function createArrivalRipple(at: THREE.Vector3): ArrivalRipple3D {
-  const mesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.45, 0.62, 28),
-    new THREE.MeshBasicMaterial({ color: 0xffd966, transparent: true, opacity: 0.92, side: THREE.DoubleSide })
-  );
-  mesh.rotation.x = -Math.PI / 2;
+  const sh = getMailShared();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffd966, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(sh.rippleGeo, mat);
   mesh.position.set(at.x, at.y - 1.35, at.z);
   return { mesh, elapsed: 0, duration: 0.85 };
+}
+
+export function disposeArrivalRipple(rp: ArrivalRipple3D): void {
+  try { (rp.mesh.material as THREE.Material).dispose(); } catch { /* ignore */ }
 }

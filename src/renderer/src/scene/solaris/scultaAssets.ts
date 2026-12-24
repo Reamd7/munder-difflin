@@ -149,6 +149,30 @@ export function loadScultaAssets(): Promise<ScultaAssetPack> {
   return cachedPackPromise;
 }
 
+/** Release all cached Sculta GLB prototype geometries & materials (called on unmount to free VRAM/RAM). */
+export function releaseScultaAssetCache(): void {
+  const pending = cachedPackPromise;
+  cachedPackPromise = null;
+  if (!pending) return;
+  void pending.then((pack) => {
+    const disposedMats = new Set<THREE.Material>();
+    for (const grp of Object.values(pack)) {
+      grp.traverse((obj: THREE.Object3D) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        try { m.geometry?.dispose(); } catch { /* ignore */ }
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat && !disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            try { mat.dispose(); } catch { /* ignore */ }
+          }
+        }
+      });
+    }
+  }).catch(() => { /* ignore */ });
+}
+
 export function cloneAssetShared(proto: THREE.Group): THREE.Group {
   return proto.clone(true);
 }
