@@ -55,6 +55,9 @@ export interface OrgDepartmentRequest {
   description?: unknown;
   leadId?: unknown;
   repoPath?: unknown;
+  repoPaths?: unknown;
+  presetId?: unknown;
+  presetTier?: unknown;
   baseBranch?: unknown;
   worktreePrefix?: unknown;
   writeScopes?: unknown;
@@ -234,6 +237,12 @@ export function executeOrgDepartmentOp(
   if (req.repoPath !== undefined && req.repoPath !== null && typeof req.repoPath !== 'string') {
     return { ok: false, error: '"repoPath" must be a string or null' };
   }
+  if (req.presetId !== undefined && req.presetId !== null && typeof req.presetId !== 'string') {
+    return { ok: false, error: '"presetId" must be a string or null' };
+  }
+  if (req.presetTier !== undefined && req.presetTier !== null && typeof req.presetTier !== 'string') {
+    return { ok: false, error: '"presetTier" must be a string or null' };
+  }
   if (req.baseBranch !== undefined && req.baseBranch !== null && typeof req.baseBranch !== 'string') {
     return { ok: false, error: '"baseBranch" must be a string or null' };
   }
@@ -297,12 +306,30 @@ export function executeOrgDepartmentOp(
     }
   }
 
+  let repoPaths: string[] | undefined = existing?.repoPaths;
+  if (req.repoPaths !== undefined) {
+    if (req.repoPaths === null) {
+      repoPaths = undefined;
+    } else if (Array.isArray(req.repoPaths)) {
+      if (req.repoPaths.some((s) => typeof s !== 'string')) {
+        return { ok: false, error: '"repoPaths" must be an array of strings' };
+      }
+      repoPaths = Array.from(new Set(req.repoPaths.map((s) => s.trim()).filter(Boolean)));
+      if (repoPaths.length === 0) repoPaths = undefined;
+    } else {
+      return { ok: false, error: '"repoPaths" must be an array of strings or null' };
+    }
+  }
+
   const candidateDept: Record<string, unknown> = {
     id: resolvedId,
     name: resolvedName,
     description: mergeOptStr(req.description, existing?.description),
     leadId,
     repoPath: mergeOptStr(req.repoPath, existing?.repoPath),
+    repoPaths,
+    presetId: mergeOptStr(req.presetId, existing?.presetId),
+    presetTier: mergeOptStr(req.presetTier, existing?.presetTier),
     baseBranch: mergeOptStr(req.baseBranch, existing?.baseBranch),
     worktreePrefix: mergeOptStr(req.worktreePrefix, existing?.worktreePrefix),
     writeScopes,

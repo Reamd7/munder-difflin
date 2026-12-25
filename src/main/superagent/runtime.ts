@@ -106,6 +106,8 @@ export interface SuperAgentRuntimeOptions {
   onOrgAssign?: (req: OrgAssignRequest) => { ok: boolean; [k: string]: unknown };
   /** Returns true when `callerId` is the root orchestrator (including custom `reg.godId !== 'god'`). */
   isOrchestratorCaller?: (callerId: string) => boolean;
+  /** Returns true when `callerId` is an active ephemeral Team Provisioner Architect (scoped org create/update + hire, never delete). */
+  isProvisionerCaller?: (callerId: string) => boolean;
   /** Returns true when `callerId` is an active `tier: 'lead'` agent permitted to hire into its subtree. */
   isLeadCaller?: (callerId: string) => boolean;
   /** Verify-on-Stop & Delivery Credibility options. */
@@ -375,6 +377,10 @@ export class SuperAgentRuntime {
     const low = callerId.toLowerCase();
     if (low === 'god' || low === 'router' || low === 'operator') return true;
     return Boolean(this.opts.isOrchestratorCaller?.(callerId));
+  }
+
+  private isProvisioner(callerId: string): boolean {
+    return Boolean(this.opts.isProvisionerCaller?.(callerId));
   }
 
   /** Env variables injected into Worker PTYs so `md-work.cjs` talks back to this runtime. */
@@ -714,8 +720,9 @@ export class SuperAgentRuntime {
         };
       }
       const isOrchestrator = this.isOrchestrator(rawCaller);
-      const isLead = !isOrchestrator && Boolean(this.opts.isLeadCaller?.(rawCaller));
-      if (!isOrchestrator && !isLead) {
+      const isProvisioner = !isOrchestrator && this.isProvisioner(rawCaller);
+      const isLead = !isOrchestrator && !isProvisioner && Boolean(this.opts.isLeadCaller?.(rawCaller));
+      if (!isOrchestrator && !isProvisioner && !isLead) {
         return { status: 403, body: { ok: false, error: `Only the Router/Orchestrator ("god") or a department Lead may hire permanent employees (caller="${rawCaller}")` } };
       }
       if (payload.isolate !== undefined && typeof payload.isolate !== 'boolean') {
@@ -765,7 +772,7 @@ export class SuperAgentRuntime {
         };
       }
       const rawCaller = authCaller ?? bodyCaller;
-      const canListOrg = Boolean(rawCaller) && (this.isOrchestrator(rawCaller) || Boolean(this.opts.isLeadCaller?.(rawCaller)));
+      const canListOrg = Boolean(rawCaller) && (this.isOrchestrator(rawCaller) || this.isProvisioner(rawCaller) || Boolean(this.opts.isLeadCaller?.(rawCaller)));
       if (!canListOrg) {
         return {
           status: 403,
@@ -789,7 +796,9 @@ export class SuperAgentRuntime {
         };
       }
       const rawCaller = authCaller ?? bodyCaller;
-      if (!rawCaller || !this.isOrchestrator(rawCaller)) {
+      const isOrch = Boolean(rawCaller && this.isOrchestrator(rawCaller));
+      const isProv = Boolean(rawCaller && !isOrch && this.isProvisioner(rawCaller));
+      if (!isOrch && !isProv) {
         return {
           status: 403,
           body: { ok: false, error: `Only the Router/Orchestrator ("god") may create, update, or delete departments (caller="${rawCaller || 'unknown'}")` }
@@ -798,6 +807,13 @@ export class SuperAgentRuntime {
       if (payload.action !== undefined && typeof payload.action !== 'string') {
         return { status: 400, body: { ok: false, error: '"action" must be a string' } };
       }
+      const actionStr = typeof payload.action === 'string' ? payload.action.trim().toLowerCase() : 'upsert';
+      if (isProv && (actionStr === 'delete' || actionStr === 'remove')) {
+        return {
+          status: 403,
+          body: { ok: false, error: `Ephemeral team provisioner "${rawCaller}" is not permitted to delete departments` }
+        };
+      }
       const out = this.opts.onOrgDepartment({
         action: typeof payload.action === 'string' ? payload.action : 'upsert',
         id: payload.id,
@@ -805,6 +821,9 @@ export class SuperAgentRuntime {
         description: payload.description,
         leadId: payload.leadId,
         repoPath: payload.repoPath,
+        repoPaths: payload.repoPaths,
+        presetId: payload.presetId,
+        presetTier: payload.presetTier,
         baseBranch: payload.baseBranch,
         worktreePrefix: payload.worktreePrefix,
         writeScopes: payload.writeScopes,
@@ -829,7 +848,7 @@ export class SuperAgentRuntime {
         };
       }
       const rawCaller = authCaller ?? bodyCaller;
-      if (!rawCaller || !this.isOrchestrator(rawCaller)) {
+      if (!rawCaller || (!this.isOrchestrator(rawCaller) && !this.isProvisioner(rawCaller))) {
         return {
           status: 403,
           body: { ok: false, error: `Only the Router/Orchestrator ("god") may reassign existing employees (caller="${rawCaller || 'unknown'}")` }

@@ -484,9 +484,51 @@ async function main() {
         const rawLead = flags.lead ?? flags['lead-id'];
         const rawDesc = flags.description ?? flags.desc;
         const rawRepo = flags.repo ?? flags['repo-path'];
+        const rawRepos = flags.repos ?? flags['repo-paths'];
+        const rawReposJson = flags['repos-json'];
+        const rawPreset = flags.preset ?? flags['preset-id'];
+        const rawPresetTier = flags['preset-tier'] ?? flags.tier;
         const rawBranch = flags.branch ?? flags['base-branch'];
         const rawPrefix = flags.prefix ?? flags['worktree-prefix'];
         const rawScopes = flags['write-scopes'] ?? flags.scopes;
+        let repoPaths;
+        if (typeof rawReposJson === 'string') {
+          const t = rawReposJson.trim();
+          if (!t || t.toLowerCase() === 'none') {
+            repoPaths = null;
+          } else {
+            try {
+              const parsed = JSON.parse(t);
+              if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string')) {
+                console.error('Error: --repos-json must be a JSON array of path strings');
+                process.exit(2);
+              }
+              repoPaths = parsed.map((x) => x.trim()).filter(Boolean);
+            } catch (e) {
+              console.error(`Error: invalid --repos-json: ${e instanceof Error ? e.message : String(e)}`);
+              process.exit(2);
+            }
+          }
+        } else if (typeof rawRepos === 'string') {
+          const t = rawRepos.trim();
+          if (!t || t.toLowerCase() === 'none') {
+            repoPaths = null;
+          } else if (t.startsWith('[')) {
+            try {
+              const parsed = JSON.parse(t);
+              if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string')) {
+                console.error('Error: --repos JSON value must be an array of strings');
+                process.exit(2);
+              }
+              repoPaths = parsed.map((x) => x.trim()).filter(Boolean);
+            } catch (e) {
+              console.error(`Error: invalid --repos JSON: ${e instanceof Error ? e.message : String(e)}`);
+              process.exit(2);
+            }
+          } else {
+            repoPaths = splitCsvClearable(rawRepos);
+          }
+        }
         const members = typeof flags.members === 'string'
           ? flags.members.split(',').map((s) => s.trim()).filter(Boolean)
           : undefined;
@@ -498,6 +540,9 @@ async function main() {
           description: clearable(rawDesc),
           leadId: clearable(rawLead),
           repoPath: clearable(rawRepo),
+          repoPaths,
+          presetId: clearable(rawPreset),
+          presetTier: clearable(rawPresetTier),
           baseBranch: clearable(rawBranch),
           worktreePrefix: clearable(rawPrefix),
           writeScopes: splitCsvClearable(rawScopes),
@@ -508,7 +553,7 @@ async function main() {
         console.log(JSON.stringify(res, null, 2));
         return;
       }
-      console.error('Usage: md-work org dept <list|create|update|upsert|delete> --id <slug> --name "<Name>" [--lead <agentId|none>] [--description "<text|none>"] [--members <id1,id2,...>] [--repo "<path|none>"] [--branch <name|none>] [--prefix <prefix|none>] [--write-scopes <g1,g2|none>] [--confirm] [--force]');
+      console.error('Usage: md-work org dept <list|create|update|upsert|delete> --id <slug> --name "<Name>" [--lead <agentId|none>] [--description "<text|none>"] [--members <id1,id2,...>] [--repo "<path|none>"] [--repos "<p1,p2|none>" | --repos-json \'["/a","/b"]\'] [--preset <id>] [--preset-tier <tier>] [--branch <name|none>] [--prefix <prefix|none>] [--write-scopes <g1,g2|none>] [--confirm] [--force]');
       process.exit(2);
     }
     if (sub === 'assign' || sub === 'move') {

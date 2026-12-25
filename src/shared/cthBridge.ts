@@ -1,5 +1,6 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import type { AgentTier, HiveDepartment, HiveLeadConfig } from './orgHierarchy';
+import type { RepoProfile, TeamPresetDefinition, TeamProvisionRequest, TeamProvisionResult } from './teamPresets';
 import type { WebAccessConfigPatch, WebAccessStatus } from './webAccess';
 export type { WebAccessConfig, WebAccessConfigPatch, WebAccessHost, WebAccessStatus, WebBindMode, WebBootstrapPayload, WebCompanyInfo, WebHostKind } from './webAccess';
 
@@ -1174,6 +1175,15 @@ export function createCthBridge(transport: CthTransport) {
   /** Save the optional departments / squads list in hive registry.json. */
   hiveSaveDepartments: (departments: import('./orgHierarchy').HiveDepartment[]): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:saveDepartments', departments),
+  /** List built-in Team Presets (e.g. Agentic SDLC). */
+  orgListTeamPresets: (): Promise<TeamPresetDefinition[]> =>
+    ipcRenderer.invoke('org:listTeamPresets'),
+  /** Read-only local repo profiler for 1..N target project paths. */
+  orgInspectRepos: (paths: string[]): Promise<RepoProfile[]> =>
+    ipcRenderer.invoke('org:inspectRepos', paths),
+  /** Launch an isolated Ephemeral Team Architect (using God's launch command) to provision a preset team. */
+  orgLaunchTeamPreset: (req: TeamProvisionRequest): Promise<TeamProvisionResult> =>
+    ipcRenderer.invoke('org:launchTeamPreset', req),
   /** Preview a lead's private `agents/<agentId>/tasks.json` for sub-task import. */
   hivePreviewPrivateTasks: (agentId: string): Promise<
     { ok: true; preview: import('./orgHierarchy').PrivateTaskImportPreview } | { ok: false; error: string }

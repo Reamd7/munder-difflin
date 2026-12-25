@@ -29,6 +29,12 @@ export interface HiveDepartment {
   leadId?: string;
   /** Optional single-repo advisory path (leave unset for cross-machine or multi-repo departments; each agent owns its own cwd). */
   repoPath?: string;
+  /** Optional ordered list of local repository paths governed by this single department (multi-repo teams). */
+  repoPaths?: string[];
+  /** Optional preset template identifier that provisioned this department (e.g. 'agentic-sdlc'). */
+  presetId?: string;
+  /** Optional preset tier (e.g. 'lightweight' | 'standard'). */
+  presetTier?: string;
   /** Optional advisory base branch for single-repo worktree conventions. */
   baseBranch?: string;
   /** Optional worktree directory prefix convention (e.g. 'cli-', 'web-', 'nsh-'). */
@@ -88,6 +94,9 @@ export interface OrgDepartmentView<T extends OrgAgentLike> {
   memberEntries: MemberEntry<T>[];
   stats: OrgGroupStats;
   repoPath?: string;
+  repoPaths?: string[];
+  presetId?: string;
+  presetTier?: string;
   baseBranch?: string;
   worktreePrefix?: string;
   writeScopes?: string[];
@@ -452,6 +461,9 @@ export function buildOrgView<T extends OrgAgentLike>(
       memberEntries: groupMemberPools(uniqueMembers),
       stats: computeAgentGroupStats(statItems),
       repoPath: meta.repoPath,
+      repoPaths: meta.repoPaths,
+      presetId: meta.presetId,
+      presetTier: meta.presetTier,
       baseBranch: meta.baseBranch,
       worktreePrefix: meta.worktreePrefix,
       writeScopes: meta.writeScopes,
@@ -851,6 +863,8 @@ export function buildLeadPromptLines(args: {
   for (const d of leadDepts) {
     const scopeParts: string[] = [`department=${d.id} (${d.name})`];
     if (d.description) scopeParts.push(`charter=${d.description}`);
+    if (d.repoPaths?.length) scopeParts.push(`repos=${d.repoPaths.join(', ')}`);
+    else if (d.repoPath) scopeParts.push(`repo=${d.repoPath}`);
     if (d.baseBranch) scopeParts.push(`baseBranch=${d.baseBranch}`);
     if (d.worktreePrefix) scopeParts.push(`worktreePrefix=${d.worktreePrefix}*`);
     if (d.writeScopes?.length) scopeParts.push(`writeScopes=${d.writeScopes.join(',')}`);
@@ -1282,12 +1296,25 @@ export function validateDepartments(
       ? d.writeScopes.filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim())
       : undefined;
 
+    if (d.repoPaths !== undefined && !Array.isArray(d.repoPaths)) {
+      return { ok: false, error: `department "${id}": repoPaths must be an array of strings` };
+    }
+    const repoPaths = Array.isArray(d.repoPaths)
+      ? Array.from(new Set(d.repoPaths.filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim())))
+      : undefined;
+
+    const presetId = typeof d.presetId === 'string' && d.presetId.trim() ? d.presetId.trim() : undefined;
+    const presetTier = typeof d.presetTier === 'string' && d.presetTier.trim() ? d.presetTier.trim() : undefined;
+
     const dept: HiveDepartment = {
       id,
       name,
       ...(typeof d.description === 'string' && d.description.trim() ? { description: d.description.trim() } : {}),
       ...(leadId ? { leadId } : {}),
       ...(typeof d.repoPath === 'string' && d.repoPath.trim() ? { repoPath: d.repoPath.trim() } : {}),
+      ...(repoPaths && repoPaths.length ? { repoPaths } : {}),
+      ...(presetId ? { presetId } : {}),
+      ...(presetTier ? { presetTier } : {}),
       ...(typeof d.baseBranch === 'string' && d.baseBranch.trim() ? { baseBranch: d.baseBranch.trim() } : {}),
       ...(typeof d.worktreePrefix === 'string' && d.worktreePrefix.trim() ? { worktreePrefix: d.worktreePrefix.trim() } : {}),
       ...(writeScopes && writeScopes.length ? { writeScopes } : {}),

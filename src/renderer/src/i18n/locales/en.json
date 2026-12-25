@@ -1943,6 +1943,45 @@
     "allAssigned": "All active agents belong to a department.",
     "moveToDeptPlaceholder": "Move to dept…"
   },
+  "teamPresets": {
+    "openBtn": "Preset Team",
+    "modalTitle": "Generate Team from Preset",
+    "agenticSdlc": {
+      "name": "Agentic SDLC",
+      "tagline": "Spec-Driven · Worktree Parallel · Verify-on-Stop · Compound RSI",
+      "description": "Provisions ONE unified engineering department across 1..N local repositories with isolated Git worktrees per builder, independent verification (Author != Verifier), and a Tier-1 Compound RSI loop via Managed Skills."
+    },
+    "tiers": {
+      "lightweight": {
+        "label": "Lightweight Pod (3+)",
+        "description": "Fast, lean pod: 1 Delivery Lead + 1..N Worktree Builders + 1 Independent Verifier & Compound RSI."
+      },
+      "standard": {
+        "label": "Standard Multi-Module Team (5+)",
+        "description": "Full industrial SDLC department: 1 Delivery Lead + repo/module Worktree Builders + dedicated Verifier/Reviewer + Harness & Compound RSI Steward."
+      }
+    },
+    "tierSectionLabel": "Team Scale & Topology",
+    "reposSectionLabel": "Target Local Projects (1..N)",
+    "singleDeptMultiRepoHint": "All selected repos are governed under ONE single department via isolated worktrees",
+    "pickFolderBtn": "Add Folder",
+    "manualPathPlaceholder": "Or paste local project path and press Enter…",
+    "addPathBtn": "Add",
+    "emptyReposHint": "Add at least one local project folder. Each folder is inspected read-only for git branch, stack, and verify commands.",
+    "optionsSectionLabel": "Department & Team Options (Optional)",
+    "deptNamePlaceholder": "Department name (leave blank to auto-name from repos)",
+    "inheritMemberEngine": "Member engine: Default",
+    "memberProviderHint": "Optional engine override for hired team members (the Architect always uses God's launch command)",
+    "memberModelPlaceholder": "Member model (optional)",
+    "goalPlaceholder": "Optional cross-repo charter, conventions, or focus areas (e.g. backend API + frontend web integration, strict typecheck)…",
+    "enableRsiLabel": "Enable Compound RSI & Harness Steward (auto-distill bounces/review findings via Managed Skills)",
+    "architectIsolationNote": "An isolated Ephemeral Team Architect terminal will launch using Boss/God's exact command & model, inspect all target repos, create the single department, launch every member live, send one handover summary to God, and exit — zero pollution to God's context.",
+    "launchBtn": "Launch Team Architect",
+    "launchingBtn": "Launching Architect…",
+    "launchFailed": "Failed to launch Team Architect",
+    "launchedNotice": "Launched {{name}} in an isolated terminal — watching it build your team live.",
+    "repoCountBadge": "{{count}} repos"
+  },
   "leadWorkspace": {
     "tabTerminal": "Terminal",
     "tabTasks": "Dept Tasks",

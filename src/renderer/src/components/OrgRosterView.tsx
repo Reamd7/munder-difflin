@@ -285,7 +285,14 @@ function DeptCard({
   const lead = dept.lead;
   const repoInfo = parseWorktreePath(dept.repoPath);
   const metaParts: string[] = [];
-  if (repoInfo.repoName && repoInfo.repoName !== 'unknown') metaParts.push(repoInfo.repoName);
+  if (dept.repoPaths && dept.repoPaths.length > 1) {
+    const names = dept.repoPaths.map((p) => p.replace(/\\/g, '/').split('/').filter(Boolean).pop() || p);
+    metaParts.push(`${names.length} repos: ${names.join(', ')}`);
+  } else if (dept.repoPaths && dept.repoPaths.length === 1) {
+    metaParts.push(dept.repoPaths[0].replace(/\\/g, '/').split('/').filter(Boolean).pop() || dept.repoPaths[0]);
+  } else if (repoInfo.repoName && repoInfo.repoName !== 'unknown') {
+    metaParts.push(repoInfo.repoName);
+  }
   if (dept.baseBranch) metaParts.push(dept.baseBranch);
   if (dept.worktreePrefix) metaParts.push(`.worktrees/${dept.worktreePrefix}*`);
   if (dept.writeScopes?.length) metaParts.push(dept.writeScopes.join(', '));

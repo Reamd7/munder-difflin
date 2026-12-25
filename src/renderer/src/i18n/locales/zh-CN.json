@@ -1943,6 +1943,45 @@
     "allAssigned": "所有活跃员工均已归属部门。",
     "moveToDeptPlaceholder": "移入部门…"
   },
+  "teamPresets": {
+    "openBtn": "预设建团",
+    "modalTitle": "从预设模板生成团队",
+    "agenticSdlc": {
+      "name": "Agentic SDLC",
+      "tagline": "规范驱动 · 多仓 Worktree 并行 · 停机门禁 · 复利 RSI",
+      "description": "围绕你指定的 1..N 个本地项目路径生成「单个统一部门」：按仓库/模块自动分配独立 Git Worktree 编码员、分离独立验证/审查员（Author ≠ Verifier），并接入基于 Managed Skills 的 Tier-1 复利 RSI 闭环。"
+    },
+    "tiers": {
+      "lightweight": {
+        "label": "轻量 3 人 Pod（3+）",
+        "description": "精干敏捷闭环：1 名 Delivery Lead + 1..N 名 Worktree 编码员 + 1 名独立验证/复利 RSI。"
+      },
+      "standard": {
+        "label": "标准多模块 SDLC 团队（5+）",
+        "description": "工业级完整部门：1 名 Delivery Lead + 按项目/模块拆分的 Worktree 编码员 + 专职独立审查/验证员 + Harness & 复利 RSI 管家。"
+      }
+    },
+    "tierSectionLabel": "团队规模与角色拓扑",
+    "reposSectionLabel": "目标开发项目本地路径（1..N 个）",
+    "singleDeptMultiRepoHint": "所有选定项目统一归属同一个部门，成员在各自仓库的独立 Worktree 中协同推进任务",
+    "pickFolderBtn": "选择项目目录",
+    "manualPathPlaceholder": "或粘贴本地项目路径后按回车添加…",
+    "addPathBtn": "添加",
+    "emptyReposHint": "请至少添加 1 个本地项目目录；系统会自动只读探查 Git 分支、技术栈、验证命令与 AGENTS.md。",
+    "optionsSectionLabel": "部门与成员配置（可选）",
+    "deptNamePlaceholder": "部门名称（留空则由架构师根据项目自动命名）",
+    "inheritMemberEngine": "成员引擎：默认",
+    "memberProviderHint": "可选：覆盖新雇佣成员的默认引擎（临时架构师本身始终沿用 Boss/God 的启动命令）",
+    "memberModelPlaceholder": "成员模型（可选）",
+    "goalPlaceholder": "可选：填写跨仓目标、联调关系或重点规范（如后端 API + 前端 Web 联调、强类型与回归门禁）…",
+    "enableRsiLabel": "启用 Compound RSI / Harness 复利闭环（自动沉淀验证打回与审查经验为 Managed Skills）",
+    "architectIsolationNote": "将使用 Boss/God 相同的启动命令与模型拉起一个独立临时架构师终端：先只读探索各目标仓库，再自动创建单部门并立即拉起全部成员，最后向 God 发送一条精简交接摘要并自动退出，全程零污染 God 上下文。",
+    "launchBtn": "启动独立架构师建团",
+    "launchingBtn": "正在启动架构师…",
+    "launchFailed": "启动团队架构师失败",
+    "launchedNotice": "已在独立终端启动 {{name}}，正在实时探索项目并组建团队。",
+    "repoCountBadge": "{{count}} 个仓库"
+  },
   "leadWorkspace": {
     "tabTerminal": "终端",
     "tabTasks": "部门任务",

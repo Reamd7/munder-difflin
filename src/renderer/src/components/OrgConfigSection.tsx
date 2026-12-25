@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore, type Agent } from '@/store/store';
 import { PixelButton } from './PixelButton';
+import { TeamPresetModal } from './TeamPresetModal';
 import {
   buildOrgView,
   descendantIdsOf,
@@ -414,7 +415,9 @@ export function DepartmentsManager({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [managingMembersDeptId, setManagingMembersDeptId] = useState<string | null>(null);
   const [selectedToAdd, setSelectedToAdd] = useState<Set<string>>(() => new Set());
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
   const [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null);
+  const selectAgent = useStore((s) => s.select);
 
   const preview = departments.length === 0 ? buildOrgView(agents, [], godId) : null;
   const hasInferred = Boolean(preview?.usedInference && preview.departments.length > 0);
@@ -558,6 +561,9 @@ export function DepartmentsManager({
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(leadId ? { leadId } : {}),
         ...(repoPath.trim() ? { repoPath: repoPath.trim() } : {}),
+        ...(existing?.repoPaths?.length ? { repoPaths: existing.repoPaths } : {}),
+        ...(existing?.presetId ? { presetId: existing.presetId } : {}),
+        ...(existing?.presetTier ? { presetTier: existing.presetTier } : {}),
         ...(baseBranch.trim() ? { baseBranch: baseBranch.trim() } : {}),
         ...(worktreePrefix.trim() ? { worktreePrefix: worktreePrefix.trim() } : {}),
         ...(writeScopes.trim() ? { writeScopes: writeScopes.split(',').map((s) => s.trim()).filter(Boolean) } : {}),
@@ -701,10 +707,26 @@ export function DepartmentsManager({
             {t('orgConfig.adoptPreview')}
           </PixelButton>
         )}
+        <PixelButton size="sm" variant="primary" disabled={busy} onClick={() => setPresetModalOpen(true)}>
+          ✦ {t('teamPresets.openBtn')}
+        </PixelButton>
         <PixelButton size="sm" variant="secondary" disabled={busy} onClick={() => { if (adding) resetForm(); else { setOpen(true); setAdding(true); } }}>
           {adding ? t('common.cancel') : t('orgConfig.addDept')}
         </PixelButton>
       </div>
+
+      <TeamPresetModal
+        open={presetModalOpen}
+        onClose={() => setPresetModalOpen(false)}
+        onLaunched={(res) => {
+          setMsg({ text: t('teamPresets.launchedNotice', { name: res.architectName || res.architectId || 'Architect' }) });
+          emitHiveRegistryChanged();
+          onChanged();
+          if (res.architectId) {
+            setTimeout(() => { selectAgent(res.architectId!); }, 150);
+          }
+        }}
+      />
 
       {open && (
         <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -740,6 +762,21 @@ export function DepartmentsManager({
                   <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: '10px', color: 'var(--cth-ink-500)' }}>
                     {t('orgRoster.memberCount', { count: nonLeadMembers.length })}
                   </span>
+                  {d.presetId && (
+                    <span style={{ padding: '1px 5px', background: 'var(--cth-lemon)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: '10px', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-900)' }}>
+                      {d.presetId}{d.presetTier ? `·${d.presetTier}` : ''}
+                    </span>
+                  )}
+                  {d.repoPaths && d.repoPaths.length > 0 && (
+                    <span
+                      title={d.repoPaths.join('\n')}
+                      style={{ padding: '1px 5px', background: 'var(--cth-cream-100)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-200)', fontSize: '10px', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-600)' }}
+                    >
+                      {d.repoPaths.length === 1
+                        ? d.repoPaths[0].replace(/\\/g, '/').split('/').filter(Boolean).pop()
+                        : t('teamPresets.repoCountBadge', { count: d.repoPaths.length })}
+                    </span>
+                  )}
                   {meta && <span style={{ fontSize: '10px', color: 'var(--cth-ink-500)', flex: 1, minWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{meta}</span>}
                   <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button

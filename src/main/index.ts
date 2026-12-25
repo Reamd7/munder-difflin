@@ -203,6 +203,9 @@ import { AskedClear, CLEAR_REQUESTS_DIR, CLEAR_REQUEST_MAX_BYTES, parseClearRequ
 import { AskedCompact, COMPACT_REQUESTS_DIR } from '../shared/askedCompact';
 import { ARCHIVE_REQUESTS_DIR, ARCHIVE_REQUEST_MAX_BYTES, archiveRequestRefusal, parseArchiveRequest } from '../shared/askedArchive';
 import { isPlainFile, isPlainFolder, isPlainFolderOrAbsent } from './requestFiles';
+import { TEAM_PRESETS, type TeamProvisionRequest } from '../shared/teamPresets';
+import { inspectLocalRepos } from './superagent/repoInspector';
+import { executeTeamPresetLaunch } from './superagent/teamProvisioner';
 import { ClearHistory, type PendingSave } from '../shared/lastSession';
 import { handoffPathOf, lastSessionPathOf, saveLastSessionAt } from '../core/lastSessionSave';
 import { stat as statFile } from 'node:fs/promises';
@@ -1687,6 +1690,7 @@ const superagent = new SuperAgentRuntime({
   },
   onRemoteHook: (payload) => hookServer.ingestRemoteHook(payload),
   isOrchestratorCaller: (callerId) => isOrchestratorAgentId(callerId),
+  isProvisionerCaller: (callerId) => isTeamProvisionerCaller(callerId),
   isLeadCaller: (callerId) => {
     if (!hive.enabled() || isOrchestratorAgentId(callerId)) return false;
     const a = hive.registry().agents[callerId];
@@ -2044,10 +2048,12 @@ function teardownPty(id: string, reason: TeardownReason, exitCode?: number): voi
   // 0) Revoke this id's broker capability (if any) and remove its .broker file.
   //    Idempotent + harmless for a PTY with no grant; a dead agent's token can
   //    never reach an integration.
+  activeTeamProvisioners.delete(id);
   try { brokerGrants.release(id); } catch { /* best-effort */ }
   // 1) Archive the agent — retained + flagged; only live-PTY agents are active.
   const agentId = ptyToAgent.get(id);
   if (agentId) {
+    activeTeamProvisioners.delete(agentId);
     ptyToAgent.delete(id);
     // Only an ending of its own is kept for a reload; any other ending is a person's or a restart.
     if (reason !== 'exit') endedAgents.delete(agentId);
@@ -6556,6 +6562,75 @@ ipcMain.handle('hive:saveDepartments', (_evt, departments: unknown) => {
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
   return hive.saveDepartments(departments as Parameters<typeof hive.saveDepartments>[0]);
 });
+ipcMain.handle('org:listTeamPresets', () => TEAM_PRESETS);
+ipcMain.handle('org:inspectRepos', (_evt, paths: unknown) => {
+  if (!Array.isArray(paths)) return [];
+  return inspectLocalRepos(paths.filter((p): p is string => typeof p === 'string'));
+});
+ipcMain.handle('org:launchTeamPreset', async (_evt, rawReq: unknown) => {
+  if (!rawReq || typeof rawReq !== 'object' || Array.isArray(rawReq)) {
+    return { ok: false, error: 'invalid team preset launch request' };
+  }
+  await launchEnvReady();
+  const cfg = readConfig();
+  const reg = hive.enabled() ? hive.registry() : { godId: 'god', departments: [], agents: {} };
+  const godId = reg.godId ?? 'god';
+  const liveGodCard = savedCardOf(roster.read(), godId);
+  return executeTeamPresetLaunch(rawReq as TeamProvisionRequest, {
+    isHiveEnabled: () => hive.enabled(),
+    isOrchestratorHireAllowed: () => cfg.orchestratorMaySpawn !== false,
+    getGodLaunchConfig: () => ({
+      godProvider: cfg.godProvider ?? 'claude',
+      godModel: cfg.godModel,
+      godCommand: cfg.godCommand,
+      liveGodCommand: liveGodCard?.command,
+      liveGodModel: liveGodCard?.model,
+      defaultCommand: cfg.defaultCommand,
+      autoMode: Boolean(cfg.autoMode)
+    }),
+    getRegistry: () => (hive.enabled() ? hive.registry() : { godId: null, departments: [], agents: {} }),
+    isCommandAvailable: (bin) => ptyManager.isCommandAvailable(bin),
+    grantProvisioner: (architectId) => { activeTeamProvisioners.add(architectId); },
+    revokeProvisioner: (architectId) => { activeTeamProvisioners.delete(architectId); },
+    spawnArchitect: async (opts) => spawnAgentCore(opts, liveWebContents()),
+    broadcastAgentSpawned: (card) => {
+      try { emitRenderer('hive:agentSpawned', card); } catch { /* window torn down */ }
+    },
+    registerLiveArchitect: ({ architectId, reqId, name, baseBranch, provider, model, brief }) => {
+      liveWorkers.set(architectId, {
+        workerId: architectId,
+        reqId,
+        name,
+        baseBranch,
+        spawnedAt: Date.now(),
+        request: { id: reqId, name, objective: brief },
+        job: brief,
+        provider,
+        model,
+        from: ORCHESTRATOR_ASKER
+      });
+    },
+    deliverBrief: ({ architectId, reqId, subject, brief, godId: effectiveGod }) => {
+      hive.send(
+        {
+          to: architectId,
+          conversation: `worker-${reqId}`,
+          act: 'request',
+          subject,
+          body: `[EPHEMERAL TEAM ARCHITECT] Work autonomously in this isolated terminal (zero pollution to ${effectiveGod}). Follow every step below and send ONE "act":"done" handover message to ${effectiveGod} when finished.\n\n${brief}`
+        },
+        ORCHESTRATOR_ASKER
+      );
+    },
+    killFailedArchitect: (architectId) => {
+      try { ptyManager.kill(architectId); } catch { /* already gone */ }
+      try { teardownPty(architectId, 'worker'); } catch { /* best-effort */ }
+    },
+    appendHiveLog: (entry) => {
+      try { hive.appendLog(entry); } catch { /* log only */ }
+    }
+  });
+});
 ipcMain.handle('hive:previewPrivateTasks', (_evt, agentId: unknown) => {
   if (typeof agentId !== 'string' || !agentId) return { ok: false, error: 'invalid agent id' };
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
@@ -8502,6 +8577,13 @@ function orgControlDeps(): OrgControlDeps {
   };
 }
 
+const activeTeamProvisioners = new Set<string>();
+
+function isTeamProvisionerCaller(callerId: string): boolean {
+  const clean = callerId.trim();
+  return Boolean(clean && activeTeamProvisioners.has(clean));
+}
+
 function isOrchestratorAgentId(callerId: string): boolean {
   const clean = callerId.trim();
   if (!clean) return false;
@@ -8518,7 +8600,7 @@ async function hirePermanentAgentFromRouter(
 ): Promise<PermanentHireResult> {
   await launchEnvReady();
   const cfg = readConfig();
-  const isLeadSender = !isOrchestratorAgentId(sender);
+  const isLeadSender = !isOrchestratorAgentId(sender) && !isTeamProvisionerCaller(sender);
   let effectiveReq = req;
   if (isLeadSender && hive.enabled()) {
     const reg = hive.registry();
