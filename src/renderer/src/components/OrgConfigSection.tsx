@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useStore, type Agent } from '@/store/store';
 import { PixelButton } from './PixelButton';
 import { TeamPresetModal } from './TeamPresetModal';
+import { RsiCanaryDeptModal } from './rsi/RsiCanaryDeptModal';
 import {
   buildOrgView,
   descendantIdsOf,
@@ -416,6 +417,8 @@ export function DepartmentsManager({
   const [managingMembersDeptId, setManagingMembersDeptId] = useState<string | null>(null);
   const [selectedToAdd, setSelectedToAdd] = useState<Set<string>>(() => new Set());
   const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [canaryModalOpen, setCanaryModalOpen] = useState(false);
+  const [editingCanaryDept, setEditingCanaryDept] = useState<HiveDepartment | null>(null);
   const [msg, setMsg] = useState<{ bad?: boolean; text: string } | null>(null);
   const selectAgent = useStore((s) => s.select);
 
@@ -442,6 +445,13 @@ export function DepartmentsManager({
   };
 
   const beginEdit = (d: HiveDepartment) => {
+    if (d.executionMode === 'rsi_canary' && d.rsiCanary) {
+      setConfirmDeleteId(null);
+      setManagingMembersDeptId(null);
+      setEditingCanaryDept(d);
+      setCanaryModalOpen(true);
+      return;
+    }
     setOpen(true);
     setAdding(true);
     setEditingId(d.id);
@@ -564,6 +574,8 @@ export function DepartmentsManager({
         ...(existing?.repoPaths?.length ? { repoPaths: existing.repoPaths } : {}),
         ...(existing?.presetId ? { presetId: existing.presetId } : {}),
         ...(existing?.presetTier ? { presetTier: existing.presetTier } : {}),
+        ...(existing?.executionMode ? { executionMode: existing.executionMode } : {}),
+        ...(existing?.rsiCanary ? { rsiCanary: existing.rsiCanary } : {}),
         ...(baseBranch.trim() ? { baseBranch: baseBranch.trim() } : {}),
         ...(worktreePrefix.trim() ? { worktreePrefix: worktreePrefix.trim() } : {}),
         ...(writeScopes.trim() ? { writeScopes: writeScopes.split(',').map((s) => s.trim()).filter(Boolean) } : {}),
@@ -710,10 +722,27 @@ export function DepartmentsManager({
         <PixelButton size="sm" variant="primary" disabled={busy} onClick={() => setPresetModalOpen(true)}>
           ✦ {t('teamPresets.openBtn')}
         </PixelButton>
+        <PixelButton size="sm" variant="secondary" disabled={busy} onClick={() => { setEditingCanaryDept(null); setCanaryModalOpen(true); }}>
+          ⚗ {t('rsiCanary.openBtn')}
+        </PixelButton>
         <PixelButton size="sm" variant="secondary" disabled={busy} onClick={() => { if (adding) resetForm(); else { setOpen(true); setAdding(true); } }}>
           {adding ? t('common.cancel') : t('orgConfig.addDept')}
         </PixelButton>
       </div>
+
+      <RsiCanaryDeptModal
+        open={canaryModalOpen}
+        agents={agents}
+        departments={departments}
+        godId={godId}
+        editDept={editingCanaryDept}
+        onClose={() => { setCanaryModalOpen(false); setEditingCanaryDept(null); }}
+        onCreated={(dept) => {
+          setMsg({ text: editingCanaryDept ? t('orgConfig.deptSaved') : t('rsiCanary.createdNotice', { name: dept.name }) });
+          emitHiveRegistryChanged();
+          onChanged();
+        }}
+      />
 
       <TeamPresetModal
         open={presetModalOpen}
@@ -762,6 +791,11 @@ export function DepartmentsManager({
                   <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: '10px', color: 'var(--cth-ink-500)' }}>
                     {t('orgRoster.memberCount', { count: nonLeadMembers.length })}
                   </span>
+                  {d.executionMode === 'rsi_canary' && (
+                    <span style={{ padding: '1px 5px', background: 'var(--cth-lilac)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-400)', fontSize: '10px', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-900)' }}>
+                      ⚗ rsi_canary{d.rsiCanary?.autonomyLevel ? `·${d.rsiCanary.autonomyLevel}` : ''}
+                    </span>
+                  )}
                   {d.presetId && (
                     <span style={{ padding: '1px 5px', background: 'var(--cth-lemon)', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)', fontSize: '10px', fontFamily: 'var(--cth-font-mono)', color: 'var(--cth-ink-900)' }}>
                       {d.presetId}{d.presetTier ? `·${d.presetTier}` : ''}

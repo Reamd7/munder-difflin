@@ -62,6 +62,8 @@ export interface OrgDepartmentRequest {
   worktreePrefix?: unknown;
   writeScopes?: unknown;
   childDefaults?: unknown;
+  executionMode?: unknown;
+  rsiCanary?: unknown;
   /** Optional list of existing agent IDs to assign into this department upon upsert/create/update. */
   members?: unknown;
   /** Required (`true`) when `action === 'delete'`. */
@@ -143,7 +145,7 @@ export function listOrgState(deps: OrgControlDeps): {
   }
   const reg = deps.getRegistry();
   const agents = Object.values(reg.agents)
-    .filter((a) => !a.archived)
+    .filter((a) => !a.archived && a.visibility !== 'dept_private' && a.tier !== 'rsi_worker')
     .map((a) => ({
       id: a.id,
       name: a.name,
@@ -333,7 +335,9 @@ export function executeOrgDepartmentOp(
     baseBranch: mergeOptStr(req.baseBranch, existing?.baseBranch),
     worktreePrefix: mergeOptStr(req.worktreePrefix, existing?.worktreePrefix),
     writeScopes,
-    childDefaults: req.childDefaults === undefined ? existing?.childDefaults : req.childDefaults
+    childDefaults: req.childDefaults === undefined ? existing?.childDefaults : req.childDefaults,
+    executionMode: req.executionMode === undefined ? existing?.executionMode : req.executionMode,
+    rsiCanary: req.rsiCanary === undefined ? existing?.rsiCanary : req.rsiCanary
   };
 
   const rawNextList = existing
@@ -363,6 +367,9 @@ export function executeOrgDepartmentOp(
       if (a.archived) return { ok: false, error: `Archived agent "${mid}" cannot be assigned to a department` };
       if (isRootAgent(mid, reg.agents, godId)) return { ok: false, error: `Root god agent "${mid}" cannot be a department member` };
       if (a.isAssistant) return { ok: false, error: `Assistant "${mid}" cannot be a department member` };
+      if (a.tier === 'rsi_worker' || a.visibility === 'dept_private') {
+        return { ok: false, error: `Department-private RSI worker "${mid}" cannot be assigned via global org control` };
+      }
       if (a.tier === 'temp') return { ok: false, error: `Temp worker "${mid}" cannot be reassigned as a permanent department member` };
       const leadsOthers = validated.departments.filter((od) => od.id !== resolvedId && od.leadId === mid);
       if (leadsOthers.length > 0) {

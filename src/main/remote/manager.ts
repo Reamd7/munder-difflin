@@ -1238,4 +1238,56 @@ export class RemoteExecutionManager {
       machineName: machine.name
     };
   }
+
+  /** Create a RemoteRsiSyncTransport adapter backed by connected `md-remote-worker` nodes. */
+  createRsiSyncTransport(): import('../rsi/gitBundleSync').RemoteRsiSyncTransport {
+    return {
+      pushRsiBundle: async (nodeId, payload) => {
+        const res = await this.gateway.rsiOp(nodeId, 'rsi.pushBundle', payload, 45_000);
+        if (!res.ok) return { ok: false, error: res.error };
+        const d = res.data;
+        if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'pushRsiBundle failed' };
+        return { ok: true, cachedDir: typeof d.cachedDir === 'string' ? d.cachedDir : undefined };
+      },
+      pushGitBundle: async (nodeId, payload) => {
+        const res = await this.gateway.rsiOp(nodeId, 'rsi.pushGitBundle', payload, 90_000);
+        if (!res.ok) return { ok: false, error: res.error };
+        const d = res.data;
+        if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'pushGitBundle failed' };
+        return {
+          ok: true,
+          worktreePath: typeof d.worktreePath === 'string' ? d.worktreePath : undefined,
+          headSha: typeof d.headSha === 'string' ? d.headSha : undefined
+        };
+      },
+      pullGitBundle: async (nodeId, payload) => {
+        const res = await this.gateway.rsiOp(nodeId, 'rsi.pullGitBundle', payload, 90_000);
+        if (!res.ok) return { ok: false, error: res.error };
+        const d = res.data;
+        if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'pullGitBundle failed' };
+        return {
+          ok: true,
+          noNewCommits: d.noNewCommits === true,
+          bundleBase64: typeof d.bundleBase64 === 'string' ? d.bundleBase64 : undefined,
+          sha256: typeof d.sha256 === 'string' ? d.sha256 : undefined,
+          headSha: typeof d.headSha === 'string' ? d.headSha : undefined
+        };
+      },
+      renderRemoteWorkerWorkspace: async (nodeId, payload) => {
+        const res = await this.gateway.rsiOp(nodeId, 'rsi.renderWorkerWorkspace', payload, 45_000);
+        if (!res.ok) return { ok: false, error: res.error };
+        const d = res.data;
+        if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'renderRemoteWorkerWorkspace failed' };
+        return { ok: true, workspaceDir: typeof d.workspaceDir === 'string' ? d.workspaceDir : undefined };
+      },
+      pullRemoteWorkerTelemetry: async (nodeId, payload) => {
+        const res = await this.gateway.rsiOp(nodeId, 'rsi.pullWorkerTelemetry', payload, 20_000);
+        if (!res.ok) return { ok: false, error: res.error };
+        const d = res.data;
+        if (d.ok !== true) return { ok: false, error: typeof d.error === 'string' ? d.error : 'pullRemoteWorkerTelemetry failed' };
+        const lines = Array.isArray(d.lines) ? d.lines.filter((x): x is string => typeof x === 'string') : [];
+        return { ok: true, lines };
+      }
+    };
+  }
 }

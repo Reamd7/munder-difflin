@@ -77,6 +77,14 @@ import { KnowledgeManager } from './knowledge';
 import { MemoryReflector, type ReflectSettings } from './reflect';
 import { HandoffJob } from './handoffJob';
 import { PersistStore } from './db';
+import { RsiCanaryService } from './rsi/service';
+import { createHeadlessCliProposerRunner } from './rsi/cliProposer';
+import { createHeadlessOfflineReplayRunner } from './rsi/offlineReplay';
+import { createHeadlessRedTeamRunner } from './rsi/redTeamAdversary';
+import { checkNodeSyntax, runSandboxedNodeScript } from './rsi/replayAdversary';
+import { RsiCanaryPaths } from './rsi/paths';
+import { RsiWorkerRuntimeManager, isRsiWorkerPtyId } from './rsi/workerRuntime';
+import { assertRsiCanaryDepartment, isCanaryManagedCodexFolder, isRsiCanaryDepartment } from './rsi/firewall';
 import { SuperAgentRuntime } from './superagent/runtime';
 import { RemoteExecutionManager, resolveRemoteMachineIdForPtyKill } from './remote/manager';
 import { createWorkspaceFsRouter } from './remote/workspaceFsRouter';
@@ -194,7 +202,7 @@ import { integrationHandlers } from './integrationIpc';
 import { keyCheckHandlers } from './keyCheck';
 import { sampleProvesConversation } from '../shared/resumeKey';
 import { inboxNudgeText, wakesReceiver } from '../shared/hiveNudge';
-import { compactionCommandForProvider, isCompactionCommand, switchClearCommand, wakeOptionsFor } from '../shared/providerAutomation';
+import { compactionCommandForProvider, isCompactionCommand, submitEncodingFor, switchClearCommand, wakeOptionsFor } from '../shared/providerAutomation';
 import { WakeFiling } from './wakeFiling';
 import { FounderTurns, PERSON_SENDERS, wakeCarriesPersonMail } from './founderTurn';
 import { DEFAULT_SWITCH_CLEAR, SwitchClear, askedHandoffRequestText, handoffReason, handoffRequestText, oldestWakingWork, sanitizeSwitchClear, sizeHandoffRequestText, typedKind, withClearedLead, type WakeFacts } from '../shared/switchClear';
@@ -660,10 +668,15 @@ function probeCodexFolders(opts: AgentSpawnOptions): CodexWaitingFolder[] | null
   const root = hive.root();
   let userConfig: string | null = null;
   try { userConfig = readFileSync(join(homedir(), '.codex', 'config.toml'), 'utf8'); } catch { /* none */ }
+  const activeCanaryDeptIds = new Set(
+    (hive.enabled() ? hive.registry().departments ?? [] : [])
+      .filter((d) => isRsiCanaryDepartment(d))
+      .map((d) => d.id)
+  );
   const layers = codexLayers(opts.cwd, {
     exclude: root && opts.hive ? [join(root, 'agents', opts.hive.id, '.codex')] : [],
     walkToTop: setsProjectRootMarkers(userConfig)
-  });
+  }).filter((l) => !(l.main === null && isCanaryManagedCodexFolder(root, l.own, activeCanaryDeptIds)));
   const folders = codexFoldersNeedingOk(layers.map((l) => l.key), codexAllowedFolders());
   if (folders.length === 0) return null;
   hive.appendLog({ kind: 'codex-folders-held', agent: opts.hive?.id ?? null, folders });
@@ -2407,6 +2420,11 @@ function reportTempEndedByItself(rec: WorkerRec, exitCode: number | undefined, s
 // relaunch carries `noAutoInstall`, so the installer can never fire (let alone loop) a
 // second time — a binary that's somehow still missing just spawns and exits normally.
 ptyManager.setExitHandler((id, exitCode, info) => {
+  // Private RSI Canary worker PTY exited naturally: clear session & release concurrency quota slot immediately
+  if (isRsiWorkerPtyId(id)) {
+    cachedRsiState?.runtime.onPtyExit(id);
+    return;
+  }
   // Record an ABNORMAL death before teardown — teardownPty drops the
   // pty->agent mapping, so after it runs we can no longer say WHOSE process
   // died. Only abnormal exits are recorded (recordAgentExit returns early on a
@@ -5622,6 +5640,10 @@ ipcMain.handle('pty:kill', (_evt, id: string, why?: unknown) => {
     }
   }
   ptyCoordinator.forgetPty(id);
+  if (isRsiWorkerPtyId(id)) {
+    cachedRsiState?.runtime.onPtyExit(id);
+    return res;
+  }
   teardownPty(id, reason);
   // A Stop or Restart during install or sign in ends that setup too; a later
   // spawn under this id starts from the card again if the CLI is still missing.
@@ -5631,7 +5653,7 @@ ipcMain.handle('pty:kill', (_evt, id: string, why?: unknown) => {
   endCodexHold(id);
   return res;
 });
-ipcMain.handle('pty:list', () => ptyManager.list());
+ipcMain.handle('pty:list', () => ptyManager.list().filter((item) => !isRsiWorkerPtyId(item.id)));
 /** How each agent that ended on its own in this run ended, for a window
  *  that reloaded. One with a live terminal again is left out. */
 ipcMain.handle('hive:endedAgents', () => {
@@ -6560,9 +6582,446 @@ ipcMain.handle('hive:setAgentOrg', (_evt, id: unknown, patch: unknown) => {
 ipcMain.handle('hive:saveDepartments', (_evt, departments: unknown) => {
   if (!Array.isArray(departments)) return { ok: false, error: 'invalid departments' };
   if (!hive.enabled()) return { ok: false, error: 'hive disabled (no harnessHome)' };
-  return hive.saveDepartments(departments as Parameters<typeof hive.saveDepartments>[0]);
+  const prevCanaryIds = new Set(
+    (hive.registry().departments ?? []).filter((d) => isRsiCanaryDepartment(d)).map((d) => d.id)
+  );
+  const res = hive.saveDepartments(departments as Parameters<typeof hive.saveDepartments>[0]);
+  if (res.ok && prevCanaryIds.size > 0) {
+    const nextCanaryIds = new Set(
+      (hive.registry().departments ?? []).filter((d) => isRsiCanaryDepartment(d)).map((d) => d.id)
+    );
+    const removedCanaryIds = [...prevCanaryIds].filter((id) => !nextCanaryIds.has(id));
+    if (removedCanaryIds.length > 0) {
+      const st = cachedRsiState ? { ok: true as const, runtime: cachedRsiState.runtime } : getRsiCanaryState();
+      if (st.ok) {
+        for (const oldId of removedCanaryIds) {
+          st.runtime.stopDepartmentWorkers(oldId);
+        }
+      }
+    }
+  }
+  return res;
 });
 ipcMain.handle('org:listTeamPresets', () => TEAM_PRESETS);
+
+// ─── RSI Canary Control Plane IPC (100% isolated from standard departments) ──
+let cachedRsiState: { root: string; service: RsiCanaryService; runtime: RsiWorkerRuntimeManager } | null = null;
+function findHiveDepartment(departmentId: string) {
+  const reg = hive.enabled() ? hive.registry() : { departments: [] };
+  return (reg.departments ?? []).find((d) => d.id === departmentId) ?? null;
+}
+function getRsiCanaryState(): { ok: true; service: RsiCanaryService; runtime: RsiWorkerRuntimeManager } | { ok: false; error: string } {
+  const root = hive.root();
+  const driver = persist.driver;
+  if (!hive.enabled() || !root) return { ok: false, error: 'Hive is not enabled' };
+  if (!driver) return { ok: false, error: 'PersistStore SQLite is not open' };
+  if (!cachedRsiState || cachedRsiState.root !== root) {
+    const paths = new RsiCanaryPaths(root);
+    const resolveRsiCli = (bin: string) => {
+      if (!ptyManager.isCommandAvailable(bin)) return null;
+      return resolveCliCommand(bin);
+    };
+    const service = new RsiCanaryService({
+      db: driver,
+      hiveRoot: root,
+      remoteTransport: remoteManager.createRsiSyncTransport(),
+      customProposerRunner: createHeadlessCliProposerRunner({
+        paths,
+        resolveBinary: resolveRsiCli,
+        getEnv: () => ptyManager.childEnv()
+      }),
+      offlineReplayRunner: createHeadlessOfflineReplayRunner({
+        paths,
+        resolveBinary: resolveRsiCli,
+        getEnv: () => ptyManager.childEnv()
+      }),
+      redTeamRunner: createHeadlessRedTeamRunner({
+        resolveBinary: resolveRsiCli,
+        getEnv: () => ptyManager.childEnv(),
+        runSandboxed: (scriptPath, cwd, timeoutMs, sandboxDir) =>
+          runSandboxedNodeScript(scriptPath, cwd, timeoutMs, sandboxDir),
+        checkSyntax: checkNodeSyntax
+      }),
+      allowDeterministicProposerFallback: false
+    });
+    const runtime = new RsiWorkerRuntimeManager({
+      service,
+      ptyManager,
+      remoteSpawner: {
+        spawnRemotePty: async (machineId, req) => {
+          return remoteManager.gateway.spawnRemotePty(machineId, {
+            ptyId: req.ptyId,
+            agentId: req.agentId,
+            command: req.command,
+            args: req.args,
+            remoteCwd: req.cwd,
+            cols: req.cols ?? 120,
+            rows: req.rows ?? 32,
+            env: req.env ?? {},
+            mdWorkSource: '',
+            isolatedRsi: true
+          });
+        }
+      },
+      getOwner: () => liveWebContents(),
+      getAutoMode: () => Boolean(readConfig().autoMode),
+      submitToPty: async ({ ptyId, text, provider, freshSpawn }) => {
+        // Dedicated non-blocking RSI prompt delivery: never stalls 30s on unmounted terminal:probe
+        // and never latches ptySubmitter.unproved across subsequent dispatches.
+        if (freshSpawn) {
+          const deadline = Date.now() + 3500;
+          while (Date.now() < deadline) {
+            const info = ptyManager.info(ptyId);
+            if (!info) return;
+            if (info.hasOutput) break;
+            await new Promise((r) => setTimeout(r, 150));
+          }
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        if (!ptyManager.info(ptyId)) return;
+        const enc = submitEncodingFor(provider, text);
+        if (enc.payload) {
+          ptyManager.write(ptyId, enc.payload);
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        if (ptyManager.info(ptyId)) {
+          ptyManager.write(ptyId, enc.key);
+        }
+      },
+      onPtyRelaunch: (ptyId, owner) => {
+        const wc = (owner && !owner.isDestroyed()) ? (owner as Electron.WebContents) : liveWebContents();
+        emitToWcOrHeadless(wc, `pty:relaunch:${ptyId}`, null);
+      },
+      onPtyStarted: (ptyId, workerId, departmentId) => {
+        try { emitRenderer('rsi:runtimeChanged', { departmentId, workerId, ptyId, running: true }); } catch { /* ignore */ }
+      },
+      onPtyStopped: (ptyId, workerId, departmentId) => {
+        ptyCoordinator.forgetPty(ptyId);
+        try { emitRenderer('rsi:runtimeChanged', { departmentId, workerId, ptyId, running: false }); } catch { /* ignore */ }
+      }
+    });
+    cachedRsiState = { root, service, runtime };
+  }
+  return { ok: true, service: cachedRsiState.service, runtime: cachedRsiState.runtime };
+}
+function requireCanaryDeptAndState(departmentId: unknown) {
+  if (typeof departmentId !== 'string' || !departmentId.trim()) {
+    return { ok: false as const, error: 'invalid departmentId' };
+  }
+  const guard = assertRsiCanaryDepartment(findHiveDepartment(departmentId.trim()));
+  if (!guard.ok) return guard;
+  const st = getRsiCanaryState();
+  if (!st.ok) return st;
+  return { ok: true as const, dept: guard.dept, service: st.service, runtime: st.runtime };
+}
+
+ipcMain.handle('rsi:getOverview', (_evt, departmentId: unknown) => {
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.getDepartmentOverview(ctx.dept);
+});
+ipcMain.handle('rsi:bootstrapDepartment', async (_evt, departmentId: unknown) => {
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.bootstrapDepartment(ctx.dept);
+});
+ipcMain.handle('rsi:createWorker', (_evt, departmentId: unknown, input: unknown) => {
+  if (!input || typeof input !== 'object') return { ok: false, error: 'invalid worker input' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.createPrivateWorker(
+    ctx.dept,
+    input as Parameters<RsiCanaryService['createPrivateWorker']>[1]
+  );
+});
+ipcMain.handle('rsi:spawnReplica', (_evt, departmentId: unknown, primaryWorkerId: unknown, opts?: unknown) => {
+  if (typeof primaryWorkerId !== 'string') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.spawnWorkerReplica(
+    ctx.dept,
+    primaryWorkerId.trim(),
+    (opts && typeof opts === 'object' ? opts : {}) as Parameters<RsiCanaryService['spawnWorkerReplica']>[2]
+  );
+});
+ipcMain.handle('rsi:mountWorktree', async (_evt, departmentId: unknown, opts: unknown) => {
+  if (!opts || typeof opts !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.mountWorktreeForWorker(
+    ctx.dept,
+    opts as Parameters<RsiCanaryService['mountWorktreeForWorker']>[1]
+  );
+});
+ipcMain.handle('rsi:unmountWorktree', (_evt, departmentId: unknown, opts: unknown) => {
+  if (!opts || typeof opts !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.unmountWorktreeForWorker(
+    ctx.dept,
+    opts as Parameters<RsiCanaryService['unmountWorktreeForWorker']>[1]
+  );
+});
+ipcMain.handle('rsi:completeEpisode', async (_evt, departmentId: unknown, input: unknown) => {
+  if (!input || typeof input !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const raw = input as Record<string, unknown>;
+  if (typeof raw.workerId !== 'string' || !raw.workerId.trim()) {
+    return { ok: false, error: 'invalid workerId' };
+  }
+  const fitnessRaw = (raw.fitness && typeof raw.fitness === 'object' ? raw.fitness : {}) as Record<string, unknown>;
+  // Strictly whitelist safe fields (strip customVerifyCommandsByRepo / transcriptPath / replayCwd / customEval)
+  return ctx.service.completeWorkerEpisode(ctx.dept, {
+    workerId: raw.workerId.trim(),
+    archetypeId: typeof raw.archetypeId === 'string' && raw.archetypeId.trim() ? raw.archetypeId.trim() : 'general',
+    taskId: typeof raw.taskId === 'string' && raw.taskId.trim() ? raw.taskId.trim() : `ep-${Date.now().toString(36)}`,
+    taskTitle: typeof raw.taskTitle === 'string' ? raw.taskTitle : 'RSI Episode',
+    problemTags: Array.isArray(raw.problemTags) ? raw.problemTags.filter((x): x is string => typeof x === 'string') : [],
+    determinism: raw.determinism === 'open_interactive' ? 'open_interactive' : 'deterministic_local',
+    provider: typeof raw.provider === 'string' && raw.provider.trim() ? raw.provider.trim() : 'claude',
+    model: typeof raw.model === 'string' ? raw.model : '',
+    rawJsonlInline: typeof raw.rawJsonlInline === 'string' ? raw.rawJsonlInline : undefined,
+    runExternalVerify: raw.runExternalVerify !== false,
+    autoEvolve: raw.autoEvolve !== false,
+    repoIdForHoldout: typeof raw.repoIdForHoldout === 'string' ? raw.repoIdForHoldout : undefined,
+    fitness: {
+      ...(typeof fitnessRaw.passed === 'boolean' ? { passed: fitnessRaw.passed } : {}),
+      ...(typeof fitnessRaw.passRate === 'number' ? { passRate: fitnessRaw.passRate } : {}),
+      ...(typeof fitnessRaw.toolCalls === 'number' ? { toolCalls: fitnessRaw.toolCalls } : {}),
+      ...(typeof fitnessRaw.humanSteers === 'number' ? { humanSteers: fitnessRaw.humanSteers } : {}),
+      ...(typeof fitnessRaw.latencyMs === 'number' ? { latencyMs: fitnessRaw.latencyMs } : {})
+    }
+  });
+});
+ipcMain.handle('rsi:runEvolution', async (_evt, departmentId: unknown, opts: unknown) => {
+  if (!opts || typeof opts !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const raw = opts as Record<string, unknown>;
+  const episodeIds = Array.isArray(raw.episodeIds)
+    ? raw.episodeIds.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim())
+    : [];
+  if (episodeIds.length === 0) return { ok: false, error: 'episodeIds must be a non-empty array' };
+  // Enforce strict department ownership for every episodeId and strip untrusted replayCwd/customEval
+  for (const epId of episodeIds) {
+    const ep = ctx.service.traces.getEpisode(epId);
+    if (!ep || ep.departmentId !== ctx.dept.id) {
+      return { ok: false, error: `Episode "${epId}" does not belong to department "${ctx.dept.id}"` };
+    }
+  }
+  const repoId = typeof raw.repoId === 'string' && raw.repoId.trim() ? raw.repoId.trim() : undefined;
+  const deptWorktree = repoId
+    ? ctx.service.worktrees.listByDepartment(ctx.dept.id).find((w) => w.repoId === repoId && w.nodeId === 'local')
+    : undefined;
+  return ctx.service.runEvolutionCycle(ctx.dept, {
+    episodeIds,
+    repoId,
+    replayCwd: deptWorktree?.physicalPath
+  });
+});
+ipcMain.handle('rsi:resolveHitl', (_evt, departmentId: unknown, simId: unknown, decision: unknown, note?: unknown) => {
+  if (typeof simId !== 'string' || (decision !== 'approve' && decision !== 'reject')) {
+    return { ok: false, error: 'invalid HITL resolution args' };
+  }
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.resolveHitlAndRollout(ctx.dept, simId.trim(), decision, typeof note === 'string' ? note : undefined);
+});
+ipcMain.handle('rsi:rollbackBundle', (_evt, departmentId: unknown, badSha: unknown, targetSha?: unknown) => {
+  if (typeof badSha !== 'string') return { ok: false, error: 'invalid rollback args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.rollbackDepartmentBundle(
+    ctx.dept,
+    badSha.trim(),
+    typeof targetSha === 'string' && targetSha.trim() ? targetSha.trim() : undefined
+  );
+});
+ipcMain.handle('rsi:pruneAssets', (_evt, departmentId?: unknown) => {
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.pruneDepartmentLowValueShortcuts(ctx.dept);
+});
+ipcMain.handle('rsi:analyzeOrg', (_evt, departmentId: unknown) => {
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.orgAdvisor.analyzeDepartment(ctx.dept);
+});
+ipcMain.handle('rsi:applyOrgProposal', (_evt, departmentId: unknown, proposalId: unknown) => {
+  if (typeof proposalId !== 'string') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.applyOrgProposalAndRender(ctx.dept, proposalId.trim(), {
+    onBeforeArchiveWorker: (wid) => {
+      ctx.runtime.stopWorker(ctx.dept, wid);
+    }
+  });
+});
+ipcMain.handle('rsi:dismissOrgProposal', (_evt, departmentId: unknown, proposalId: unknown) => {
+  if (typeof proposalId !== 'string' || !proposalId.trim()) return { ok: false, error: 'invalid proposalId' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.service.orgAdvisor.dismissProposal(proposalId.trim(), ctx.dept.id);
+});
+ipcMain.handle('rsi:syncToRemote', async (_evt, departmentId: unknown, opts: unknown) => {
+  if (!opts || typeof opts !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const o = opts as { nodeId: string; taskId: string; repoId: string; branch: string; baseSha: string; bundleSha?: string };
+  if (!ctx.dept.rsiCanary.computePool.allowedNodeIds.includes(o.nodeId)) {
+    return { ok: false, error: `Node "${o.nodeId}" is not in department computePool.allowedNodeIds` };
+  }
+  const repo = ctx.dept.rsiCanary.repoMatrix.find((r) => r.repoId === o.repoId);
+  const localBinding = repo?.nodeBindings.find((b) => b.nodeId === 'local');
+  const remoteBinding = repo?.nodeBindings.find((b) => b.nodeId === o.nodeId);
+  if (!repo || !localBinding || !remoteBinding) {
+    return { ok: false, error: `Repo "${o.repoId}" missing local or remote ("${o.nodeId}") baseline binding` };
+  }
+  return ctx.service.gitSync.syncOutboundToRemote({
+    departmentId: ctx.dept.id,
+    nodeId: o.nodeId,
+    taskId: o.taskId,
+    repoId: o.repoId,
+    localBaselinePath: localBinding.baselinePath,
+    remoteBaselinePath: remoteBinding.baselinePath,
+    baseSha: o.baseSha,
+    branch: o.branch,
+    rsiBundleSha: o.bundleSha || ctx.service.getActiveBundle(ctx.dept.id).sha
+  });
+});
+ipcMain.handle('rsi:pullFromRemote', async (_evt, departmentId: unknown, opts: unknown) => {
+  if (!opts || typeof opts !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const o = opts as { nodeId: string; taskId: string; workerId: string; repoId: string; remoteWorktreePath: string; remoteBranch: string; baseSha?: string };
+  if (!ctx.dept.rsiCanary.computePool.allowedNodeIds.includes(o.nodeId)) {
+    return { ok: false, error: `Node "${o.nodeId}" is not in department computePool.allowedNodeIds` };
+  }
+  const repo = ctx.dept.rsiCanary.repoMatrix.find((r) => r.repoId === o.repoId);
+  const localBinding = repo?.nodeBindings.find((b) => b.nodeId === 'local');
+  if (!repo || !localBinding) {
+    return { ok: false, error: `Repo "${o.repoId}" missing local baseline binding` };
+  }
+  const registeredWt = ctx.service.worktrees
+    .listByDepartment(ctx.dept.id)
+    .find((w) => w.nodeId === o.nodeId && w.repoId === o.repoId && w.physicalPath === o.remoteWorktreePath);
+  if (!registeredWt) {
+    return { ok: false, error: `remoteWorktreePath is not registered for department "${ctx.dept.id}" on node "${o.nodeId}"` };
+  }
+  return ctx.service.gitSync.pullInboundFromRemote({
+    nodeId: o.nodeId,
+    taskId: o.taskId,
+    workerId: o.workerId,
+    repoId: o.repoId,
+    localRepoPath: localBinding.baselinePath,
+    remoteWorktreePath: registeredWt.physicalPath,
+    remoteBranch: o.remoteBranch,
+    baseSha: o.baseSha
+  });
+});
+ipcMain.handle('rsi:listWorkerRuntimes', (_evt, departmentId: unknown) => {
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return { ok: true, runtimes: ctx.runtime.listDepartmentStatuses(ctx.dept.id) };
+});
+ipcMain.handle('rsi:startWorker', async (evt, departmentId: unknown, workerId: unknown, opts?: unknown) => {
+  if (typeof workerId !== 'string') return { ok: false, error: 'invalid args' };
+  await launchEnvReady();
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const raw = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+  // Strip commandOverride / argsOverride at IPC boundary (prevent arbitrary command execution)
+  return ctx.runtime.startWorker(ctx.dept, workerId.trim(), {
+    cols: typeof raw.cols === 'number' ? raw.cols : undefined,
+    rows: typeof raw.rows === 'number' ? raw.rows : undefined,
+    owner: evt?.sender && !evt.sender.isDestroyed?.() ? evt.sender : liveWebContents()
+  });
+});
+ipcMain.handle('rsi:stopWorker', (_evt, departmentId: unknown, workerId: unknown) => {
+  if (typeof workerId !== 'string') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.runtime.stopWorker(ctx.dept, workerId.trim());
+});
+ipcMain.handle('rsi:dispatchTask', async (evt, departmentId: unknown, workerId: unknown, task: unknown) => {
+  if (typeof workerId !== 'string' || !task || typeof task !== 'object') {
+    return { ok: false, error: 'invalid args' };
+  }
+  await launchEnvReady();
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const t = task as Record<string, unknown>;
+  return ctx.runtime.dispatchTask(ctx.dept, workerId.trim(), {
+    taskId: typeof t.taskId === 'string' ? t.taskId : `T-${Date.now().toString(36)}`,
+    title: typeof t.title === 'string' ? t.title : 'Task',
+    objective: typeof t.objective === 'string' ? t.objective : '',
+    repoId: typeof t.repoId === 'string' ? t.repoId : undefined,
+    access: t.access === 'ro' ? 'ro' : 'rw',
+    acceptanceCriteria: Array.isArray(t.acceptanceCriteria) ? t.acceptanceCriteria.filter((x): x is string => typeof x === 'string') : undefined,
+    problemTags: Array.isArray(t.problemTags) ? t.problemTags.filter((x): x is string => typeof x === 'string') : undefined,
+    determinism: t.determinism === 'open_interactive' ? 'open_interactive' : 'deterministic_local',
+    provenance: t.provenance === 'untrusted_external'
+      ? 'untrusted_external'
+      : t.provenance === 'internal_host'
+        ? 'internal_host'
+        : 'trusted_human',
+    owner: evt?.sender && !evt.sender.isDestroyed?.() ? evt.sender : liveWebContents()
+  });
+});
+ipcMain.handle('rsi:recordMergeDisposition', async (_evt, departmentId: unknown, opts: unknown) => {
+  if (!opts || typeof opts !== 'object') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const o = opts as Record<string, unknown>;
+  const episodeId = typeof o.episodeId === 'string' ? o.episodeId.trim() : '';
+  const disp = o.disposition;
+  if (!episodeId || (disp !== 'merged_clean' && disp !== 'merged_edited' && disp !== 'abandoned' && disp !== 'reverted')) {
+    return { ok: false, error: 'invalid episodeId or disposition' };
+  }
+  return ctx.service.recordEpisodeMergeOutcome(ctx.dept, {
+    episodeId,
+    disposition: disp,
+    repoId: typeof o.repoId === 'string' && o.repoId.trim() ? o.repoId.trim() : undefined,
+    headSha: typeof o.headSha === 'string' && o.headSha.trim() ? o.headSha.trim() : undefined,
+    mergeCommit: typeof o.mergeCommit === 'string' && o.mergeCommit.trim() ? o.mergeCommit.trim() : undefined,
+    humanEditDiffLines: typeof o.humanEditDiffLines === 'number' ? o.humanEditDiffLines : undefined,
+    ticketId: typeof o.ticketId === 'string' && o.ticketId.trim() ? o.ticketId.trim() : undefined
+  });
+});
+ipcMain.handle('rsi:recommendWorker', (_evt, departmentId: unknown, opts?: unknown) => {
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const o = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+  return ctx.service.recommendWorkerForTask(ctx.dept, {
+    archetypeId: typeof o.archetypeId === 'string' && o.archetypeId.trim() ? o.archetypeId.trim() : undefined,
+    problemTags: Array.isArray(o.problemTags) ? o.problemTags.filter((x): x is string => typeof x === 'string') : undefined,
+    preferredNodeId: typeof o.preferredNodeId === 'string' && o.preferredNodeId.trim() ? o.preferredNodeId.trim() : undefined
+  });
+});
+ipcMain.handle('rsi:recordHumanSteer', (_evt, departmentId: unknown, workerId: unknown, text: unknown, kind?: unknown, alsoWriteToPty?: unknown) => {
+  if (typeof workerId !== 'string' || typeof text !== 'string') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  return ctx.runtime.recordHumanSteer(
+    workerId.trim(),
+    text,
+    (typeof kind === 'string' ? kind : 'steer') as 'steer' | 'prompt' | 'hold' | 'approve' | 'reject',
+    alsoWriteToPty === true
+  );
+});
+ipcMain.handle('rsi:completeActiveTask', async (_evt, departmentId: unknown, workerId: unknown, opts?: unknown) => {
+  if (typeof workerId !== 'string') return { ok: false, error: 'invalid args' };
+  const ctx = requireCanaryDeptAndState(departmentId);
+  if (!ctx.ok) return ctx;
+  const raw = (opts && typeof opts === 'object' ? opts : {}) as Record<string, unknown>;
+  // Strictly whitelist safe fields (strip customVerifyCommandsByRepo at IPC boundary)
+  return ctx.runtime.completeActiveTask(ctx.dept, workerId.trim(), {
+    runExternalVerify: raw.runExternalVerify !== false,
+    autoEvolve: raw.autoEvolve !== false,
+    ...(typeof raw.passedOverride === 'boolean' ? { passedOverride: raw.passedOverride } : {})
+  });
+});
 ipcMain.handle('org:inspectRepos', (_evt, paths: unknown) => {
   if (!Array.isArray(paths)) return [];
   return inspectLocalRepos(paths.filter((p): p is string => typeof p === 'string'));
@@ -7708,6 +8167,7 @@ function teardownAndQuit(): void {
   try { void superagent.stop(); } catch (e) { console.error('[quit] superagent.stop:', e); }
   try { void webAccessManager?.stop(); } catch (e) { console.error('[quit] webAccessManager.stop:', e); }
   try { appTray?.destroy(); } catch (e) { console.error('[quit] appTray.destroy:', e); }
+  try { cachedRsiState?.runtime.stopAll(); cachedRsiState = null; } catch (e) { console.error('[quit] rsi.stopAll:', e); }
   try { persist.close(); } catch (e) { console.error('[quit] persist.close:', e); }
   try { hive.stopAllProxyBridges(); } catch (e) { console.error('[quit] stopAllProxyBridges:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[quit] killAll:', e); }
@@ -7757,6 +8217,7 @@ ipcMain.handle('app:resetAll', async () => {
   try { stopCodexSessionPrune(); } catch (e) { console.error('[reset] stopCodexSessionPrune:', e); }
   try { await remoteManager.stop(); } catch (e) { console.error('[reset] remoteManager.stop:', e); }
   try { await superagent.stop(); } catch (e) { console.error('[reset] superagent.stop:', e); }
+  try { cachedRsiState?.runtime.stopAll(); cachedRsiState = null; } catch (e) { console.error('[reset] rsi.stopAll:', e); }
   try { persist.close(); } catch (e) { console.error('[reset] persist.close:', e); }
   try { ptyManager.killAll(); } catch (e) { console.error('[reset] killAll:', e); }
   try { hive.removeExposedCodexData(); } catch (e) { console.error('[reset] removeExposedCodexData:', e); }
@@ -10596,6 +11057,7 @@ app.on('will-quit', (e) => {
   analyticsFlushed = true;
   e.preventDefault();
   const finish = (): void => {
+    try { cachedRsiState?.runtime.stopAll(); cachedRsiState = null; } catch { /* ignore */ }
     try { unregisterWebFloor(sharedDataDir(), process.pid); } catch { /* ignore */ }
     try { releaseWebHubOwner(sharedDataDir(), process.pid); } catch { /* ignore */ }
     try { void webAccessManager?.stop(); } catch { /* ignore */ }

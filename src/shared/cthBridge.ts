@@ -1,5 +1,18 @@
 import type { IntegrationActivityItem, IntegrationActivityKey } from '../shared/integrationActivity';
 import type { AgentTier, HiveDepartment, HiveLeadConfig } from './orgHierarchy';
+import type {
+  RsiBanditArmRecord,
+  RsiBundleRecord,
+  RsiEpisodeRecord,
+  RsiGlobalWorktreeRecord,
+  RsiOrgProposal,
+  RsiShortcutAsset,
+  RsiSimLedgerEntry,
+  RsiToolAsset,
+  RsiWorkerRecord,
+  RsiWorktreeMount,
+  WorktreeMountAccess
+} from './rsiCanary';
 import type { RepoProfile, TeamPresetDefinition, TeamProvisionRequest, TeamProvisionResult } from './teamPresets';
 import type { WebAccessConfigPatch, WebAccessStatus } from './webAccess';
 export type { WebAccessConfig, WebAccessConfigPatch, WebAccessHost, WebAccessStatus, WebBindMode, WebBootstrapPayload, WebCompanyInfo, WebHostKind } from './webAccess';
@@ -1184,6 +1197,203 @@ export function createCthBridge(transport: CthTransport) {
   /** Launch an isolated Ephemeral Team Architect (using God's launch command) to provision a preset team. */
   orgLaunchTeamPreset: (req: TeamProvisionRequest): Promise<TeamProvisionResult> =>
     ipcRenderer.invoke('org:launchTeamPreset', req),
+
+  // ─── department_rsi_canary Control Plane (100% isolated from standard departments) ───
+  rsiGetOverview: (departmentId: string): Promise<
+    | {
+        ok: true;
+        overview: {
+          departmentId: string;
+          departmentName: string;
+          autonomyLevel: string;
+          computePool: NonNullable<HiveDepartment['rsiCanary']>['computePool'];
+          repoMatrix: NonNullable<HiveDepartment['rsiCanary']>['repoMatrix'];
+          activeWorkingCount: number;
+          worktrees: RsiGlobalWorktreeRecord[];
+          workers: RsiWorkerRecord[];
+          activeBundle: RsiBundleRecord;
+          bundles: RsiBundleRecord[];
+          paretoFrontier: RsiBundleRecord[];
+          episodes: RsiEpisodeRecord[];
+          simLedger: RsiSimLedgerEntry[];
+          pendingHitl: RsiSimLedgerEntry[];
+          shortcuts: RsiShortcutAsset[];
+          tools: RsiToolAsset[];
+          banditArms: RsiBanditArmRecord[];
+          orgProposals: RsiOrgProposal[];
+          leadWorkspaceDir: string;
+        };
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('rsi:getOverview', departmentId),
+  rsiBootstrapDepartment: (departmentId: string): Promise<
+    { ok: true; leadWorkspaceDir: string; activeBundleSha: string } | { ok: false; error: string }
+  > => ipcRenderer.invoke('rsi:bootstrapDepartment', departmentId),
+  rsiCreateWorker: (
+    departmentId: string,
+    input: { archetypeId: string; displayName: string; nodeId?: string; provider?: string; model?: string }
+  ): Promise<{ ok: true; worker: RsiWorkerRecord; workspaceDir: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:createWorker', departmentId, input),
+  rsiSpawnReplica: (
+    departmentId: string,
+    primaryWorkerId: string,
+    opts?: { nodeId?: string; displayName?: string; provider?: string; model?: string }
+  ): Promise<{ ok: true; worker: RsiWorkerRecord; workspaceDir: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:spawnReplica', departmentId, primaryWorkerId, opts ?? {}),
+  rsiMountWorktree: (
+    departmentId: string,
+    opts: { taskId: string; repoId: string; workerId: string; access: WorktreeMountAccess; alias?: string }
+  ): Promise<{ ok: true; mount: RsiWorktreeMount; worktree: RsiGlobalWorktreeRecord; workspaceDir: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:mountWorktree', departmentId, opts),
+  rsiUnmountWorktree: (
+    departmentId: string,
+    opts: { worktreeId: string; workerId: string }
+  ): Promise<{ ok: true; worker: RsiWorkerRecord } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:unmountWorktree', departmentId, opts),
+  rsiRunEvolution: (
+    departmentId: string,
+    opts: { episodeIds: string[]; repoId?: string; replayCwd?: string }
+  ): Promise<{ ok: boolean; report?: unknown; error?: string }> =>
+    ipcRenderer.invoke('rsi:runEvolution', departmentId, opts),
+  rsiResolveHitl: (
+    departmentId: string,
+    simId: string,
+    decision: 'approve' | 'reject',
+    note?: string
+  ): Promise<{ ok: boolean; simEntry?: RsiSimLedgerEntry; bundle?: RsiBundleRecord | null; error?: string }> =>
+    ipcRenderer.invoke('rsi:resolveHitl', departmentId, simId, decision, note),
+  rsiRollbackBundle: (
+    departmentId: string,
+    badSha: string,
+    targetSha?: string
+  ): Promise<{ ok: true; activeBundle: RsiBundleRecord } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:rollbackBundle', departmentId, badSha, targetSha),
+  rsiPruneAssets: (departmentId: string): Promise<{ ok: boolean; pruned?: Array<{ id: string; version: number; reason: string }>; error?: string }> =>
+    ipcRenderer.invoke('rsi:pruneAssets', departmentId),
+  rsiAnalyzeOrg: (departmentId: string): Promise<{ ok: true; proposals: RsiOrgProposal[] } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:analyzeOrg', departmentId),
+  rsiApplyOrgProposal: (
+    departmentId: string,
+    proposalId: string
+  ): Promise<{ ok: true; proposal: RsiOrgProposal; affectedWorkerIds: string[] } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:applyOrgProposal', departmentId, proposalId),
+  rsiDismissOrgProposal: (departmentId: string, proposalId: string): Promise<{ ok: true; proposal: RsiOrgProposal } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('rsi:dismissOrgProposal', departmentId, proposalId),
+  rsiSyncToRemote: (
+    departmentId: string,
+    opts: { nodeId: string; taskId: string; repoId: string; branch: string; baseSha: string; bundleSha?: string }
+  ): Promise<{ ok: boolean; remoteWorktreePath?: string; remoteBundleDir?: string; error?: string }> =>
+    ipcRenderer.invoke('rsi:syncToRemote', departmentId, opts),
+  rsiPullFromRemote: (
+    departmentId: string,
+    opts: { nodeId: string; taskId: string; workerId: string; repoId: string; remoteWorktreePath: string; remoteBranch: string; baseSha?: string }
+  ): Promise<{ ok: boolean; localBranch?: string; headSha?: string; error?: string }> =>
+    ipcRenderer.invoke('rsi:pullFromRemote', departmentId, opts),
+  rsiListWorkerRuntimes: (departmentId: string): Promise<
+    | {
+        ok: true;
+        runtimes: Array<{
+          workerId: string;
+          departmentId: string;
+          ptyId: string;
+          running: boolean;
+          nodeId: string;
+          workspaceDir: string;
+          startedAt: number | null;
+          activeTask: {
+            taskId: string;
+            title: string;
+            determinism: 'deterministic_local' | 'open_interactive';
+            startedAt: number;
+            signalCount: number;
+            humanSteerCount: number;
+          } | null;
+        }>;
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('rsi:listWorkerRuntimes', departmentId),
+  rsiStartWorker: (
+    departmentId: string,
+    workerId: string,
+    opts?: { cols?: number; rows?: number }
+  ): Promise<{ ok: boolean; status?: unknown; error?: string }> =>
+    ipcRenderer.invoke('rsi:startWorker', departmentId, workerId, opts ?? {}),
+  rsiStopWorker: (
+    departmentId: string,
+    workerId: string
+  ): Promise<{ ok: boolean; status?: unknown; error?: string }> =>
+    ipcRenderer.invoke('rsi:stopWorker', departmentId, workerId),
+  rsiDispatchTask: (
+    departmentId: string,
+    workerId: string,
+    task: {
+      taskId: string;
+      title: string;
+      objective: string;
+      repoId?: string;
+      access?: WorktreeMountAccess;
+      problemTags?: string[];
+      determinism?: 'deterministic_local' | 'open_interactive';
+      provenance?: 'trusted_human' | 'internal_host' | 'untrusted_external';
+    }
+  ): Promise<{ ok: boolean; status?: unknown; error?: string }> =>
+    ipcRenderer.invoke('rsi:dispatchTask', departmentId, workerId, task),
+  rsiRecordMergeDisposition: (
+    departmentId: string,
+    opts: {
+      episodeId: string;
+      disposition: 'merged_clean' | 'merged_edited' | 'abandoned' | 'reverted';
+      repoId?: string;
+      headSha?: string;
+      mergeCommit?: string;
+      humanEditDiffLines?: number;
+      ticketId?: string;
+    }
+  ): Promise<
+    | { ok: true; episode: RsiEpisodeRecord; humanEditDiffLines: number; triggerEvolutionRecommended: boolean }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('rsi:recordMergeDisposition', departmentId, opts),
+  rsiRecommendWorker: (
+    departmentId: string,
+    opts?: { archetypeId?: string; problemTags?: string[]; preferredNodeId?: string }
+  ): Promise<
+    | {
+        ok: true;
+        recommendation: {
+          worker: RsiWorkerRecord | null;
+          source: 'bandit_ucb' | 'affinity';
+          ucbScore: number | null;
+          recommendReplica: boolean;
+          reason: string;
+        };
+      }
+    | { ok: false; error: string }
+  > => ipcRenderer.invoke('rsi:recommendWorker', departmentId, opts ?? {}),
+  rsiRecordHumanSteer: (
+    departmentId: string,
+    workerId: string,
+    text: string,
+    kind?: 'steer' | 'prompt' | 'hold' | 'approve' | 'reject',
+    alsoWriteToPty?: boolean
+  ): Promise<{ ok: boolean; error?: string }> =>
+    ipcRenderer.invoke('rsi:recordHumanSteer', departmentId, workerId, text, kind ?? 'steer', alsoWriteToPty === true),
+  rsiCompleteActiveTask: (
+    departmentId: string,
+    workerId: string,
+    opts?: { runExternalVerify?: boolean; autoEvolve?: boolean }
+  ): Promise<{
+    ok: boolean;
+    episode?: RsiEpisodeRecord;
+    harnessIntegrity?: { ok: boolean; tamperedFiles: string[]; missingFiles: string[] };
+    baselineClean?: boolean;
+    evolutionReport?: { verdict?: string; reason?: string } | null;
+    error?: string;
+  }> => ipcRenderer.invoke('rsi:completeActiveTask', departmentId, workerId, opts ?? {}),
+  onRsiRuntimeChanged: (cb: (ev: { departmentId: string; workerId: string; ptyId: string; running: boolean }) => void): (() => void) => {
+    const fn = (_evt: CthIpcEvent, ev: { departmentId: string; workerId: string; ptyId: string; running: boolean }) => cb(ev);
+    ipcRenderer.on('rsi:runtimeChanged', fn);
+    return () => ipcRenderer.removeListener('rsi:runtimeChanged', fn);
+  },
   /** Preview a lead's private `agents/<agentId>/tasks.json` for sub-task import. */
   hivePreviewPrivateTasks: (agentId: string): Promise<
     { ok: true; preview: import('./orgHierarchy').PrivateTaskImportPreview } | { ok: false; error: string }

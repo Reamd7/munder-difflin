@@ -21,6 +21,7 @@ import { officePaths } from '../core/paths';
 import { join } from 'node:path';
 import { COMMAND_HISTORY_LIMIT } from '../shared/retention';
 import { openBetterSqliteDriver, type SqliteDatabase, type SqliteDriverFactory } from './superagent/sqliteAdapter';
+export type { SqliteDatabase, SqliteDriverFactory };
 
 /** A captured user prompt, as returned to the renderer (camelCase columns). */
 export interface CommandHistoryRow {
@@ -291,6 +292,161 @@ const MIGRATIONS: Array<(db: SqliteDatabase) => void> = [
         updated_at      INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_skill_proposals_status ON managed_skill_proposals(status, created_at DESC);
+    `);
+  },
+  // → user_version 6 (department_rsi_canary isolated tables + nullable trajectory columns).
+  (db) => {
+    db.exec(`
+      ALTER TABLE assignments ADD COLUMN session_id TEXT;
+      ALTER TABLE assignments ADD COLUMN transcript_path TEXT;
+      ALTER TABLE assignments ADD COLUMN transcript_start_offset INTEGER;
+      ALTER TABLE assignments ADD COLUMN transcript_end_offset INTEGER;
+      ALTER TABLE assignments ADD COLUMN model_id TEXT;
+      ALTER TABLE assignments ADD COLUMN cli_version TEXT;
+      ALTER TABLE assignments ADD COLUMN rsi_bundle_sha TEXT;
+      ALTER TABLE assignments ADD COLUMN archetype_id TEXT;
+
+      ALTER TABLE ticket_deliveries ADD COLUMN human_edit_diff_lines INTEGER;
+      ALTER TABLE ticket_deliveries ADD COLUMN delivery_disposition TEXT;
+
+      CREATE TABLE IF NOT EXISTS rsi_worktrees (
+        id                TEXT PRIMARY KEY,
+        department_id     TEXT NOT NULL,
+        repo_id           TEXT NOT NULL,
+        node_id           TEXT NOT NULL,
+        physical_path     TEXT NOT NULL,
+        branch            TEXT NOT NULL,
+        base_sha          TEXT NOT NULL,
+        writer_worker_id  TEXT,
+        reader_worker_ids TEXT NOT NULL DEFAULT '[]',
+        status            TEXT NOT NULL DEFAULT 'active',
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_worktrees_dept ON rsi_worktrees(department_id, status);
+
+      CREATE TABLE IF NOT EXISTS rsi_workers (
+        id                TEXT PRIMARY KEY,
+        department_id     TEXT NOT NULL,
+        visibility        TEXT NOT NULL DEFAULT 'dept_private',
+        archetype_id      TEXT NOT NULL,
+        display_name      TEXT NOT NULL,
+        replica_of        TEXT,
+        node_id           TEXT NOT NULL,
+        provider          TEXT NOT NULL,
+        model             TEXT,
+        mounts_json       TEXT NOT NULL DEFAULT '[]',
+        rsi_bundle_sha    TEXT NOT NULL DEFAULT 'genesis',
+        affinity_json     TEXT NOT NULL DEFAULT '{}',
+        status            TEXT NOT NULL DEFAULT 'idle',
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_workers_dept ON rsi_workers(department_id, status);
+      CREATE INDEX IF NOT EXISTS idx_rsi_workers_arch ON rsi_workers(department_id, archetype_id);
+
+      CREATE TABLE IF NOT EXISTS rsi_episodes (
+        id                 TEXT PRIMARY KEY,
+        department_id      TEXT NOT NULL,
+        worker_id          TEXT NOT NULL,
+        archetype_id       TEXT NOT NULL,
+        task_id            TEXT NOT NULL,
+        task_title         TEXT NOT NULL DEFAULT '',
+        problem_tags_json  TEXT NOT NULL DEFAULT '[]',
+        determinism        TEXT NOT NULL DEFAULT 'open_interactive',
+        split              TEXT NOT NULL DEFAULT 'dev',
+        provider           TEXT NOT NULL,
+        model              TEXT NOT NULL DEFAULT '',
+        cli_version        TEXT NOT NULL DEFAULT '',
+        rsi_bundle_sha     TEXT NOT NULL DEFAULT 'genesis',
+        base_sha_json      TEXT NOT NULL DEFAULT '{}',
+        provenance         TEXT NOT NULL DEFAULT 'trusted_human',
+        trace_dir          TEXT NOT NULL,
+        fitness_json       TEXT NOT NULL DEFAULT '{}',
+        created_at         INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_episodes_dept ON rsi_episodes(department_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_rsi_episodes_arch ON rsi_episodes(archetype_id, split);
+
+      CREATE TABLE IF NOT EXISTS rsi_trace_events (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        episode_id      TEXT NOT NULL REFERENCES rsi_episodes(id) ON DELETE CASCADE,
+        ts              INTEGER NOT NULL,
+        origin          TEXT NOT NULL,
+        trust           TEXT NOT NULL,
+        kind            TEXT NOT NULL,
+        tool_name       TEXT,
+        text            TEXT,
+        metadata_json   TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_trace_events_ep ON rsi_trace_events(episode_id, ts ASC);
+
+      CREATE TABLE IF NOT EXISTS rsi_bundles (
+        sha                 TEXT PRIMARY KEY,
+        parent_shas_json    TEXT NOT NULL DEFAULT '[]',
+        department_id       TEXT,
+        pareto_rank         INTEGER NOT NULL DEFAULT 0,
+        children_count      INTEGER NOT NULL DEFAULT 0,
+        novelty_score       REAL NOT NULL DEFAULT 1.0,
+        fitness_json        TEXT NOT NULL DEFAULT '{}',
+        shortcuts_json      TEXT NOT NULL DEFAULT '[]',
+        tools_json          TEXT NOT NULL DEFAULT '[]',
+        overlays_json       TEXT NOT NULL DEFAULT '[]',
+        archetypes_json     TEXT NOT NULL DEFAULT '[]',
+        diff_fingerprint    TEXT NOT NULL DEFAULT '',
+        status              TEXT NOT NULL DEFAULT 'active',
+        summary             TEXT NOT NULL DEFAULT '',
+        created_at          INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_bundles_status ON rsi_bundles(status, pareto_rank ASC, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS rsi_sim_ledger (
+        id                    TEXT PRIMARY KEY,
+        ts                    INTEGER NOT NULL,
+        parent_bundle_sha     TEXT NOT NULL,
+        candidate_bundle_sha  TEXT,
+        hypothesis            TEXT NOT NULL,
+        failure_cluster       TEXT NOT NULL DEFAULT '',
+        diff_fingerprint      TEXT NOT NULL DEFAULT '',
+        asset_changes_json    TEXT NOT NULL DEFAULT '[]',
+        dev_delta_json        TEXT NOT NULL DEFAULT '{}',
+        holdout_delta_json    TEXT,
+        verdict               TEXT NOT NULL,
+        reason                TEXT NOT NULL DEFAULT '',
+        source_episodes_json  TEXT NOT NULL DEFAULT '[]'
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_sim_ledger_ts ON rsi_sim_ledger(ts DESC);
+
+      CREATE TABLE IF NOT EXISTS rsi_bandit_arms (
+        arm_key          TEXT PRIMARY KEY,
+        context_key      TEXT NOT NULL,
+        worker_id        TEXT NOT NULL,
+        archetype_id     TEXT NOT NULL,
+        provider         TEXT NOT NULL,
+        model            TEXT NOT NULL DEFAULT '',
+        bundle_sha       TEXT NOT NULL,
+        pulls            INTEGER NOT NULL DEFAULT 0,
+        reward_sum       REAL NOT NULL DEFAULT 0.0,
+        cost_sum         REAL NOT NULL DEFAULT 0.0,
+        last_updated_at  INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_bandit_ctx ON rsi_bandit_arms(context_key);
+
+      CREATE TABLE IF NOT EXISTS rsi_org_proposals (
+        id                    TEXT PRIMARY KEY,
+        department_id         TEXT NOT NULL,
+        kind                  TEXT NOT NULL,
+        target_worker_id      TEXT NOT NULL,
+        secondary_worker_id   TEXT,
+        proposed_archetypes   TEXT NOT NULL DEFAULT '[]',
+        proposed_node_id      TEXT,
+        evidence_json         TEXT NOT NULL DEFAULT '{}',
+        rationale             TEXT NOT NULL DEFAULT '',
+        status                TEXT NOT NULL DEFAULT 'pending',
+        created_at            INTEGER NOT NULL,
+        resolved_at           INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_rsi_org_proposals_dept ON rsi_org_proposals(department_id, status, created_at DESC);
     `);
   }
 ];

@@ -2156,17 +2156,18 @@ async function main() {
             try { prev.handle?.kill(); } catch { /* ignore */ }
           }
         }
+        const isolatedRsi = p.isolatedRsi === true;
         const safeAgent = agentId.replace(/[^A-Za-z0-9._-]/g, '-');
         const agentWorkDir = path.join(agentsRootDir, safeAgent);
         const outboxDir = path.join(agentWorkDir, 'outbox');
-        fs.mkdirSync(outboxDir, { recursive: true });
+        if (!isolatedRsi) fs.mkdirSync(outboxDir, { recursive: true });
         const mdWorkPath = path.join(agentWorkDir, 'md-work.cjs');
-        if (typeof p.mdWorkSource === 'string' && p.mdWorkSource.length > 0) {
+        if (!isolatedRsi && typeof p.mdWorkSource === 'string' && p.mdWorkSource.length > 0) {
           fs.writeFileSync(mdWorkPath, p.mdWorkSource, 'utf8');
         }
         const extraArgs = [];
         const hookEnv = {};
-        if (Array.isArray(p.hookFiles)) {
+        if (!isolatedRsi && Array.isArray(p.hookFiles)) {
           for (const hf of p.hookFiles) {
             if (!hf || typeof hf.relPath !== 'string' || typeof hf.content !== 'string') continue;
             const cleanRel = hf.relPath
@@ -2209,29 +2210,46 @@ async function main() {
             if (typeof v !== 'string') continue;
             // Never allow an empty or control-plane host path to clobber remote ~/.pi/agent
             if (k === 'PI_CODING_AGENT_DIR' && (!v.trim() || /^[A-Za-z]:[\\/]/.test(v))) continue;
+            if (isolatedRsi && /^MD_WORK_|^MD_HIVE_OUTBOX$/i.test(k)) continue;
             incomingEnv[k] = v;
           }
         }
-        const ptyToken = crypto.randomBytes(20).toString('hex');
+        const ptyToken = isolatedRsi ? null : crypto.randomBytes(20).toString('hex');
         const enrichedPath = [...new Set([...(process.env.PATH || '').split(path.delimiter), ...extraBinDirs()].filter(Boolean))].join(path.delimiter);
-        const childEnv = {
-          ...process.env,
-          PATH: enrichedPath,
-          ...incomingEnv,
-          ...hookEnv,
-          MD_WORK_ENDPOINT: localEndpoint,
-          MD_WORK_TOKEN: ptyToken,
-          MD_WORK_CLI: mdWorkPath,
-          MD_WORKER_ID: agentId,
-          AGENT_ID: agentId,
-          MD_HIVE_OUTBOX: outboxDir,
-          NO_PROXY: noProxy,
-          no_proxy: noProxy
-        };
+        const childEnv = isolatedRsi
+          ? {
+              ...process.env,
+              PATH: enrichedPath,
+              ...incomingEnv,
+              MD_WORKER_ID: agentId,
+              AGENT_ID: agentId,
+              NO_PROXY: noProxy,
+              no_proxy: noProxy
+            }
+          : {
+              ...process.env,
+              PATH: enrichedPath,
+              ...incomingEnv,
+              ...hookEnv,
+              MD_WORK_ENDPOINT: localEndpoint,
+              MD_WORK_TOKEN: ptyToken,
+              MD_WORK_CLI: mdWorkPath,
+              MD_WORKER_ID: agentId,
+              AGENT_ID: agentId,
+              MD_HIVE_OUTBOX: outboxDir,
+              NO_PROXY: noProxy,
+              no_proxy: noProxy
+            };
+        if (isolatedRsi) {
+          delete childEnv.MD_WORK_ENDPOINT;
+          delete childEnv.MD_WORK_TOKEN;
+          delete childEnv.MD_WORK_CLI;
+          delete childEnv.MD_HIVE_OUTBOX;
+        }
 
         sess = { handle: null, seq: 0, ring: [], sessionId, killed: false, ptyToken };
         sessions.set(ptyId, sess);
-        ptyTokens.set(ptyToken, { ptyId, agentId });
+        if (ptyToken) ptyTokens.set(ptyToken, { ptyId, agentId });
 
         const handle = spawnRemoteProcess(
           {
@@ -2372,9 +2390,362 @@ async function main() {
       return;
     }
 
+function handleRsiSyncOp(op, p) {
+  const payload = p && typeof p === 'object' ? p : {};
+  const cryptoMod = require('node:crypto');
+  const { execFileSync } = require('node:child_process');
+  const expand = (raw) => expandTilde(String(raw || '').trim());
+
+  const RSI_SAFE_SHA_RE = /^(?:genesis|[0-9a-f]{8,64})$/i;
+  const RSI_SAFE_GIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
+  const RSI_SAFE_BRANCH_RE = /^rsi\/[a-zA-Z0-9._/-]{1,120}$/;
+  const RSI_SAFE_REF_RE = /^(?:HEAD|refs\/[a-zA-Z0-9._/-]{1,160})$/;
+  const RSI_SAFE_SEG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,63}$/;
+
+  const isValidBranch = (b) => RSI_SAFE_BRANCH_RE.test(b) && !b.includes('..') && !b.includes('@{') && !b.includes(':');
+  const isValidRef = (r) => RSI_SAFE_REF_RE.test(r) && !r.includes('..') && !r.includes('@{') && !r.includes(':');
+
+  const confineUnder = (rootDir, candidate) => {
+    fs.mkdirSync(rootDir, { recursive: true });
+    const absRoot = path.resolve(rootDir);
+    const realRoot = fs.realpathSync(absRoot);
+    const absCand = path.resolve(candidate);
+    const normCase = (s) => (process.platform === 'win32' ? s.toLowerCase() : s);
+    let rel = path.relative(normCase(absRoot), normCase(absCand));
+    let useOrigRel = path.relative(absRoot, absCand);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      rel = path.relative(normCase(realRoot), normCase(absCand));
+      useOrigRel = path.relative(realRoot, absCand);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    }
+    // Walk every relative segment starting from realRoot and reject symlink/junction components
+    let cur = realRoot;
+    for (const seg of useOrigRel.split(/[\\/]+/).filter(Boolean)) {
+      cur = path.join(cur, seg);
+      try {
+        if (fs.lstatSync(cur).isSymbolicLink()) return null;
+      } catch (e) {
+        if (e && e.code === 'ENOENT') break;
+        return null;
+      }
+    }
+    return { realRoot, abs: path.join(realRoot, useOrigRel) };
+  };
+
+  if (op === 'rsi.pushBundle') {
+    const sha = String(payload.sha || '').trim();
+    if (!RSI_SAFE_SHA_RE.test(sha)) return { ok: false, error: `Invalid bundle sha: ${sha}` };
+    const bundlesBase = path.resolve(expand('~/.munder-difflin/rsi-canary/cache/bundles'));
+    const confined = confineUnder(bundlesBase, path.join(bundlesBase, sha));
+    if (!confined) return { ok: false, error: 'Bundle target escapes confined cache root' };
+    const targetDir = confined.abs;
+    const files = payload.files && typeof payload.files === 'object' ? payload.files : {};
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const [rel, content] of Object.entries(files)) {
+      if (typeof content !== 'string') continue;
+      const cleanRel = String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!cleanRel || cleanRel.includes('..') || /^[a-zA-Z]:/.test(cleanRel) || path.isAbsolute(cleanRel)) {
+        return { ok: false, error: `Refused unsafe bundle file path: ${rel}` };
+      }
+      const fileConf = confineUnder(targetDir, path.join(targetDir, cleanRel));
+      if (!fileConf) return { ok: false, error: `Bundle file escapes target dir: ${rel}` };
+      fs.mkdirSync(path.dirname(fileConf.abs), { recursive: true });
+      fs.writeFileSync(fileConf.abs, content, 'utf8');
+    }
+    return { ok: true, cachedDir: targetDir };
+  }
+
+  if (op === 'rsi.renderWorkerWorkspace') {
+    const deptId = String(payload.departmentId || '').trim();
+    const workerId = String(payload.workerId || '').trim();
+    if (!RSI_SAFE_SEG_RE.test(deptId) || !RSI_SAFE_SEG_RE.test(workerId)) {
+      return { ok: false, error: 'Invalid departmentId or workerId' };
+    }
+    const deptsBase = path.resolve(expand('~/.munder-difflin/rsi-canary/departments'));
+    const wsConf = confineUnder(deptsBase, path.join(deptsBase, deptId, 'workers', workerId, 'workspace'));
+    if (!wsConf) return { ok: false, error: 'Worker workspace escapes confined departments root' };
+    const wsDir = wsConf.abs;
+    const repoDirConf = confineUnder(wsDir, path.join(wsDir, 'repo'));
+    if (!repoDirConf) return { ok: false, error: 'Worker workspace repo directory is symlinked or escapes workspace' };
+    for (const sub of ['repo', '.claude', '.claude/hooks', '.codex', '.agents']) {
+      const subConf = confineUnder(wsDir, path.join(wsDir, sub));
+      if (!subConf) return { ok: false, error: `Managed workspace subdir is unsafe: ${sub}` };
+      fs.mkdirSync(subConf.abs, { recursive: true });
+    }
+    // Safely wipe stale managed asset subdirs so pruned/rolled-back skills & tools never linger on remotes
+    for (const resetSub of ['.claude/skills', '.agents/skills', 'rsi/tools', 'rsi/memory']) {
+      const rConf = confineUnder(wsDir, path.join(wsDir, resetSub));
+      if (!rConf) return { ok: false, error: `Managed asset subdir is unsafe: ${resetSub}` };
+      try { fs.rmSync(rConf.abs, { recursive: true, force: true }); } catch { /* ignore */ }
+      fs.mkdirSync(rConf.abs, { recursive: true });
+    }
+    const files = payload.files && typeof payload.files === 'object' ? payload.files : {};
+    for (const [rel, content] of Object.entries(files)) {
+      if (typeof content !== 'string') continue;
+      const cleanRel = String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!cleanRel || cleanRel.includes('..') || /^[a-zA-Z]:/.test(cleanRel) || path.isAbsolute(cleanRel)) {
+        return { ok: false, error: `Refused unsafe workspace file path: ${rel}` };
+      }
+      const fConf = confineUnder(wsDir, path.join(wsDir, cleanRel));
+      if (!fConf) return { ok: false, error: `Workspace file escapes confined workspace: ${rel}` };
+      fs.mkdirSync(path.dirname(fConf.abs), { recursive: true });
+      fs.writeFileSync(fConf.abs, content, 'utf8');
+    }
+    const wtBase = path.resolve(expand('~/.munder-difflin/rsi-canary/worktrees'));
+    const mounts = Array.isArray(payload.mounts) ? payload.mounts : [];
+    const rwRoots = [];
+    const roRoots = [];
+    const roAliases = [];
+    for (const m of mounts) {
+      if (!m || typeof m !== 'object') continue;
+      const alias = String(m.alias || '').trim();
+      const targetWt = expand(String(m.physicalPath || ''));
+      if (!RSI_SAFE_SEG_RE.test(alias) || !targetWt) {
+        return { ok: false, error: `Invalid mount specification for alias "${alias}"` };
+      }
+      const wtConf = confineUnder(wtBase, targetWt);
+      if (!wtConf || !fs.existsSync(wtConf.abs)) {
+        return { ok: false, error: `Remote worktree missing or outside confined root: ${targetWt}` };
+      }
+      const linkPath = path.join(repoDirConf.abs, alias);
+      try {
+        const st = fs.lstatSync(linkPath);
+        if (st.isSymbolicLink()) {
+          try { fs.unlinkSync(linkPath); } catch { fs.rmdirSync(linkPath); }
+        } else {
+          return { ok: false, error: `Refusing to overwrite non-symlink at mount target: ${linkPath}` };
+        }
+      } catch (e) {
+        if (e && e.code !== 'ENOENT') return { ok: false, error: String(e.message || e) };
+      }
+      fs.symlinkSync(wtConf.abs, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+      if (m.access === 'rw') {
+        rwRoots.push(linkPath, wtConf.abs);
+      } else {
+        roRoots.push(linkPath, wtConf.abs);
+        roAliases.push(alias);
+      }
+    }
+    // Rewrite remote-local harness configs so Windows controller paths never leak onto remote nodes
+    const remoteHookPath = path.join(wsDir, '.claude', 'hooks', 'pre-tool-guard.mjs');
+    const remotePostHookPath = path.join(wsDir, '.claude', 'hooks', 'post-tool-advisor.mjs');
+    const remoteSettingsPath = path.join(wsDir, '.claude', 'settings.json');
+    const remoteManifestsBase = path.resolve(expand('~/.munder-difflin/rsi-canary/manifests'));
+    const remoteTelConf = confineUnder(remoteManifestsBase, path.join(remoteManifestsBase, deptId, `${workerId}.telemetry.jsonl`));
+    if (fs.existsSync(remotePostHookPath) && remoteTelConf) {
+      try {
+        fs.mkdirSync(path.dirname(remoteTelConf.abs), { recursive: true });
+        const advisorSrc = fs.readFileSync(remotePostHookPath, 'utf8');
+        const nextAdvisorCfg = JSON.stringify({
+          shortcutsJsonPath: path.join(wsDir, 'rsi', 'shortcuts.json'),
+          toolsJsonPath: path.join(wsDir, 'rsi', 'tools.json'),
+          telemetryPath: remoteTelConf.abs
+        }, null, 2);
+        const patchedAdvisor = advisorSrc.replace(/const ADVISOR_CFG = \{[\s\S]*?\n\};/, `const ADVISOR_CFG = ${nextAdvisorCfg};`);
+        fs.writeFileSync(remotePostHookPath, patchedAdvisor, 'utf8');
+      } catch { /* ignore */ }
+    }
+    // Load remote rsi/tools.json to regenerate remote-path MCP servers cleanly (zero Windows host paths!)
+    let remoteMcpTools = [];
+    try {
+      const toolsJsonFp = path.join(wsDir, 'rsi', 'tools.json');
+      if (fs.existsSync(toolsJsonFp)) {
+        const parsedTools = JSON.parse(fs.readFileSync(toolsJsonFp, 'utf8'));
+        if (Array.isArray(parsedTools)) remoteMcpTools = parsedTools.filter((t) => t && t.kind === 'mcp_stdio');
+      }
+    } catch { /* ignore */ }
+    if (fs.existsSync(remoteHookPath)) {
+      const remoteBaselines = Array.isArray(payload.remoteBaselinePaths)
+        ? payload.remoteBaselinePaths.filter((x) => typeof x === 'string' && x.trim()).map((x) => path.resolve(expand(x)))
+        : [];
+      const scratchPath = path.join(path.dirname(wsDir), 'scratch-memory.md');
+      try {
+        const hookSrc = fs.readFileSync(remoteHookPath, 'utf8');
+        const nextPolicy = JSON.stringify({
+          baselinePaths: remoteBaselines,
+          rwRoots,
+          roRoots,
+          roAliases,
+          scratchMemoryPath: scratchPath
+        }, null, 2);
+        const patchedHook = hookSrc.replace(/const POLICY = \{[\s\S]*?\n\};/, `const POLICY = ${nextPolicy};`);
+        fs.writeFileSync(remoteHookPath, patchedHook, 'utf8');
+      } catch { /* ignore */ }
+      try {
+        const mcpServers = {};
+        for (const t of remoteMcpTools) {
+          mcpServers[t.name] = {
+            command: 'node',
+            args: [path.join(wsDir, 'rsi', 'tools', `${t.id}@v${t.version}`, t.entryFile || 'run.mjs')]
+          };
+        }
+        const settingsObj = {
+          hooks: {
+            PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: `node "${remoteHookPath.replace(/\\/g, '/')}"` }] }],
+            ...(fs.existsSync(remotePostHookPath)
+              ? { PostToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: `node "${remotePostHookPath.replace(/\\/g, '/')}"` }] }] }
+              : {})
+          },
+          ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {})
+        };
+        fs.writeFileSync(remoteSettingsPath, JSON.stringify(settingsObj, null, 2) + '\n', 'utf8');
+      } catch { /* ignore */ }
+    }
+    const remoteCodexPath = path.join(wsDir, '.codex', 'config.toml');
+    const codexLines = [
+      '# Auto-generated by Munder Difflin RSI Canary Remote Worker',
+      'approval_policy = "never"',
+      'sandbox_mode = "workspace-write"',
+      '',
+      '[sandbox_workspace_write]',
+      `writable_roots = [${rwRoots.map((r) => JSON.stringify(r)).join(', ')}]`,
+      ''
+    ];
+    for (const t of remoteMcpTools) {
+      const safeKey = String(t.name || t.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const entry = path.join(wsDir, 'rsi', 'tools', `${t.id}@v${t.version}`, t.entryFile || 'run.mjs');
+      codexLines.push(`[mcp_servers.${safeKey}]`, 'command = "node"', `args = [${JSON.stringify(entry)}]`, '');
+    }
+    if (process.platform === 'win32') {
+      codexLines.push('[windows]', 'sandbox = "unelevated"', '');
+    }
+    fs.writeFileSync(remoteCodexPath, codexLines.join('\n'), 'utf8');
+    return { ok: true, workspaceDir: wsDir };
+  }
+
+  if (op === 'rsi.pullWorkerTelemetry') {
+    const deptId = String(payload.departmentId || '').trim();
+    const workerId = String(payload.workerId || '').trim();
+    if (!RSI_SAFE_SEG_RE.test(deptId) || !RSI_SAFE_SEG_RE.test(workerId)) {
+      return { ok: false, error: 'Invalid departmentId or workerId' };
+    }
+    const manifestsBase = path.resolve(expand('~/.munder-difflin/rsi-canary/manifests'));
+    const telConf = confineUnder(manifestsBase, path.join(manifestsBase, deptId, `${workerId}.telemetry.jsonl`));
+    if (!telConf) return { ok: false, error: 'Telemetry path escapes confined manifests root' };
+    if (!fs.existsSync(telConf.abs)) return { ok: true, lines: [] };
+    const lines = fs.readFileSync(telConf.abs, 'utf8').split(/\r?\n/).filter(Boolean);
+    fs.writeFileSync(telConf.abs, '', 'utf8');
+    return { ok: true, lines };
+  }
+
+  if (op === 'rsi.pushGitBundle') {
+    const b64 = typeof payload.bundleBase64 === 'string' ? payload.bundleBase64 : '';
+    const expectedSha = typeof payload.sha256 === 'string' ? payload.sha256 : '';
+    const rawBaseline = String(payload.remoteBaselinePath || '').trim();
+    const rawWt = String(payload.remoteWorktreePath || '').trim();
+    const branch = String(payload.branch || '').trim();
+    const baseSha = String(payload.baseSha || '').trim();
+    if (!b64 || !rawBaseline || !rawWt || !isValidBranch(branch) || !RSI_SAFE_GIT_SHA_RE.test(baseSha)) {
+      return { ok: false, error: 'Invalid or missing pushGitBundle parameters (branch must start with rsi/ and baseSha must be hex)' };
+    }
+    const baseline = path.resolve(expand(rawBaseline));
+    const homeAbs = path.resolve(os.homedir());
+    if (!fs.existsSync(baseline) || baseline === homeAbs) {
+      return { ok: false, error: `Invalid remoteBaselinePath (must be an existing Git repo, never $HOME): ${baseline}` };
+    }
+    try {
+      const topLevel = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: baseline, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+      if (fs.realpathSync(topLevel) !== fs.realpathSync(baseline)) {
+        return { ok: false, error: `remoteBaselinePath must be a Git repository root: ${baseline}` };
+      }
+    } catch {
+      return { ok: false, error: `remoteBaselinePath is not a valid Git repository: ${baseline}` };
+    }
+    const wtBase = path.resolve(expand('~/.munder-difflin/rsi-canary/worktrees'));
+    const wtConf = confineUnder(wtBase, expand(rawWt));
+    if (!wtConf) return { ok: false, error: 'remoteWorktreePath escapes confined worktrees directory' };
+    const wtPath = wtConf.abs;
+
+    const buf = Buffer.from(b64, 'base64');
+    const actualSha = cryptoMod.createHash('sha256').update(buf).digest('hex');
+    if (expectedSha && actualSha !== expectedSha) {
+      return { ok: false, error: `Bundle sha256 mismatch (${expectedSha} != ${actualSha})` };
+    }
+    const tmpDir = path.resolve(expand('~/.munder-difflin/rsi-canary/git-bundles/in'));
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const bundleFile = path.join(tmpDir, `${Date.now().toString(36)}-${cryptoMod.randomBytes(4).toString('hex')}-${actualSha.slice(0, 12)}.bundle`);
+    fs.writeFileSync(bundleFile, buf);
+    const longPathsArgs = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+    try {
+      execFileSync('git', ['bundle', 'verify', bundleFile], { cwd: baseline, stdio: 'pipe' });
+      const heads = execFileSync('git', ['bundle', 'list-heads', bundleFile], { cwd: baseline, encoding: 'utf8' }).trim();
+      const firstRef = (heads.split(/\r?\n/).find(Boolean) || '').trim().split(/\s+/)[1] || 'HEAD';
+      if (!isValidRef(firstRef)) {
+        return { ok: false, error: `Refused unsafe ref in git bundle: ${firstRef}` };
+      }
+      execFileSync('git', ['fetch', '--force', '--', bundleFile, `${firstRef}:refs/heads/${branch}`], { cwd: baseline, stdio: 'pipe' });
+      fs.mkdirSync(path.dirname(wtPath), { recursive: true });
+      if (!fs.existsSync(wtPath)) {
+        execFileSync('git', [...longPathsArgs, 'worktree', 'add', '-B', branch, wtPath, baseSha], { cwd: baseline, stdio: 'pipe' });
+      } else {
+        const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: wtPath, encoding: 'utf8' }).trim();
+        if (dirty) {
+          return { ok: false, error: `Existing remote worktree has uncommitted changes: ${wtPath}` };
+        }
+        execFileSync('git', [...longPathsArgs, 'checkout', '-B', branch, baseSha], { cwd: wtPath, stdio: 'pipe' });
+      }
+      const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wtPath, encoding: 'utf8' }).trim();
+      return { ok: true, worktreePath: wtPath, headSha };
+    } finally {
+      try { fs.unlinkSync(bundleFile); } catch { /* ignore */ }
+    }
+  }
+
+  if (op === 'rsi.pullGitBundle') {
+    const rawWt = String(payload.remoteWorktreePath || '').trim();
+    const branch = String(payload.branch || 'HEAD').trim();
+    const baseSha = typeof payload.baseSha === 'string' && payload.baseSha.trim() ? payload.baseSha.trim() : '';
+    if (!rawWt) return { ok: false, error: 'Missing remoteWorktreePath' };
+    if (baseSha && !RSI_SAFE_GIT_SHA_RE.test(baseSha)) {
+      return { ok: false, error: `Invalid baseSha: ${baseSha}` };
+    }
+    if (branch !== 'HEAD' && !isValidBranch(branch)) {
+      return { ok: false, error: `Invalid branch: ${branch}` };
+    }
+    const wtBase = path.resolve(expand('~/.munder-difflin/rsi-canary/worktrees'));
+    const wtConf = confineUnder(wtBase, expand(rawWt));
+    if (!wtConf || !fs.existsSync(wtConf.abs)) {
+      return { ok: false, error: `Remote worktree missing or outside confined root: ${rawWt}` };
+    }
+    const wtPath = wtConf.abs;
+    const targetRef = branch === 'HEAD' ? 'HEAD' : `refs/heads/${branch}`;
+    const headSha = execFileSync('git', ['rev-parse', '--verify', targetRef], { cwd: wtPath, encoding: 'utf8' }).trim();
+    if (baseSha) {
+      const cntStr = execFileSync('git', ['rev-list', '--count', `${baseSha}..${targetRef}`], { cwd: wtPath, encoding: 'utf8' }).trim();
+      if (Number(cntStr) === 0) {
+        return { ok: true, noNewCommits: true, headSha };
+      }
+    }
+    const outDir = path.resolve(expand('~/.munder-difflin/rsi-canary/git-bundles/out'));
+    fs.mkdirSync(outDir, { recursive: true });
+    const bundleFile = path.join(outDir, `${Date.now().toString(36)}-${cryptoMod.randomBytes(4).toString('hex')}.bundle`);
+    const revSpec = baseSha ? `${baseSha}..${targetRef}` : targetRef;
+    try {
+      execFileSync('git', ['bundle', 'create', bundleFile, revSpec], { cwd: wtPath, stdio: 'pipe' });
+      const buf = fs.readFileSync(bundleFile);
+      const sha256 = cryptoMod.createHash('sha256').update(buf).digest('hex');
+      return { ok: true, bundleBase64: buf.toString('base64'), sha256, headSha };
+    } finally {
+      try { fs.unlinkSync(bundleFile); } catch { /* ignore */ }
+    }
+  }
+
+  return { ok: false, error: `Unknown RSI sync op: ${op}` };
+}
+
     if (typeof msg.type === 'string' && msg.type.startsWith('git.ws')) {
       try {
         const data = handleWorkspaceGitOp(msg.type, msg.payload || {});
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
+      } catch (err) {
+        ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+
+    if (typeof msg.type === 'string' && msg.type.startsWith('rsi.')) {
+      try {
+        const data = handleRsiSyncOp(msg.type, msg.payload || {});
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: true, data });
       } catch (err) {
         ws.sendJson({ type: 'rpc.res', reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) });

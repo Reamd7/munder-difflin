@@ -60,6 +60,8 @@ export interface RemotePtySpawnRequest {
   env: Record<string, string>;
   mdWorkSource: string;
   hookFiles?: RemoteHookFile[];
+  /** When true, omit global md-work.cjs & MD_WORK_* credentials (department-private RSI Canary worker isolation). */
+  isolatedRsi?: boolean;
 }
 
 interface ActiveVirtualPty {
@@ -1575,6 +1577,21 @@ export class RemoteWorkerGateway {
     op: string,
     payload: Record<string, unknown>,
     timeoutMs = 15_000
+  ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+    const node = this.nodes.get(machineId);
+    if (!node || node.ws.readyState !== 1) {
+      return { ok: false, error: 'Remote worker agent is offline. Start md-remote-worker.cjs on that machine first.' };
+    }
+    const res = await this.sendRpc(node, op, payload, timeoutMs);
+    if (!res.ok) return { ok: false, error: res.error ?? `Remote ${op} failed` };
+    return { ok: true, data: res.data ?? {} };
+  }
+
+  async rsiOp(
+    machineId: string,
+    op: 'rsi.pushBundle' | 'rsi.pushGitBundle' | 'rsi.pullGitBundle' | 'rsi.renderWorkerWorkspace' | 'rsi.pullWorkerTelemetry',
+    payload: Record<string, unknown>,
+    timeoutMs = 60_000
   ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
     const node = this.nodes.get(machineId);
     if (!node || node.ws.readyState !== 1) {

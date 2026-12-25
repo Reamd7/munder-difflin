@@ -10,8 +10,15 @@
  * Zero Electron / React imports. Safe in main, preload, renderer, and `node:test`.
  */
 
-export type AgentTier = 'root' | 'lead' | 'member' | 'temp';
-const VALID_TIERS: ReadonlySet<string> = new Set<AgentTier>(['root', 'lead', 'member', 'temp']);
+import {
+  validateRsiCanaryConfig,
+  type AgentVisibility,
+  type DepartmentExecutionMode,
+  type RsiCanaryConfig
+} from './rsiCanary';
+
+export type AgentTier = 'root' | 'lead' | 'member' | 'temp' | 'rsi_worker';
+const VALID_TIERS: ReadonlySet<string> = new Set<AgentTier>(['root', 'lead', 'member', 'temp', 'rsi_worker']);
 
 export interface HiveLeadConfig {
   defaultChildProvider?: string;
@@ -43,6 +50,10 @@ export interface HiveDepartment {
   writeScopes?: string[];
   /** Default engine/model/concurrency policy for children in this department. */
   childDefaults?: HiveLeadConfig;
+  /** Execution mode firewall: 'standard' (default, 100% untouched by RSI) vs 'rsi_canary'. */
+  executionMode?: DepartmentExecutionMode;
+  /** Canary compute pool, logical repo matrix, strict worktree policy (only when executionMode === 'rsi_canary'). */
+  rsiCanary?: RsiCanaryConfig;
 }
 
 export interface OrgAgentLike {
@@ -64,6 +75,8 @@ export interface OrgAgentLike {
   contextTokens?: number;
   parentId?: string | null;
   tier?: AgentTier;
+  /** Visibility boundary: 'floor' (default) vs 'dept_private' (hidden from God and global floor). */
+  visibility?: AgentVisibility;
   departmentId?: string | null;
   leadConfig?: HiveLeadConfig | null;
 }
@@ -101,6 +114,8 @@ export interface OrgDepartmentView<T extends OrgAgentLike> {
   worktreePrefix?: string;
   writeScopes?: string[];
   childDefaults?: HiveLeadConfig;
+  executionMode?: DepartmentExecutionMode;
+  rsiCanary?: RsiCanaryConfig;
 }
 
 export interface OrgView<T extends OrgAgentLike> {
@@ -233,6 +248,7 @@ export function buildWorktreeGroups<T extends OrgAgentLike>(agents: readonly T[]
   const byKey = new Map<string, WorktreeGroup<T>>();
 
   for (const a of agents) {
+    if (a.visibility === 'dept_private' || a.tier === 'rsi_worker') continue;
     if (a.isGod) {
       bosses.push(a);
       continue;
@@ -417,20 +433,23 @@ export function buildOrgView<T extends OrgAgentLike>(
   agents: readonly T[],
   departmentsInput: readonly HiveDepartment[] = [],
   godId?: string | null,
-  opts: { inferWhenFlat?: boolean } = {}
+  opts: { inferWhenFlat?: boolean; includeDeptPrivate?: boolean } = {}
 ): OrgView<T> {
-  if (!hasExplicitOrgMetadata(agents, departmentsInput) && opts.inferWhenFlat !== false) {
-    return buildInferredOrgView(agents, godId);
+  const visibleAgents = opts.includeDeptPrivate === true
+    ? agents
+    : agents.filter((a) => a.visibility !== 'dept_private' && a.tier !== 'rsi_worker');
+  if (!hasExplicitOrgMetadata(visibleAgents, departmentsInput) && opts.inferWhenFlat !== false) {
+    return buildInferredOrgView(visibleAgents, godId);
   }
 
   const byId = new Map<string, T>();
-  for (const a of agents) byId.set(a.id, a);
+  for (const a of visibleAgents) byId.set(a.id, a);
 
-  const boss = agents.find((a) => a.isGod) ?? (godId ? byId.get(godId) : undefined) ?? null;
+  const boss = visibleAgents.find((a) => a.isGod) ?? (godId ? byId.get(godId) : undefined) ?? null;
   const bossId = boss?.id ?? godId ?? null;
 
   const hasChildren = new Set<string>();
-  for (const a of agents) {
+  for (const a of visibleAgents) {
     if (a.parentId && a.parentId !== a.id && byId.has(a.parentId) && a.parentId !== bossId) {
       hasChildren.add(a.parentId);
     }
@@ -467,7 +486,9 @@ export function buildOrgView<T extends OrgAgentLike>(
       baseBranch: meta.baseBranch,
       worktreePrefix: meta.worktreePrefix,
       writeScopes: meta.writeScopes,
-      childDefaults: meta.childDefaults
+      childDefaults: meta.childDefaults,
+      executionMode: meta.executionMode,
+      rsiCanary: meta.rsiCanary
     };
   };
 
@@ -501,7 +522,7 @@ export function buildOrgView<T extends OrgAgentLike>(
     const lead = d.leadId ? (byId.get(d.leadId) ?? null) : null;
     if (lead && lead !== boss) placed.add(lead.id);
     const members: T[] = [];
-    for (const a of agents) {
+    for (const a of visibleAgents) {
       if (a === boss || (lead && a.id === lead.id) || placed.has(a.id)) continue;
       if (nearestDepartmentFor(a) === d.id) {
         members.push(a);
@@ -514,12 +535,12 @@ export function buildOrgView<T extends OrgAgentLike>(
 
   // 2. Implicit departments discovered from `agent.departmentId` (includes children inheriting via `parentId`)
   const implicitDeptIds = [...new Set(
-    agents
+    visibleAgents
       .filter((a) => !placed.has(a.id) && a.departmentId && !explicitDeptIds.has(a.departmentId))
       .map((a) => a.departmentId!)
   )];
   for (const depId of implicitDeptIds) {
-    const group = agents.filter((a) => !placed.has(a.id) && nearestDepartmentFor(a) === depId);
+    const group = visibleAgents.filter((a) => !placed.has(a.id) && nearestDepartmentFor(a) === depId);
     const lead = group.find((a) => a.tier === 'lead') ?? null;
     const members = group.filter((a) => a !== lead);
     for (const a of group) placed.add(a.id);
@@ -527,7 +548,7 @@ export function buildOrgView<T extends OrgAgentLike>(
   }
 
   // 3. Lead subtrees without a `departmentId`: pick top-most roots FIRST (order-independent!).
-  const candidateLeads = agents.filter((a) => !placed.has(a.id) && (a.tier === 'lead' || hasChildren.has(a.id)));
+  const candidateLeads = visibleAgents.filter((a) => !placed.has(a.id) && (a.tier === 'lead' || hasChildren.has(a.id)));
   const isAncestorInSet = (cand: T, set: Set<string>): boolean => {
     const seen = new Set<string>([cand.id]);
     let cur = cand.parentId;
@@ -545,7 +566,7 @@ export function buildOrgView<T extends OrgAgentLike>(
   for (const a of rootLeads) {
     if (placed.has(a.id)) continue;
     const descendants: T[] = [];
-    for (const cand of agents) {
+    for (const cand of visibleAgents) {
       if (placed.has(cand.id) || cand.id === a.id) continue;
       const seen = new Set<string>([cand.id]);
       let cur = cand.parentId;
@@ -570,7 +591,7 @@ export function buildOrgView<T extends OrgAgentLike>(
   }
 
   // 4. Direct reports (unplaced agents, including explicit `parentId === bossId && !departmentId` and orphans)
-  const directReports = agents.filter((a) => !placed.has(a.id));
+  const directReports = visibleAgents.filter((a) => !placed.has(a.id));
 
   return {
     boss,
@@ -971,6 +992,9 @@ export function validateAgentOrgPatch(
     if (isRootGod && patch.tier !== 'root') {
       return { ok: false, error: 'the root god agent must keep tier "root"' };
     }
+    if (patch.tier === 'rsi_worker') {
+      return { ok: false, error: 'tier "rsi_worker" is reserved for department-private RSI Canary employees and cannot be set in the global registry' };
+    }
     clean.tier = patch.tier as AgentTier;
   }
 
@@ -1081,6 +1105,9 @@ export function resolveHireOrgAssignment(
     if (p.archived) return { ok: false, error: `Parent agent "${pid}" is archived` };
     if (p.isAssistant) return { ok: false, error: `Assistant "${pid}" cannot be a parent` };
     if (p.tier === 'temp') return { ok: false, error: `Temp worker "${pid}" cannot be a parent` };
+    if (p.tier === 'rsi_worker' || p.visibility === 'dept_private') {
+      return { ok: false, error: `Department-private RSI worker "${pid}" cannot be a global parent` };
+    }
     if (targetId) {
       const seen = new Set<string>([targetId]);
       let cur: string | null | undefined = pid;
@@ -1280,7 +1307,7 @@ export function validateDepartments(
       if (agents && leadId) {
         const lead = agents[leadId];
         if (!lead) return { ok: false, error: `department "${id}": unknown leadId "${leadId}"` };
-        if (lead.isGod || lead.isAssistant || lead.tier === 'temp') {
+        if (lead.isGod || lead.isAssistant || lead.tier === 'temp' || lead.tier === 'rsi_worker' || lead.visibility === 'dept_private') {
           return { ok: false, error: `department "${id}": "${leadId}" cannot be a department lead` };
         }
       }
@@ -1306,6 +1333,22 @@ export function validateDepartments(
     const presetId = typeof d.presetId === 'string' && d.presetId.trim() ? d.presetId.trim() : undefined;
     const presetTier = typeof d.presetTier === 'string' && d.presetTier.trim() ? d.presetTier.trim() : undefined;
 
+    let executionMode: DepartmentExecutionMode | undefined;
+    let rsiCanary: RsiCanaryConfig | undefined;
+    if (d.executionMode !== undefined && d.executionMode !== null && d.executionMode !== '') {
+      if (d.executionMode !== 'standard' && d.executionMode !== 'rsi_canary') {
+        return { ok: false, error: `department "${id}": executionMode must be "standard" or "rsi_canary"` };
+      }
+      executionMode = d.executionMode;
+    }
+    if (executionMode === 'rsi_canary') {
+      const vr = validateRsiCanaryConfig(d.rsiCanary, `department "${id}"`);
+      if (!vr.ok) return vr;
+      rsiCanary = vr.value;
+    } else if (d.rsiCanary !== undefined && d.rsiCanary !== null) {
+      return { ok: false, error: `department "${id}": rsiCanary config is only allowed when executionMode is "rsi_canary"` };
+    }
+
     const dept: HiveDepartment = {
       id,
       name,
@@ -1318,7 +1361,9 @@ export function validateDepartments(
       ...(typeof d.baseBranch === 'string' && d.baseBranch.trim() ? { baseBranch: d.baseBranch.trim() } : {}),
       ...(typeof d.worktreePrefix === 'string' && d.worktreePrefix.trim() ? { worktreePrefix: d.worktreePrefix.trim() } : {}),
       ...(writeScopes && writeScopes.length ? { writeScopes } : {}),
-      ...(vc.value ? { childDefaults: vc.value } : {})
+      ...(vc.value ? { childDefaults: vc.value } : {}),
+      ...(executionMode ? { executionMode } : {}),
+      ...(rsiCanary ? { rsiCanary } : {})
     };
     out.push(dept);
   }

@@ -2811,6 +2811,8 @@ export class HiveManager {
               isLive(a) &&
               a.role !== 'temp' &&
               a.tier !== 'temp' &&
+              a.tier !== 'rsi_worker' &&
+              (a as { visibility?: string }).visibility !== 'dept_private' &&
               !isTempAgentId(a.id) &&
               isWithinSubtree(reg.agents, meta.id, a.id, depts) &&
               (a.parentId === meta.id || (!a.parentId && !!a.departmentId && depts.some((d) => d.leadId === meta.id && d.id === a.departmentId)))

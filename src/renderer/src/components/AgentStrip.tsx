@@ -28,7 +28,11 @@ export function AgentStrip({ config }: AgentStripProps) {
   // its own agent (StripEntry, below). The roster's ids change when an agent
   // is added, removed or reordered, and for nothing else, so the pty parser's
   // per chunk writes never render the strip.
-  const ids = useStore(useShallow((s) => s.agents.map((a) => a.id)));
+  const ids = useStore(useShallow((s) =>
+    s.agents
+      .filter((a) => a.tier !== 'rsi_worker' && (a as { visibility?: string }).visibility !== 'dept_private')
+      .map((a) => a.id)
+  ));
   const restorableAgents = useStore(s => s.restorableAgents);
   const selectedId = useStore(s => s.selectedId);
   const setAddAgentOpen = useStore(s => s.setAddAgentOpen);

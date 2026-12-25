@@ -9,6 +9,7 @@ import { SpritePortrait } from './SpritePortrait';
 import { TasksKanban, waitsOnHuman, type HiveTask } from './TasksKanban';
 import { AskMeTab } from './AskMeTab';
 import { AgentOrgEditor, emitHiveRegistryChanged } from './OrgConfigSection';
+import { RsiLeadDashboard } from './rsi/RsiLeadDashboard';
 import {
   computeLeadSubtreeIds,
   departmentsForLead,
@@ -19,7 +20,7 @@ import {
 } from '@shared/orgHierarchy';
 import { askMeBadgeForSubtree } from '@shared/askMeBadge';
 
-type LeadTab = 'terminal' | 'tasks' | 'human' | 'team';
+type LeadTab = 'terminal' | 'tasks' | 'human' | 'team' | 'rsi';
 
 const STATUS_DOT: Record<StatusKind, string> = {
   working: 'var(--cth-status-working)',
@@ -350,7 +351,12 @@ export function LeadWorkspace({
   }, [tasks, agent.id, agent.name, agentsById, departments]);
 
   const primaryDept = leadDepts[0];
+  const canaryDept = leadDepts.find((d) => d.executionMode === 'rsi_canary' && d.rsiCanary) ?? null;
   const scopeLabel = primaryDept?.name ?? agent.name;
+
+  useEffect(() => {
+    if (tab === 'rsi' && !canaryDept) setTab('terminal');
+  }, [tab, canaryDept]);
   const kanbanScope = useMemo(
     () => ({ leadId: agent.id, departmentIds, memberIds: subtreeIds, label: scopeLabel }),
     [agent.id, departmentIds, subtreeIds, scopeLabel]
@@ -384,7 +390,16 @@ export function LeadWorkspace({
       icon: 'gear',
       badge: liveMembers.length > 0 ? String(liveMembers.length) : undefined,
       badgeColor: 'var(--cth-cream-200)'
-    }
+    },
+    ...(canaryDept
+      ? [{
+          key: 'rsi' as const,
+          label: t('rsiCanary.tabLabel'),
+          icon: 'sparkle' as const,
+          badge: 'RSI',
+          badgeColor: 'var(--cth-lilac)'
+        }]
+      : [])
   ];
 
   const handleImported = () => {
@@ -484,6 +499,10 @@ export function LeadWorkspace({
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)' }}>
           <AskMeTab leadScope={askScope} />
         </div>
+      )}
+
+      {tab === 'rsi' && canaryDept && (
+        <RsiLeadDashboard key={canaryDept.id} department={canaryDept} />
       )}
 
       {tab === 'team' && (
